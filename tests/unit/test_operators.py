@@ -110,11 +110,11 @@ def test_rrg_sharpe_and_relative_strength_quadrants() -> None:
 def test_right_skewed_rsrs_handles_uptrend_and_zero_variance_lows() -> None:
     rng = np.random.default_rng(42)
     idx = _date_index(160)
-    base = np.linspace(10.0, 25.0, 160) + rng.normal(0, 0.15, 160)
-    low = pd.Series(base, index=idx)
-    # Stronger upside beta in the final 25 bars
-    slope = np.where(np.arange(160) >= 135, 1.45, 0.95)
-    high = pd.Series(base * slope + 0.3, index=idx)
+    low_steps = rng.uniform(0.05, 0.25, 160)
+    low = pd.Series(10.0 + np.cumsum(low_steps), index=idx)
+    # Continuous high-to-low elasticity expanding from 1.0x to 1.45x in the final 25 bars
+    beta_mult = np.where(np.arange(160) >= 135, 1.45, 1.00)
+    high = pd.Series(10.3 + np.cumsum(low_steps * beta_mult), index=idx)
 
     rsrs = compute_right_skewed_rsrs(high, low, ols_window=18, zscore_window=80)
     assert set(rsrs.columns) == {"beta", "r2", "rsrs_z", "right_skewed_rsrs"}
@@ -222,14 +222,15 @@ def test_microstructure_operators_handle_zero_turnover_and_concentration() -> No
 
 
 def test_derivatives_basis_oi_resonance_and_net_short_ratio() -> None:
-    idx = _date_index(5)
-    spot = pd.Series([1000.0, 990.0, 960.0, 955.0, 980.0], index=idx)
-    fut = pd.Series([995.0, 978.0, 940.0, 950.0, 982.0], index=idx)
-    dte = pd.Series([30, 29, 28, 27, 0], index=idx)  # Last day DTE == 0 -> NaN guard
+    idx = _date_index(6)
+    spot = pd.Series([1000.0, 990.0, 960.0, 955.0, 980.0, 985.0], index=idx)
+    fut = pd.Series([995.0, 978.0, 940.0, 950.0, 982.0, 985.0], index=idx)
+    dte = pd.Series([30, 29, 28, 27, 26, 0], index=idx)  # Last day DTE == 0 -> NaN guard
 
     ann_basis = compute_annualized_basis_pct(fut, spot, dte, expected_div_pts=0.0)
     assert ann_basis.iloc[0] < 0.0
-    assert np.isnan(ann_basis.iloc[-1])  # Expiry day DTE=0 safely returns NaN
+    assert ann_basis.iloc[4] > 0.0
+    assert np.isnan(ann_basis.iloc[5])  # Expiry day DTE=0 safely returns NaN
 
     slope = compute_term_structure_slope(
         far_ann_basis=pd.Series([-8.0, -9.0], index=idx[:2]),
@@ -238,8 +239,8 @@ def test_derivatives_basis_oi_resonance_and_net_short_ratio() -> None:
     assert slope.iloc[0] == pytest.approx(7.0)
     assert slope.iloc[1] == pytest.approx(-4.0)
 
-    oi = pd.Series([100000.0, 115000.0, 130000.0, 108000.0, 118000.0], index=idx)
-    states = classify_oi_price_basis_resonance(spot, oi, ann_basis.ffill())
+    oi = pd.Series([100000.0, 115000.0, 130000.0, 108000.0, 118000.0, 118000.0], index=idx)
+    states = classify_oi_price_basis_resonance(spot, oi, ann_basis)
     # Bar 2: price falls sharply, OI surges, basis widens more negative -> panic_short_build
     assert states.iloc[2] == "panic_short_build"
     # Bar 3: price stabilizes/dips slightly while OI drops sharply & basis narrows -> short_covering_bottom
