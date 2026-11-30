@@ -1,0 +1,12 @@
+storage:
+  backend: "sqlite"
+  sqlite_path: "data/stocks_index.db"
+
+ingest:
+  default_source: "demo"          # demo | akshare
+  max_staleness_days: 5
+  default_lookback_days: 820
+
+server:
+  host: "127.0.0.1"
+  port: 8050

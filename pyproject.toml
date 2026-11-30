@@ -1,0 +1,43 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "stocks-index"
+version = "1.0.0"
+description = "Extensible China A-Share Quantitative Market Regime, Tech Offense, Dividend Defense & Barbell Rotation Dashboard"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=1.26.0",
+    "pandas>=2.2.0",
+    "pyyaml>=6.0",
+    "plotly>=5.18.0",
+    "starlette>=0.36.0",
+    "uvicorn>=0.27.0",
+    "click>=8.1.0",
+    "httpx>=0.26.0",
+]
+
+[project.optional-dependencies]
+live = [
+    "akshare>=1.14.0",
+    "duckdb>=1.0.0",
+]
+dev = [
+    "pytest>=8.0.0",
+]
+
+[project.scripts]
+stocks-index = "stocks_index.cli:cli"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+stocks_index = ["web/static/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "-q --strict-markers"

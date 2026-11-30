@@ -1,0 +1,65 @@
+windows:
+  percentile_lookback: 750        # ~3 trading years causal window
+  min_percentile_periods: 60      # Warmup floor before emitting percentiles
+  ma_short: 20
+  ma_mid: 60
+  ma_long: 200
+  rsrs_ols_window: 18
+  rsrs_zscore_window: 250
+  llt_period: 20
+  rrg_window: 14
+  sharpe_window: 20
+  corr_window: 40
+  realized_vol_window: 20
+  atr_window: 14
+  rsi_window: 14
+
+thresholds:
+  broad:
+    erp_bullish_pct: 80.0
+    erp_bearish_pct: 20.0
+    ma20_breadth_ice: 15.0
+    ma20_breadth_overheat: 82.0
+    trin_ma10_oversold: 1.35
+    trin_ma10_overbought: 0.72
+    turnover_ice: 1.6
+    turnover_overheat: 4.8
+    top5_conc_crowded: 48.0
+    margin_buy_cold: 6.8
+    margin_buy_hot: 10.8
+    broken_limit_warn: 45.0
+
+  smart_money:
+    im_deep_discount_ann_pct: -12.0
+    im_squeeze_premium_ann_pct: 2.0
+    net_short_extreme_pct: 88.0
+    speculation_vol_oi_warn: 1.35
+    stock_bond_pos_corr: 0.30
+    stock_bond_neg_corr: -0.30
+    commodity_back_bullish_pct: 60.0
+
+  tech:
+    tmt_crowding_ice_pct: 17.5
+    tmt_crowding_red_pct: 38.5
+    sector_crowding_red_percentile: 90.0
+    internal_breadth_divergence_floor: 40.0
+    rsrs_bullish_z: 0.7
+    rsrs_bearish_z: -0.7
+    bias_20d_overheat: 12.0
+
+  dividend:
+    spread_10y_entry_percentile: 80.0
+    spread_10y_exit_percentile: 20.0
+    turnover_share_cold_entry: 3.5
+    turnover_share_crowded_exit: 7.8
+    realized_vol_spike_percentile: 90.0
+    rsi_overbought: 75.0
+    internal_ma20_shrinkage_floor: 40.0
+    ah_premium_favor_hk: 145.0
+    ah_premium_favor_a: 130.0
+
+  barbell:
+    scissors_extreme_percentile: 92.0
+    offense_tilt_score: 65.0
+    defense_tilt_score: 65.0
+    systemic_cash_floor_score: 30.0

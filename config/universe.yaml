@@ -1,0 +1,147 @@
+benchmarks:
+  broad: "000300.SH"
+  all_a: "000985.CSI"
+  small_cap: "000852.SH"
+  star50: "000688.SH"
+  dividend: "000922.CSI"
+
+assets:
+  # --- Core Broad Benchmarks & Defensive Cash/Bond ETFs ---
+  - symbol: "000985.CSI"
+    name: "中证全指 (全A代表)"
+    asset_class: "index"
+    calendar: "SSE"
+    barbell_role: "benchmark"
+    include_in_barbell: false
+    tags: ["broad", "all_a"]
+
+  - symbol: "000300.SH"
+    name: "沪深300"
+    asset_class: "index"
+    calendar: "SSE"
+    barbell_role: "benchmark"
+    include_in_barbell: false
+    tags: ["broad", "large_cap"]
+    etf_proxy: "510300.SH"
+    option_underlying: "510300.SH"
+
+  - symbol: "000852.SH"
+    name: "中证1000"
+    asset_class: "index"
+    calendar: "SSE"
+    barbell_role: "benchmark"
+    include_in_barbell: false
+    tags: ["broad", "small_cap"]
+    etf_proxy: "512100.SH"
+    option_underlying: "000852.SH"
+
+  - symbol: "000688.SH"
+    name: "科创50"
+    asset_class: "index"
+    calendar: "SSE"
+    barbell_role: "benchmark"
+    include_in_barbell: false
+    tags: ["broad", "hard_tech", "star"]
+    etf_proxy: "588000.SH"
+    option_underlying: "588000.SH"
+
+  - symbol: "511090.SH"
+    name: "30年国债ETF"
+    asset_class: "etf"
+    calendar: "SSE"
+    barbell_role: "hedge"
+    include_in_barbell: false
+    tags: ["bond", "safe_haven"]
+    benchmark: "000300.SH"
+
+  # --- Hard Tech Offense Core Trio (AI, Computing Power/Optical, Semiconductor) ---
+  - symbol: "SECTOR:SEMICONDUCTOR"
+    name: "半导体与国产算力芯片"
+    asset_class: "sector_basket"
+    calendar: "SSE"
+    barbell_role: "offense"
+    include_in_barbell: true
+    tags: ["tmt", "hard_tech", "semiconductor"]
+    benchmark: "000300.SH"
+    etf_proxy: "588200.SH"
+    option_underlying: "588000.SH"
+    sw_industry: "电子"
+    weighting: "free_float_mv"
+    members: ["688981.SH", "688041.SH", "688012.SH", "002371.SZ"]
+
+  - symbol: "SECTOR:COMPUTING"
+    name: "算力基础设施与光模块"
+    asset_class: "sector_basket"
+    calendar: "SSE"
+    barbell_role: "offense"
+    include_in_barbell: true
+    tags: ["tmt", "hard_tech", "computing_power", "optical"]
+    benchmark: "000300.SH"
+    etf_proxy: "515880.SH"
+    sw_industry: "通信"
+    weighting: "free_float_mv"
+    members: ["300308.SZ", "300502.SZ", "603019.SH", "000977.SZ"]
+
+  - symbol: "SECTOR:AI"
+    name: "AI大模型与软件应用"
+    asset_class: "sector_basket"
+    calendar: "SSE"
+    barbell_role: "offense"
+    include_in_barbell: true
+    tags: ["tmt", "hard_tech", "ai", "software"]
+    benchmark: "000300.SH"
+    etf_proxy: "159819.SZ"
+    sw_industry: "计算机"
+    weighting: "free_float_mv"
+    members: ["002230.SZ", "688111.SH", "300418.SZ", "600588.SH"]
+
+  # --- Dividend Defense Core (CSI Dividend & HK High-Dividend Reference) ---
+  - symbol: "000922.CSI"
+    name: "中证红利"
+    asset_class: "sector_basket"
+    calendar: "SSE"
+    barbell_role: "defense"
+    include_in_barbell: true
+    tags: ["dividend", "low_vol", "value"]
+    benchmark: "000300.SH"
+    etf_proxy: "515080.SH"
+    weighting: "free_float_mv"
+    members: ["600900.SH", "601398.SH", "601088.SH", "601857.SH"]
+    sub_bucket_map:
+      stable: ["600900.SH", "601398.SH"]
+      cyclical: ["601088.SH", "601857.SH"]
+    proxy_futures: ["JM", "J", "SC"]
+
+  # --- Sample Individual Watchlist Stocks (Extensible without affecting Barbell Core) ---
+  - symbol: "688981.SH"
+    name: "中芯国际"
+    asset_class: "equity"
+    board: "STAR"
+    calendar: "SSE"
+    barbell_role: "watchlist"
+    include_in_barbell: false
+    parent_sector: "SECTOR:SEMICONDUCTOR"
+    benchmark: "000300.SH"
+    tags: ["foundry", "semiconductor"]
+
+  - symbol: "300308.SZ"
+    name: "中际旭创"
+    asset_class: "equity"
+    board: "CHINEXT"
+    calendar: "SSE"
+    barbell_role: "watchlist"
+    include_in_barbell: false
+    parent_sector: "SECTOR:COMPUTING"
+    benchmark: "000300.SH"
+    tags: ["optical_module", "computing_power"]
+
+  - symbol: "600900.SH"
+    name: "长江电力"
+    asset_class: "equity"
+    board: "MAIN"
+    calendar: "SSE"
+    barbell_role: "watchlist"
+    include_in_barbell: false
+    parent_sector: "000922.CSI"
+    benchmark: "000300.SH"
+    tags: ["hydropower", "stable_dividend"]
