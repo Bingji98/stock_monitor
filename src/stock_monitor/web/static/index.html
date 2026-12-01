@@ -22,12 +22,15 @@
       <label id="lbl-asof" for="asof-select">Trading Date</label>
       <select id="asof-select" aria-label="Trading Date"></select>
 
-      <label id="lbl-window">Window</label>
-      <div id="window-bar" class="lang-switch" role="group" aria-label="Lookback Window">
-        <button type="button" class="lang-btn" data-win="7" id="win-7d">7D</button>
-        <button type="button" class="lang-btn active" data-win="30" id="win-30d">30D</button>
-        <button type="button" class="lang-btn" data-win="60" id="win-60d">60D</button>
-      </div>
+      <label id="lbl-window" for="window-select">最近区间</label>
+      <select id="window-select" aria-label="Lookback Window">
+        <option value="7">7天</option>
+        <option value="30" selected>30天</option>
+        <option value="90">90天</option>
+        <option value="180">180天</option>
+        <option value="250">一年</option>
+        <option value="750">三年</option>
+      </select>
 
       <div class="lang-switch" role="group" aria-label="Language Switch">
         <button id="lang-zh-btn" type="button" class="lang-btn">中文</button>
@@ -173,6 +176,6 @@
     </section>
   </main>
 
-  <script type="module" src="/static/js/main.js?v=mod3"></script>
+  <script type="module" src="/static/js/main.js?v=mod4"></script>
 </body>
 </html>

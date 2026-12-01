@@ -40,15 +40,21 @@ def test_cockpit_api_supports_en_and_zh_and_returns_available_dates(tmp_path: Pa
         chk_zh = snap_zh["modules"]["dividend_defense"]["checklist"][0]
         assert _CJK_RE.search(chk_zh["title"])
 
-        # 3. Verifying clean single 7D / 30D / 60D window bar (no duplicate date-offset buttons) and historical date selection
+        # 3. Verifying unified 6-tier window dropdown (7D / 30D / 90D / 180D / 1Y / 3Y) and historical date selection
         r_root = client.get("/")
         assert 'id="date-quick-bar"' not in r_root.text
-        assert 'data-win="7"' in r_root.text and 'data-win="30"' in r_root.text and 'data-win="60"' in r_root.text
+        assert 'id="window-select"' in r_root.text
+        for win_v in ("7", "30", "90", "180", "250", "750"):
+            assert f'value="{win_v}"' in r_root.text
 
         sec0 = snap_zh["sector_rankings"][0]
-        assert {"ret_7d_pct", "ret_30d_pct", "ret_60d_pct"} <= set(sec0.keys())
-        assert len(sec0["rrg_trail_ratio"]) == 60
-        assert {"delta_7d", "delta_30d", "delta_60d"} <= set(m01_zh["extra"].keys())
+        assert {"ret_7d_pct", "ret_30d_pct", "ret_90d_pct", "ret_180d_pct", "ret_250d_pct", "ret_750d_pct"} <= set(
+            sec0.keys()
+        )
+        assert len(sec0["rrg_trail_ratio"]) >= 200
+        assert {"delta_7d", "delta_30d", "delta_90d", "delta_180d", "delta_250d", "delta_750d"} <= set(
+            m01_zh["extra"].keys()
+        )
 
         hist_date = data_en["available_dates"][30]
         r_hist = client.get(f"/api/v1/cockpit?lang=zh&as_of={hist_date}")

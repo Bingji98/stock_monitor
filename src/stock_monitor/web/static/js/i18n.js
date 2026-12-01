@@ -2,6 +2,20 @@
  * Bilingual (ZH primary / EN switchable) dictionary for the Quant Cockpit UI & Charts.
  */
 
+export const WINDOW_VALUES = [7, 30, 90, 180, 250, 750];
+
+function zhWinSpan(n) {
+  if (n === 250) return "一年";
+  if (n === 750) return "三年";
+  return `${n}天`;
+}
+
+function enWinSpan(n) {
+  if (n === 250) return "1Y";
+  if (n === 750) return "3Y";
+  return `${n}D`;
+}
+
 export const I18N = {
   zh: {
     title: "A股实盘全景量化状态与科技-红利哑铃驾驶舱",
@@ -14,9 +28,14 @@ export const I18N = {
     lblAsof: "基准交易日",
     lblWindow: "最近区间",
     latestTag: "最新",
-    w7d: "近7日",
-    w30d: "近30日",
-    w60d: "近60日",
+    winOptions: {
+      7: "7天",
+      30: "30天",
+      90: "90天",
+      180: "180天",
+      250: "一年",
+      750: "三年",
+    },
     allocTech: "硬科技进攻仓位",
     allocDiv: "红利低波防守仓位",
     allocCash: "国债/短融现金垫",
@@ -25,14 +44,14 @@ export const I18N = {
     scoreTech: "硬科技进攻端（算力/国产替代/半导体）",
     scoreDiv: "红利低波防守端",
     hdrRrg: "行业相对旋转四象限图（JdK RRG 对标沪深300）",
-    subRrgFmt: (n) => `最近 ${n} 个交易日因果旋转轨迹`,
+    subRrgFmt: (n) => `最近 ${zhWinSpan(n)} 因果旋转轨迹`,
     hdrScissors: "科技 - 红利 20日超额收益剪刀差（%）",
-    subScissorsFmt: (n) => `最近 ${n} 个交易日走势区间`,
+    subScissorsFmt: (n) => `最近 ${zhWinSpan(n)} 走势区间`,
     hdrDivChk: "红利低波“入场 vs 出场”五维量化决策清单",
     subDivChk: "股息国债双利差 • 黄金坑低吸 • 放量抱团缩圈 & 煤油期货排雷",
     hdrSectors: "跟踪板块与主题篮子（模块 6A）",
     subSectors: "实盘自动合成宽度、拥挤度与 RRG 象限",
-    secHeadersFmt: (n) => ["板块名称", `近${n}日涨跌`, "RRG象限", "拥挤度分位", "MA20宽度", "右偏RSRS", "得分", "信号", "操作"],
+    secHeadersFmt: (n) => ["板块名称", `近${zhWinSpan(n)}涨跌`, "RRG象限", "拥挤度分位", "MA20宽度", "右偏RSRS", "得分", "信号", "操作"],
     hdrAddSec: "+ 动态添加新关注板块（直连实时行情源）",
     phSecSym: "板块代码 (如 SECTOR:ROBOTICS)",
     phSecName: "板块名称 (如 人形机器人)",
@@ -45,7 +64,7 @@ export const I18N = {
     phStkName: "股票名称 (如 贵州茅台)",
     phStkSec: "所属板块代码 (可选，如 SECTOR:COMPUTING)",
     btnAddStk: "添加个股",
-    hdrMatrixFmt: (n) => `实盘全景量化指标矩阵（模块 1 – 5 • 共 40 项核心指标 • 近 ${n} 日可交互走势）`,
+    hdrMatrixFmt: (n) => `实盘全景量化指标矩阵（模块 1 – 5 • 共 40 项核心指标 • 近${zhWinSpan(n)}可交互走势）`,
     modules: {
       broad_market: "1. 大盘总量与宽度 (10项)",
       smart_money: "2. 期货与期权聪明钱 (9项)",
@@ -104,8 +123,8 @@ export const I18N = {
     asOfPrefix: "实盘交易日",
     eqCapPrefix: "建议权益上限",
     pct3y: "3年分位",
-    deltaFmt: (n) => `近${n}日变动`,
-    retFmt: (n) => `近${n}日涨跌`,
+    deltaFmt: (n) => `近${zhWinSpan(n)}变动`,
+    retFmt: (n) => `近${zhWinSpan(n)}涨跌`,
     scissorsNote: "最新20日 科技 - 红利 收益差",
     close: "最新价",
     stop2atr: "2倍ATR止损",
@@ -124,9 +143,14 @@ export const I18N = {
     lblAsof: "Trading Date",
     lblWindow: "Window",
     latestTag: "Latest",
-    w7d: "Last 7D",
-    w30d: "Last 30D",
-    w60d: "Last 60D",
+    winOptions: {
+      7: "7 Days",
+      30: "30 Days",
+      90: "90 Days",
+      180: "180 Days",
+      250: "1 Year",
+      750: "3 Years",
+    },
     allocTech: "Hard Tech Offense",
     allocDiv: "Dividend Defense",
     allocCash: "Treasury / Cash Buffer",
@@ -135,14 +159,14 @@ export const I18N = {
     scoreTech: "Hard Tech Offense (Comp/DomSub/Semi)",
     scoreDiv: "Dividend Low-Vol Defense",
     hdrRrg: "Sector Relative Rotation Graph (JdK RRG vs CSI 300)",
-    subRrgFmt: (n) => `Last ${n}-Session Causal Trail`,
+    subRrgFmt: (n) => `Last ${enWinSpan(n)} Causal Trail`,
     hdrScissors: "Barbell 20D Return Scissors (Hard Tech minus Dividend %)",
-    subScissorsFmt: (n) => `Last ${n}-Session Curve`,
+    subScissorsFmt: (n) => `Last ${enWinSpan(n)} Curve`,
     hdrDivChk: "Dividend Low-Vol Explicit Entry & Exit Decision Checklist",
     subDivChk: "Spread vs CN10Y/30Y • Golden Pit Dip • Huddling & Coal/Crude Guard",
     hdrSectors: "Tracked Sectors & Thematic Baskets (Module 6A)",
     subSectors: "Live Auto-Synthesized Breadth, Crowding & RRG",
-    secHeadersFmt: (n) => ["Sector", `${n}D Return`, "RRG Quadrant", "Crowding Pct", "MA20 Breadth", "RSRS", "Score", "Signal", "Action"],
+    secHeadersFmt: (n) => ["Sector", `${enWinSpan(n)} Return`, "RRG Quadrant", "Crowding Pct", "MA20 Breadth", "RSRS", "Score", "Signal", "Action"],
     hdrAddSec: "+ Add Custom Sector Basket (Live Market Sync)",
     phSecSym: "Symbol (e.g. SECTOR:ROBOTICS)",
     phSecName: "Display Name (e.g. Humanoid Robotics)",
@@ -155,7 +179,7 @@ export const I18N = {
     phStkName: "Company Name (e.g. Moutai)",
     phStkSec: "Parent Sector (e.g. SECTOR:COMPUTING)",
     btnAddStk: "Add Stock",
-    hdrMatrixFmt: (n) => `Full Quantitative Indicator Matrix (Modules 1 – 5 • 40 Live Indicators • Interactive ${n}D Sparklines)`,
+    hdrMatrixFmt: (n) => `Full Quantitative Indicator Matrix (Modules 1 – 5 • 40 Live Indicators • Interactive ${enWinSpan(n)} Sparklines)`,
     modules: {
       broad_market: "1. Broad Market (10)",
       smart_money: "2. Futures & Options (9)",
@@ -214,8 +238,8 @@ export const I18N = {
     asOfPrefix: "Trading Date",
     eqCapPrefix: "Suggested Equity Cap",
     pct3y: "3Y Pct",
-    deltaFmt: (n) => `Δ${n}D`,
-    retFmt: (n) => `${n}D Ret`,
+    deltaFmt: (n) => `Δ${enWinSpan(n)}`,
+    retFmt: (n) => `${enWinSpan(n)} Ret`,
     scissorsNote: "Latest 20D Tech - Dividend Spread",
     close: "Close",
     stop2atr: "2xATR Stop",

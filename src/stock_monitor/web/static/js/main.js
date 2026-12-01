@@ -3,12 +3,12 @@
  * Orchestrates API sync, state, i18n, and delegates all visual graphics to `js/charts/*`.
  */
 
-import { renderRRGChart } from "./charts/rrg_chart.js";
-import { renderInteractiveSparkline } from "./charts/sparkline_chart.js";
-import { renderScissorsChart } from "./charts/time_series_chart.js";
+import { renderRRGChart } from "./charts/rrg_chart.js?v=mod4";
+import { renderInteractiveSparkline } from "./charts/sparkline_chart.js?v=mod4";
+import { renderScissorsChart } from "./charts/time_series_chart.js?v=mod4";
 import { el, fmtNum, fmtSigned, scoreColor } from "./dom.js";
-import { I18N } from "./i18n.js?v=mod3";
-import { applyDocumentLang, bindLangSwitcher, getLang } from "./lang.js?v=mod3";
+import { I18N, WINDOW_VALUES } from "./i18n.js?v=mod4";
+import { applyDocumentLang, bindLangSwitcher, getLang } from "./lang.js?v=mod4";
 
 let currentPayload = null;
 let availableDates = [];
@@ -16,7 +16,7 @@ let selectedAsOf = "";
 let activeModuleKey = "broad_market";
 let currentLang = getLang();
 let lookbackWin = Number(localStorage.getItem("stock_monitor_win") || "30");
-if (![7, 30, 60].includes(lookbackWin)) lookbackWin = 30;
+if (!WINDOW_VALUES.includes(lookbackWin)) lookbackWin = 30;
 
 function t() {
   return I18N[currentLang] || I18N.zh;
@@ -29,14 +29,20 @@ function sigText(sig) {
 
 function getWinRet(item) {
   if (lookbackWin === 7) return item.ret_7d_pct;
-  if (lookbackWin === 60) return item.ret_60d_pct;
+  if (lookbackWin === 90) return item.ret_90d_pct !== undefined ? item.ret_90d_pct : item.ret_60d_pct;
+  if (lookbackWin === 180) return item.ret_180d_pct !== undefined ? item.ret_180d_pct : item.ret_60d_pct;
+  if (lookbackWin === 250) return item.ret_250d_pct !== undefined ? item.ret_250d_pct : item.ret_60d_pct;
+  if (lookbackWin === 750) return item.ret_750d_pct !== undefined ? item.ret_750d_pct : item.ret_60d_pct;
   return item.ret_30d_pct !== undefined ? item.ret_30d_pct : item.ret_20d_pct;
 }
 
 function getReadingDelta(r) {
   const ex = r.extra || {};
   if (lookbackWin === 7) return ex.delta_7d;
-  if (lookbackWin === 60) return ex.delta_60d;
+  if (lookbackWin === 90) return ex.delta_90d !== undefined ? ex.delta_90d : ex.delta_60d;
+  if (lookbackWin === 180) return ex.delta_180d !== undefined ? ex.delta_180d : ex.delta_60d;
+  if (lookbackWin === 250) return ex.delta_250d !== undefined ? ex.delta_250d : ex.delta_60d;
+  if (lookbackWin === 750) return ex.delta_750d !== undefined ? ex.delta_750d : ex.delta_60d;
   return ex.delta_30d !== undefined ? ex.delta_30d : r.delta_20d;
 }
 
@@ -67,9 +73,14 @@ function applyStaticLabels() {
     a.textContent = L.cardDocLink;
   });
 
-  document.querySelectorAll("#window-bar .lang-btn").forEach((b) => {
-    b.classList.toggle("active", Number(b.getAttribute("data-win")) === lookbackWin);
-  });
+  const winSel = document.getElementById("window-select");
+  if (winSel) {
+    Array.from(winSel.options).forEach((opt) => {
+      const v = Number(opt.value);
+      if (L.winOptions && L.winOptions[v]) opt.textContent = L.winOptions[v];
+    });
+    winSel.value = String(lookbackWin);
+  }
 
   const syncBtn = document.getElementById("sync-live-btn");
   if (!syncBtn.disabled) syncBtn.textContent = L.syncBtn;
@@ -85,9 +96,6 @@ function applyStaticLabels() {
   document.getElementById("ui-subtitle").textContent = L.subtitle;
   document.getElementById("lbl-asof").textContent = L.lblAsof;
   document.getElementById("lbl-window").textContent = L.lblWindow;
-  document.getElementById("win-7d").textContent = L.w7d;
-  document.getElementById("win-30d").textContent = L.w30d;
-  document.getElementById("win-60d").textContent = L.w60d;
 
   document.getElementById("lbl-alloc-tech").textContent = L.allocTech;
   document.getElementById("lbl-alloc-div").textContent = L.allocDiv;
@@ -387,12 +395,13 @@ async function deleteAsset(symbol) {
 document.getElementById("sync-live-btn").addEventListener("click", triggerManualLiveSync);
 bindLangSwitcher(switchLanguage);
 
-document.querySelectorAll("#window-bar .lang-btn").forEach((btn) => {
-  btn.addEventListener("click", () => {
-    lookbackWin = Number(btn.getAttribute("data-win"));
+document.getElementById("window-select").addEventListener("change", (ev) => {
+  const nextWin = Number(ev.target.value);
+  if (WINDOW_VALUES.includes(nextWin)) {
+    lookbackWin = nextWin;
     localStorage.setItem("stock_monitor_win", String(lookbackWin));
     renderAll();
-  });
+  }
 });
 
 document.getElementById("asof-select").addEventListener("change", (ev) => {

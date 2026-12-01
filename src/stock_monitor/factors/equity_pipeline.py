@@ -88,9 +88,21 @@ def evaluate_stock_diagnostics(
     )
 
     cur_close = float(close.iloc[-1])
-    ret_7d = 100.0 * (cur_close / float(close.iloc[-8]) - 1.0) if len(close) >= 8 else 0.0
-    ret_30d = 100.0 * (cur_close / float(close.iloc[-31]) - 1.0) if len(close) >= 31 else 0.0
-    ret_60d = 100.0 * (cur_close / float(close.iloc[-61]) - 1.0) if len(close) >= 61 else 0.0
+
+    def _stk_ret(days: int, allow_full_fallback: bool = False) -> float:
+        if len(close) >= days + 1:
+            return 100.0 * (cur_close / float(close.iloc[-(days + 1)]) - 1.0)
+        if allow_full_fallback and len(close) >= 251:
+            return 100.0 * (cur_close / float(close.iloc[0]) - 1.0)
+        return 0.0
+
+    ret_7d = _stk_ret(7)
+    ret_30d = _stk_ret(30)
+    ret_60d = _stk_ret(60)
+    ret_90d = _stk_ret(90)
+    ret_180d = _stk_ret(180)
+    ret_250d = _stk_ret(250)
+    ret_750d = _stk_ret(750, allow_full_fallback=True)
     cur_atr = float(atr_14.dropna().iloc[-1]) if not atr_14.dropna().empty else cur_close * 0.025
     stop_2atr = round(max(0.01, cur_close - 2.0 * cur_atr), 3)
     ma_bull = bool(
@@ -144,6 +156,10 @@ def evaluate_stock_diagnostics(
         "ret_7d_pct": round(ret_7d, 2),
         "ret_30d_pct": round(ret_30d, 2),
         "ret_60d_pct": round(ret_60d, 2),
+        "ret_90d_pct": round(ret_90d, 2),
+        "ret_180d_pct": round(ret_180d, 2),
+        "ret_250d_pct": round(ret_250d, 2),
+        "ret_750d_pct": round(ret_750d, 2),
         "stop_loss_2atr": stop_2atr,
         "atr_14": round(cur_atr, 3),
         "ma_bull_aligned": ma_bull,

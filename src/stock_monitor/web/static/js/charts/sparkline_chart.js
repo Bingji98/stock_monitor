@@ -60,7 +60,7 @@ export function renderInteractiveSparkline(reading, values, ctx) {
         points: ptsStr,
         fill: "none",
         stroke: col,
-        "stroke-width": "1.9",
+        "stroke-width": values.length > 180 ? "1.3" : "1.9",
         "stroke-linecap": "round",
         "stroke-linejoin": "round",
       }));

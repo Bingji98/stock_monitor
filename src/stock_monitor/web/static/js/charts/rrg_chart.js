@@ -99,14 +99,30 @@ export function renderRRGChart(host, sectors, ctx) {
         const ptsStr = pxPts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
 
         const g = svgEl("g");
+        const isLongTrail = pxPts.length > 90;
         g.appendChild(svgEl("polyline", {
           points: ptsStr,
           fill: "none",
           stroke: col,
-          "stroke-width": "2.4",
+          "stroke-width": isLongTrail ? "1.35" : "2.4",
+          "stroke-opacity": isLongTrail ? "0.32" : "0.92",
           "stroke-linecap": "round",
           "stroke-linejoin": "round",
         }));
+        if (isLongTrail) {
+          const headStr = pxPts
+            .slice(-25)
+            .map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`)
+            .join(" ");
+          g.appendChild(svgEl("polyline", {
+            points: headStr,
+            fill: "none",
+            stroke: col,
+            "stroke-width": "2.6",
+            "stroke-linecap": "round",
+            "stroke-linejoin": "round",
+          }));
+        }
 
         const [sx0, sy0] = pxPts[0];
         g.appendChild(svgEl("circle", { cx: sx0.toFixed(1), cy: sy0.toFixed(1), r: "3.2", fill: "#0b1120", stroke: col, "stroke-width": "1.6" }));
