@@ -65,11 +65,11 @@ class DemoScenarioSource:
             tech_ret_boost[-30:] -= 0.002
             tl_bond_ret[-30:] += 0.0012
         elif self.scenario == "double_kill_crisis":
-            shock = np.linspace(-0.004, -0.016, 30)
-            broad_ret[-30:] = shock + rng.normal(0, 0.003, 30)
-            tl_bond_ret[-30:] = 0.35 * shock + rng.normal(-0.001, 0.0015, 30)
-            tech_ret_boost[-30:] = shock * 1.3
-            div_ret_boost[-30:] = shock * 0.6
+            liq_shock = rng.normal(-0.006, 0.007, 40) - np.linspace(0.001, 0.006, 40)
+            broad_ret[-40:] = liq_shock + rng.normal(0.0, 0.002, 40)
+            tl_bond_ret[-40:] = 0.45 * liq_shock + rng.normal(-0.0005, 0.0008, 40)
+            tech_ret_boost[-40:] = liq_shock * 1.25
+            div_ret_boost[-40:] = liq_shock * 0.55
 
         csi300_close = 3600.0 * np.cumprod(1.0 + broad_ret)
         all_a_close = 4800.0 * np.cumprod(1.0 + broad_ret * 1.08 + rng.normal(0, 0.002, n))

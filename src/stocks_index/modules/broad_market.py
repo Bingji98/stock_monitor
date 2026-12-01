@@ -1,0 +1,281 @@
+"""Module 1: Broad Market Internals & Macro Valuation Anchor (M1.01 - M1.08)."""
+
+from __future__ import annotations
+
+import pandas as pd
+
+from stocks_index.config import AppConfig
+from stocks_index.data.provider import MarketDataProvider
+from stocks_index.domain.enums import SignalState
+from stocks_index.domain.signals import ScoreCard
+from stocks_index.factors.scoring import aggregate_weighted_scores, build_indicator_reading
+from stocks_index.operators.breadth import compute_normalized_mcclellan
+from stocks_index.operators.normalization import safe_denom, to_polarity_score_0_100
+
+
+def evaluate_broad_market_module(provider: MarketDataProvider, cfg: AppConfig) -> ScoreCard:
+    """Evaluate all 8 Broad Market quantitative indicator groups (M1.01 - M1.08)."""
+    mb = provider.get_broad_internals()
+    all_a = provider.get_asset_bars(cfg.benchmarks.get("all_a", "000985.CSI"), price_mode="adj_bwd")
+    cn10y = provider.get_macro_aligned("CN10Y", mb.index if not mb.empty else None)["value"]
+
+    win_pct = cfg.windows.get("percentile_lookback", 750)
+    min_p = cfg.windows.get("min_percentile_periods", 60)
+    th = cfg.thresholds["broad"]
+
+    # M1.01: Equity Risk Premium (ERP = 100 / PE_TTM - CN10Y)
+    if not all_a.empty and "pe_ttm" in all_a.columns:
+        pe_s = all_a["pe_ttm"].reindex(mb.index).ffill()
+        erp_s = (100.0 / safe_denom(pe_s)) - cn10y.reindex(mb.index).ffill()
+    else:
+        erp_s = pd.Series(dtype=float)
+
+    r_erp = build_indicator_reading(
+        indicator_id="M1.01",
+        name="All-A Equity Risk Premium (ERP)",
+        module="broad_market",
+        series=erp_s,
+        unit="%",
+        pct_window=win_pct,
+        min_periods=min_p,
+    )
+    erp_pct = r_erp.percentile_3y
+    if erp_pct is not None:
+        if erp_pct >= th["erp_bullish_pct"]:
+            erp_sig = SignalState.BULLISH_ENTRY
+            erp_txt = f"Equities deeply cheap vs 10Y bonds ({erp_pct:.0f}th pct); high strategic equity anchor."
+        elif erp_pct <= th["erp_bearish_pct"]:
+            erp_sig = SignalState.BEARISH_EXIT
+            erp_txt = f"ERP compressed ({erp_pct:.0f}th pct); poor equity risk-reward vs bonds."
+        else:
+            erp_sig = SignalState.NEUTRAL_HOLD
+            erp_txt = f"ERP at {erp_pct:.0f}th 3Y percentile; neutral medium-term valuation anchor."
+        r_erp = build_indicator_reading(
+            indicator_id="M1.01",
+            name="All-A Equity Risk Premium (ERP)",
+            module="broad_market",
+            series=erp_s,
+            unit="%",
+            pct_window=win_pct,
+            min_periods=min_p,
+            signal=erp_sig,
+            interpretation=erp_txt,
+        )
+
+    # M1.02: A-Share Adjusted Log-TRIN & 10D TRIN MA (Contrarian Capitulation Gauge)
+    trin_ma10 = mb["trin_ma10"] if "trin_ma10" in mb.columns else pd.Series(dtype=float)
+    cur_trin10 = float(trin_ma10.dropna().iloc[-1]) if not trin_ma10.dropna().empty else 1.0
+    cur_log_trin = float(mb["log_trin"].dropna().iloc[-1]) if not mb.empty and not mb["log_trin"].dropna().empty else 0.0
+    if cur_trin10 >= th["trin_ma10_oversold"]:
+        trin_sig = SignalState.BULLISH_ENTRY
+        trin_txt = f"10D TRIN at {cur_trin10:.2f} (Log-TRIN {cur_log_trin:+.2f}): panic selling exhausted, contrarian bottom."
+    elif cur_trin10 <= th["trin_ma10_overbought"]:
+        trin_sig = SignalState.WARNING
+        trin_txt = f"10D TRIN low at {cur_trin10:.2f}: short-term buying power stretched, guard against pullback."
+    else:
+        trin_sig = SignalState.NEUTRAL_HOLD
+        trin_txt = f"10D TRIN balanced at {cur_trin10:.2f} (ex-limit-locked turnover basis)."
+    r_trin = build_indicator_reading(
+        indicator_id="M1.02",
+        name="Adjusted A-Share TRIN (10D MA & Log-TRIN)",
+        module="broad_market",
+        series=trin_ma10,
+        unit="x",
+        pct_window=win_pct,
+        min_periods=min_p,
+        signal=trin_sig,
+        interpretation=trin_txt,
+        extra={"latest_log_trin": round(cur_log_trin, 3)},
+    )
+
+    # M1.03: Multi-Horizon MA Breadth Matrix (MA20 / MA60 / MA200 %)
+    ma20_s = mb["ma20_pct"] if not mb.empty else pd.Series(dtype=float)
+    cur_ma20 = float(ma20_s.iloc[-1]) if not ma20_s.empty else 50.0
+    cur_ma60 = float(mb["ma60_pct"].iloc[-1]) if not mb.empty else 50.0
+    cur_ma200 = float(mb["ma200_pct"].iloc[-1]) if not mb.empty else 50.0
+    if cur_ma20 <= th["ma20_breadth_ice"]:
+        b_sig = SignalState.BULLISH_ENTRY
+        b_txt = f"All-A MA20 breadth washed out at {cur_ma20:.1f}% (<{th['ma20_breadth_ice']}% ice point); high-odds rebound window."
+    elif cur_ma20 >= th["ma20_breadth_overheat"]:
+        b_sig = SignalState.WARNING
+        b_txt = f"All-A MA20 breadth overheated at {cur_ma20:.1f}%; broad rally prone to rotation/consolidation."
+    else:
+        b_sig = SignalState.NEUTRAL_HOLD
+        b_txt = f"Breadth matrix MA20={cur_ma20:.1f}%, MA60={cur_ma60:.1f}%, MA200={cur_ma200:.1f}%."
+    r_breadth = build_indicator_reading(
+        indicator_id="M1.03",
+        name="All-A MA Breadth Matrix (MA20 / MA60 / MA200)",
+        module="broad_market",
+        series=ma20_s,
+        unit="%",
+        pct_window=win_pct,
+        min_periods=min_p,
+        signal=b_sig,
+        interpretation=b_txt,
+        extra={"ma60_pct": round(cur_ma60, 1), "ma200_pct": round(cur_ma200, 1)},
+    )
+
+    # M1.04: Size-Normalized McClellan Oscillator
+    mcc_s = (
+        compute_normalized_mcclellan(mb["adv_count"], mb["dec_count"], mb["total_count"])
+        if not mb.empty
+        else pd.Series(dtype=float)
+    )
+    idx_up_5d = (not all_a.empty and len(all_a) >= 6 and float(all_a["close"].iloc[-1]) > float(all_a["close"].iloc[-6]))
+    cur_mcc = float(mcc_s.dropna().iloc[-1]) if not mcc_s.dropna().empty else 0.0
+    if idx_up_5d and cur_mcc < -15.0:
+        mcc_sig = SignalState.WARNING
+        mcc_txt = f"Bearish breadth divergence: index rising while McClellan ({cur_mcc:.1f}) is negative."
+    elif cur_mcc > 20.0:
+        mcc_sig = SignalState.BULLISH_ENTRY
+        mcc_txt = f"Positive breadth thrust (McClellan {cur_mcc:+.1f}); broad participation expanding."
+    else:
+        mcc_sig = SignalState.NEUTRAL_HOLD
+        mcc_txt = f"Normalized McClellan at {cur_mcc:+.1f}; breadth momentum neutral."
+    r_mcc = build_indicator_reading(
+        indicator_id="M1.04",
+        name="Size-Normalized McClellan Oscillator",
+        module="broad_market",
+        series=mcc_s,
+        unit="bps",
+        pct_window=win_pct,
+        min_periods=min_p,
+        signal=mcc_sig,
+        interpretation=mcc_txt,
+    )
+
+    # M1.05: Net New Highs minus New Lows (60D & 250D NH-NL %)
+    nh_s = mb["nh60_nl60_pct"] if not mb.empty else pd.Series(dtype=float)
+    cur_nh60 = float(nh_s.iloc[-1]) if not nh_s.empty else 0.0
+    cur_nh250 = float(mb["nh250_nl250_pct"].iloc[-1]) if not mb.empty else 0.0
+    nh_sig = SignalState.BULLISH_ENTRY if cur_nh60 > 8.0 else SignalState.WARNING if cur_nh60 < -12.0 else SignalState.NEUTRAL_HOLD
+    r_nh = build_indicator_reading(
+        indicator_id="M1.05",
+        name="Net New Highs minus New Lows (60D / 250D)",
+        module="broad_market",
+        series=nh_s,
+        unit="%",
+        pct_window=win_pct,
+        min_periods=min_p,
+        signal=nh_sig,
+        interpretation=f"60D NH-NL={cur_nh60:+.1f}%, 250D NH-NL={cur_nh250:+.1f}%.",
+        extra={"nh250_nl250_pct": round(cur_nh250, 2)},
+    )
+
+    # M1.06: Free-Float Turnover % & Amihud Illiquidity Fragility
+    turn_s = mb["free_float_turnover_pct"] if not mb.empty else pd.Series(dtype=float)
+    illiq_s = mb["amihud_illiq"] if not mb.empty else pd.Series(dtype=float)
+    r_illiq_tmp = build_indicator_reading(
+        indicator_id="M1.06_illiq", name="ILLIQ", module="broad_market", series=illiq_s, unit="", pct_window=win_pct, min_periods=min_p
+    )
+    cur_turn = float(turn_s.iloc[-1]) if not turn_s.empty else 2.5
+    illiq_pct = r_illiq_tmp.percentile_3y or 50.0
+    if illiq_pct >= 92.0:
+        liq_sig = SignalState.BEARISH_EXIT
+        liq_txt = f"Amihud illiquidity spiked to {illiq_pct:.0f}th pct; thin order-book flash-crash fragility!"
+    elif cur_turn <= th["turnover_ice"]:
+        liq_sig = SignalState.BULLISH_ENTRY
+        liq_txt = f"Free-float turnover at dry-volume floor ({cur_turn:.2f}%); seller exhaustion zone."
+    elif cur_turn >= th["turnover_overheat"]:
+        liq_sig = SignalState.WARNING
+        liq_txt = f"Free-float turnover elevated at {cur_turn:.2f}%; high churn distribution risk."
+    else:
+        liq_sig = SignalState.NEUTRAL_HOLD
+        liq_txt = f"Free-float turnover {cur_turn:.2f}% with normal order-book depth (ILLIQ {illiq_pct:.0f}th pct)."
+    r_liq = build_indicator_reading(
+        indicator_id="M1.06",
+        name="All-A Free-Float Turnover & Amihud Illiquidity",
+        module="broad_market",
+        series=turn_s,
+        unit="%",
+        pct_window=win_pct,
+        min_periods=min_p,
+        signal=liq_sig,
+        interpretation=liq_txt,
+        extra={"amihud_illiq_percentile": round(illiq_pct, 1)},
+    )
+
+    # M1.07: Top 5% Turnover Concentration & Mean Pairwise Correlation
+    conc_s = mb["top5_conc_pct"] if not mb.empty else pd.Series(dtype=float)
+    cur_conc = float(conc_s.iloc[-1]) if not conc_s.empty else 40.0
+    cur_corr = float(mb["pairwise_corr"].dropna().iloc[-1]) if not mb.empty and not mb["pairwise_corr"].dropna().empty else 0.3
+    if cur_conc >= th["top5_conc_crowded"]:
+        c_sig = SignalState.WARNING
+        c_txt = f"Top 5% stocks absorb {cur_conc:.1f}% of All-A turnover; extreme liquidity crowding."
+    else:
+        c_sig = SignalState.NEUTRAL_HOLD
+        c_txt = f"Top 5% turnover concentration {cur_conc:.1f}%, pairwise stock correlation {cur_corr:.2f}."
+    r_conc = build_indicator_reading(
+        indicator_id="M1.07",
+        name="Top 5% Turnover Concentration & Pairwise Corr",
+        module="broad_market",
+        series=conc_s,
+        unit="%",
+        pct_window=win_pct,
+        min_periods=min_p,
+        signal=c_sig,
+        interpretation=c_txt,
+        extra={"pairwise_corr": round(cur_corr, 3)},
+    )
+
+    # M1.08: Margin Buy Ratio %, Broad ETF Net Flow & Limit-Up Ecosystem
+    mrg_s = mb["margin_buy_ratio_pct"] if not mb.empty else pd.Series(dtype=float)
+    cur_mrg = float(mrg_s.iloc[-1]) if not mrg_s.empty else 8.5
+    cur_etf = float(mb["broad_etf_net_flow_yi"].iloc[-1]) if not mb.empty else 0.0
+    cur_brk = float(mb["broken_limit_rate_pct"].dropna().iloc[-1]) if not mb.empty else 25.0
+    cur_prm = float(mb["prev_limit_up_prem_pct"].iloc[-1]) if not mb.empty else 1.5
+    if cur_mrg <= th["margin_buy_cold"]:
+        m_sig = SignalState.BULLISH_ENTRY
+        m_txt = f"Margin buy ratio depressed at {cur_mrg:.2f}% (ETF net flow {cur_etf:+.1f}B RMB); leverage washed out."
+    elif cur_mrg >= th["margin_buy_hot"] or cur_brk >= th["broken_limit_warn"]:
+        m_sig = SignalState.WARNING
+        m_txt = f"Retail heat elevated: margin buy {cur_mrg:.2f}%, broken limit-up rate {cur_brk:.1f}%, prev-ZT prem {cur_prm:+.2f}%."
+    else:
+        m_sig = SignalState.NEUTRAL_HOLD
+        m_txt = f"Margin buy {cur_mrg:.2f}%, ETF flow {cur_etf:+.1f}B RMB, broken limit-up {cur_brk:.1f}%."
+    r_mrg = build_indicator_reading(
+        indicator_id="M1.08",
+        name="Margin Buy Ratio, ETF Flow & Limit-Up Heat",
+        module="broad_market",
+        series=mrg_s,
+        unit="%",
+        pct_window=win_pct,
+        min_periods=min_p,
+        signal=m_sig,
+        interpretation=m_txt,
+        extra={
+            "broad_etf_net_flow_bn": round(cur_etf, 2),
+            "broken_limit_rate_pct": round(cur_brk, 1),
+            "prev_limit_up_prem_pct": round(cur_prm, 2),
+        },
+    )
+
+    readings = (r_erp, r_trin, r_breadth, r_mcc, r_nh, r_liq, r_conc, r_mrg)
+    # Contrarian bottoming indicators have inverted polarity (low MA20/turnover/margin or high TRIN = higher forward odds)
+    score, state = aggregate_weighted_scores(
+        [
+            (to_polarity_score_0_100(r_erp.percentile_3y, higher_is_bullish=True), 2.2),
+            (to_polarity_score_0_100(r_trin.percentile_3y, higher_is_bullish=True), 1.4),
+            (to_polarity_score_0_100(r_breadth.percentile_3y, higher_is_bullish=False), 1.6),
+            (to_polarity_score_0_100(r_mcc.percentile_3y, higher_is_bullish=True), 1.0),
+            (to_polarity_score_0_100(r_liq.percentile_3y, higher_is_bullish=False), 1.2),
+            (to_polarity_score_0_100(r_conc.percentile_3y, higher_is_bullish=False), 1.0),
+            (to_polarity_score_0_100(r_mrg.percentile_3y, higher_is_bullish=False), 1.2),
+        ],
+        exit_override=(r_liq.signal == SignalState.BEARISH_EXIT),
+    )
+
+    summary = (
+        f"Broad Market Odds Score {score:.1f}/100 ({state.value}): "
+        f"ERP {r_erp.raw_value}%, MA20 Breadth {cur_ma20:.1f}%, 10D TRIN {cur_trin10:.2f}, Margin {cur_mrg:.2f}%."
+        if score is not None
+        else "Broad Market indicators in warmup."
+    )
+    return ScoreCard(
+        card_id="broad_market",
+        title="Module 1: Broad Market Internals & Valuation Anchor",
+        score=score,
+        state=state,
+        summary=summary,
+        readings=readings,
+    )
