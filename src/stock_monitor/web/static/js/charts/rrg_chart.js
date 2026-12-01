@@ -3,10 +3,11 @@
  * Plugs 2D multi-sector rotation trajectories into `mountInteractiveChart`.
  */
 
-import { createLinearScale, distToSegmentSq, mountInteractiveChart } from "../chart_engine.js";
+import { createLinearScale, distToSegmentSq, mountInteractiveChart } from "../chart_engine.js?v=mod5";
 import { el, fmtNum, fmtSigned, resolveSessionDate, svgEl } from "../dom.js";
 
 const RRG_PALETTE = ["#38bdf8", "#10b981", "#f59e0b", "#f472b6", "#a78bfa", "#fb7185", "#22d3ee"];
+let persistedLockedSymbol = null;
 
 function classifyQuadrant(rx, ry, L) {
   if (rx >= 100 && ry >= 100) return { label: L.quads[0], color: "#10b981" };
@@ -39,7 +40,11 @@ export function renderRRGChart(host, sectors, ctx) {
   const legendBar = el("div", "rrg-legend");
   const hintNode = el("div", "rrg-guide-note", L.rrgHint);
   const sectorEntries = [];
-  let activeSectorIdx = null;
+  let activeFocusState = "";
+  const drawableSectors = sectors.filter((s) => (s.rrg_trail_ratio || []).slice(-lookbackWin).length > 0);
+  const initIdx = persistedLockedSymbol
+    ? drawableSectors.findIndex((s) => s.symbol === persistedLockedSymbol)
+    : -1;
 
   const controller = mountInteractiveChart(host, {
     width: W,
@@ -47,6 +52,13 @@ export function renderRRGChart(host, sectors, ctx) {
     cssHeight: 315,
     headerSlot: legendBar,
     footerSlot: hintNode,
+    pinMode: "series",
+    seriesKey: (hit) => hit.entryIdx,
+    initialLockedSeries: initIdx >= 0 ? initIdx : null,
+    onLockChange: (lockedIdx) => {
+      persistedLockedSymbol =
+        lockedIdx !== null && sectorEntries[lockedIdx] ? sectorEntries[lockedIdx].sec.symbol : null;
+    },
 
     // Stage 1: Fill visual layers
     draw({ bgLayer, dataLayer }) {
@@ -144,18 +156,49 @@ export function renderRRGChart(host, sectors, ctx) {
         dataLayer.appendChild(g);
 
         const chip = el("div", "rrg-legend-item");
+        const chipPin = el("span", "rrg-lock-icon", "📌 ");
+        chipPin.style.display = "none";
         const chipDot = el("span", "rrg-dot");
         chipDot.style.background = col;
+        chip.appendChild(chipPin);
         chip.appendChild(chipDot);
         chip.appendChild(el("span", "", `${sec.name} · ${sec.rrg_quadrant}`));
         legendBar.appendChild(chip);
 
-        sectorEntries.push({ sec, col, tx, ty, pxPts, ptsStr, group: g, chip });
+        sectorEntries.push({ sec, col, tx, ty, pxPts, ptsStr, group: g, chip, chipPin });
       });
     },
 
-    // Stage 2: Pure-math hit testing + highlight + tooltip formatting
-    hitTest(svgX, svgY) {
+    // Stage 2: Pure-math hit testing (isolated strictly to `lockedSeries` when solo-locked!)
+    hitTest(svgX, svgY, lockedSeries = null) {
+      if (lockedSeries !== null && sectorEntries[lockedSeries]) {
+        if (svgX < PAD_L - 18 || svgX > W - PAD_R + 18 || svgY < PAD_T - 18 || svgY > H - PAD_B + 18) {
+          return null;
+        }
+        const pts = sectorEntries[lockedSeries].pxPts;
+        let minSegSq = Infinity;
+        if (pts.length === 1) {
+          minSegSq = (svgX - pts[0][0]) ** 2 + (svgY - pts[0][1]) ** 2;
+        } else {
+          for (let i = 0; i < pts.length - 1; i++) {
+            const d2 = distToSegmentSq(svgX, svgY, pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1]);
+            if (d2 < minSegSq) minSegSq = d2;
+          }
+        }
+        if (minSegSq > 6400) return null;
+
+        let bestPtIdx = pts.length - 1;
+        let bestNodeDistSq = Infinity;
+        for (let i = 0; i < pts.length; i++) {
+          const d2 = (svgX - pts[i][0]) ** 2 + (svgY - pts[i][1]) ** 2;
+          if (d2 < bestNodeDistSq) {
+            bestNodeDistSq = d2;
+            bestPtIdx = i;
+          }
+        }
+        return { entryIdx: lockedSeries, ptIdx: bestPtIdx };
+      }
+
       let bestEntryIdx = -1;
       let bestSegDistSq = Infinity;
       sectorEntries.forEach((entry, eIdx) => {
@@ -193,33 +236,41 @@ export function renderRRGChart(host, sectors, ctx) {
 
     hitKey: (hit) => `${hit.entryIdx}:${hit.ptIdx}`,
 
-    onHighlight(hit, { activePath }) {
-      const nextIdx = hit ? hit.entryIdx : null;
-      if (nextIdx === activeSectorIdx) return;
-      activeSectorIdx = nextIdx;
+    onHighlight(hit, { activePath }, lockedSeries = null) {
+      const focusIdx = lockedSeries !== null ? lockedSeries : (hit ? hit.entryIdx : null);
+      const stateKey = `${focusIdx ?? "none"}:${lockedSeries !== null ? 1 : 0}`;
+      if (stateKey === activeFocusState) return;
+      activeFocusState = stateKey;
+
       sectorEntries.forEach((entry, i) => {
-        if (nextIdx === null) {
+        const isLockedThis = lockedSeries === i;
+        entry.chipPin.style.display = isLockedThis ? "inline" : "none";
+        entry.chip.classList.toggle("locked", isLockedThis);
+
+        if (focusIdx === null) {
           entry.group.setAttribute("opacity", "1");
           entry.chip.classList.remove("active", "dimmed");
-        } else if (i === nextIdx) {
+        } else if (i === focusIdx) {
           entry.group.setAttribute("opacity", "1");
           entry.chip.classList.add("active");
           entry.chip.classList.remove("dimmed");
         } else {
-          entry.group.setAttribute("opacity", "0.15");
+          entry.group.setAttribute("opacity", lockedSeries !== null ? "0.08" : "0.15");
           entry.chip.classList.remove("active");
           entry.chip.classList.add("dimmed");
         }
       });
-      if (nextIdx !== null) {
-        const chosen = sectorEntries[nextIdx];
+      if (focusIdx !== null && sectorEntries[focusIdx]) {
+        const chosen = sectorEntries[focusIdx];
         activePath.setAttribute("points", chosen.ptsStr);
         activePath.setAttribute("stroke", chosen.col);
         activePath.style.display = "";
+      } else {
+        activePath.style.display = "none";
       }
     },
 
-    describeHit(hit, isPinned) {
+    describeHit(hit, isSeriesLocked) {
       const entry = sectorEntries[hit.entryIdx];
       const rx = entry.tx[hit.ptIdx];
       const ry = entry.ty[hit.ptIdx];
@@ -241,7 +292,7 @@ export function renderRRGChart(host, sectors, ctx) {
         rows,
         badgeText: qInfo.label,
         badgeColor: qInfo.color,
-        pinText: isPinned ? L.pinnedNote : L.clickToPin,
+        pinText: isSeriesLocked ? L.rrgLockedNote : L.rrgClickToLock,
         svgX: px,
         svgY: py,
       };

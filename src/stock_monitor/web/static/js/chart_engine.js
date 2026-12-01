@@ -65,6 +65,10 @@ export function mountInteractiveChart(host, spec) {
     showCrosshairV = false,
     padTop = 4,
     padBottom = 4,
+    pinMode = "point",
+    seriesKey = null,
+    initialLockedSeries = null,
+    onLockChange = null,
     draw,
     hitTest,
     hitKey,
@@ -174,7 +178,20 @@ export function mountInteractiveChart(host, spec) {
   let cachedSvgRect = null;
   let lastKey = "";
   let pinnedHit = null;
+  let lockedSeries = initialLockedSeries;
   let rafId = 0;
+
+  const isSeriesMode = pinMode === "series" && typeof seriesKey === "function";
+
+  function updateLockedSeries(nextVal) {
+    lockedSeries = nextVal;
+    if (typeof onLockChange === "function") onLockChange(lockedSeries);
+  }
+
+  if (isSeriesMode && lockedSeries !== null && onHighlight) {
+    onHighlight(null, overlayHandles, lockedSeries);
+    svg.style.cursor = "crosshair";
+  }
 
   function refreshRects() {
     cachedHostRect = host.getBoundingClientRect();
@@ -182,12 +199,12 @@ export function mountInteractiveChart(host, spec) {
   }
 
   function renderActiveHit(hit, clientX, clientY, isPinned) {
-    const key = `${hitKey(hit)}:${isPinned ? 1 : 0}`;
+    const key = `${hitKey(hit)}:${isPinned ? 1 : 0}:${lockedSeries ?? ""}`;
     const info = describeHit(hit, isPinned);
 
     if (key !== lastKey) {
       lastKey = key;
-      if (onHighlight) onHighlight(hit, overlayHandles);
+      if (onHighlight) onHighlight(hit, overlayHandles, lockedSeries);
 
       if (showCrosshairV) {
         crosshairV.setAttribute("x1", info.svgX.toFixed(1));
@@ -260,18 +277,33 @@ export function mountInteractiveChart(host, spec) {
     refs.box.style.transform = `translate3d(${Math.round(leftPx)}px, ${Math.round(topPx)}px, 0)`;
   }
 
+  function hideHoverIndicatorOnly() {
+    if (rafId) {
+      cancelAnimationFrame(rafId);
+      rafId = 0;
+    }
+    lastKey = "";
+    crosshairV.style.display = "none";
+    snapRing.style.display = "none";
+    if (tipRefs) tipRefs.box.style.display = "none";
+    svg.style.cursor = lockedSeries !== null ? "crosshair" : "default";
+    if (onHighlight) onHighlight(null, overlayHandles, lockedSeries);
+  }
+
   function reset() {
     if (rafId) {
       cancelAnimationFrame(rafId);
       rafId = 0;
     }
     lastKey = "";
-    if (onHighlight) onHighlight(null, overlayHandles);
+    if (onHighlight) onHighlight(null, overlayHandles, lockedSeries);
     crosshairV.style.display = "none";
-    activePath.style.display = "none";
+    if (lockedSeries === null) {
+      activePath.style.display = "none";
+    }
     snapRing.style.display = "none";
     if (tipRefs) tipRefs.box.style.display = "none";
-    svg.style.cursor = "default";
+    svg.style.cursor = lockedSeries !== null ? "crosshair" : "default";
   }
 
   function toSvgCoords(clientX, clientY) {
@@ -285,36 +317,63 @@ export function mountInteractiveChart(host, spec) {
   svg.addEventListener("mouseenter", refreshRects);
 
   svg.addEventListener("mousemove", (ev) => {
-    if (pinnedHit !== null) return;
+    if (!isSeriesMode && pinnedHit !== null) return;
     const clientX = ev.clientX;
     const clientY = ev.clientY;
     if (rafId) return;
     rafId = requestAnimationFrame(() => {
       rafId = 0;
-      if (pinnedHit !== null) return;
+      if (!isSeriesMode && pinnedHit !== null) return;
       const [sxPt, syPt] = toSvgCoords(clientX, clientY);
-      const hit = hitTest(sxPt, syPt);
+      const hit = hitTest(sxPt, syPt, lockedSeries);
       if (!hit) {
-        reset();
+        if (isSeriesMode && lockedSeries !== null) {
+          hideHoverIndicatorOnly();
+        } else {
+          reset();
+        }
         return;
       }
       svg.style.cursor = "pointer";
-      renderActiveHit(hit, clientX, clientY, false);
+      renderActiveHit(hit, clientX, clientY, isSeriesMode && lockedSeries !== null);
     });
   });
 
   svg.addEventListener("mouseleave", () => {
-    if (pinnedHit === null) reset();
+    if (isSeriesMode && lockedSeries !== null) {
+      hideHoverIndicatorOnly();
+    } else if (pinnedHit === null) {
+      reset();
+    }
   });
 
   host.addEventListener("mouseleave", () => {
-    if (pinnedHit === null) reset();
+    if (isSeriesMode && lockedSeries !== null) {
+      hideHoverIndicatorOnly();
+    } else if (pinnedHit === null) {
+      reset();
+    }
   });
 
   svg.addEventListener("click", (ev) => {
     refreshRects();
     const [sxPt, syPt] = toSvgCoords(ev.clientX, ev.clientY);
-    const hit = hitTest(sxPt, syPt);
+    if (isSeriesMode) {
+      if (lockedSeries !== null) {
+        // Clicking anywhere on the canvas while locked unlocks back to full multi-series view
+        updateLockedSeries(null);
+        reset();
+        return;
+      }
+      const hit = hitTest(sxPt, syPt, null);
+      if (hit) {
+        updateLockedSeries(seriesKey(hit));
+        renderActiveHit(hit, ev.clientX, ev.clientY, true);
+      }
+      return;
+    }
+
+    const hit = hitTest(sxPt, syPt, null);
     if (!hit) {
       if (pinnedHit !== null) {
         pinnedHit = null;
@@ -334,12 +393,24 @@ export function mountInteractiveChart(host, spec) {
   return {
     svg,
     previewHit(hit) {
-      if (pinnedHit !== null) return;
+      if (pinnedHit !== null || lockedSeries !== null) return;
       refreshRects();
       renderActiveHit(hit, null, null, false);
     },
     togglePinHit(hit) {
       refreshRects();
+      if (isSeriesMode) {
+        const targetSeries = seriesKey(hit);
+        if (lockedSeries === targetSeries) {
+          updateLockedSeries(null);
+          reset();
+        } else {
+          updateLockedSeries(targetSeries);
+          lastKey = "";
+          renderActiveHit(hit, null, null, true);
+        }
+        return;
+      }
       if (pinnedHit !== null && hitKey(pinnedHit) === hitKey(hit)) {
         pinnedHit = null;
         reset();
@@ -348,9 +419,14 @@ export function mountInteractiveChart(host, spec) {
         renderActiveHit(hit, null, null, true);
       }
     },
-    isPinned: () => pinnedHit !== null,
+    getLockedSeries: () => lockedSeries,
+    isPinned: () => pinnedHit !== null || lockedSeries !== null,
     resetIfUnpinned() {
-      if (pinnedHit === null) reset();
+      if (isSeriesMode && lockedSeries !== null) {
+        hideHoverIndicatorOnly();
+      } else if (pinnedHit === null) {
+        reset();
+      }
     },
   };
 }

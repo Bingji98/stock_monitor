@@ -3,12 +3,12 @@
  * Orchestrates API sync, state, i18n, and delegates all visual graphics to `js/charts/*`.
  */
 
-import { renderRRGChart } from "./charts/rrg_chart.js?v=mod4";
-import { renderInteractiveSparkline } from "./charts/sparkline_chart.js?v=mod4";
-import { renderScissorsChart } from "./charts/time_series_chart.js?v=mod4";
+import { renderRRGChart } from "./charts/rrg_chart.js?v=mod5";
+import { renderInteractiveSparkline } from "./charts/sparkline_chart.js?v=mod5";
+import { renderScissorsChart } from "./charts/time_series_chart.js?v=mod5";
 import { el, fmtNum, fmtSigned, scoreColor } from "./dom.js";
-import { I18N, WINDOW_VALUES } from "./i18n.js?v=mod4";
-import { applyDocumentLang, bindLangSwitcher, getLang } from "./lang.js?v=mod4";
+import { I18N, WINDOW_VALUES } from "./i18n.js?v=mod5";
+import { applyDocumentLang, bindLangSwitcher, getLang } from "./lang.js?v=mod5";
 
 let currentPayload = null;
 let availableDates = [];
