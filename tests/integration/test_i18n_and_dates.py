@@ -40,11 +40,9 @@ def test_cockpit_api_supports_en_and_zh_and_returns_available_dates(tmp_path: Pa
         chk_zh = snap_zh["modules"]["dividend_defense"]["checklist"][0]
         assert _CJK_RE.search(chk_zh["title"])
 
-        # 3. Selecting 7D / 30D / 60D historical offsets and verifying 7D/30D/60D metrics
+        # 3. Verifying clean single 7D / 30D / 60D window bar (no duplicate date-offset buttons) and historical date selection
         r_root = client.get("/")
-        assert 'data-offset="7"' in r_root.text
-        assert 'data-offset="30"' in r_root.text
-        assert 'data-offset="60"' in r_root.text
+        assert 'id="date-quick-bar"' not in r_root.text
         assert 'data-win="7"' in r_root.text and 'data-win="30"' in r_root.text and 'data-win="60"' in r_root.text
 
         sec0 = snap_zh["sector_rankings"][0]

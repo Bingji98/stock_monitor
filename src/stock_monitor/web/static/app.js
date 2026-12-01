@@ -246,10 +246,6 @@
     document.getElementById("ui-subtitle").textContent = L.subtitle;
     document.getElementById("lbl-asof").textContent = L.lblAsof;
     document.getElementById("lbl-window").textContent = L.lblWindow;
-    document.getElementById("q-latest").textContent = L.latestTag;
-    document.getElementById("q-7d").textContent = L.q7d;
-    document.getElementById("q-30d").textContent = L.q30d;
-    document.getElementById("q-60d").textContent = L.q60d;
     document.getElementById("win-7d").textContent = L.w7d;
     document.getElementById("win-30d").textContent = L.w30d;
     document.getElementById("win-60d").textContent = L.w60d;
@@ -299,12 +295,6 @@
       opt.value = dt;
       if (dt === selectedAsOf) opt.selected = true;
       sel.appendChild(opt);
-    });
-
-    const activeIdx = availableDates.indexOf(selectedAsOf);
-    document.querySelectorAll("#date-quick-bar .chip-btn").forEach((btn) => {
-      const off = Number(btn.getAttribute("data-offset"));
-      btn.classList.toggle("active", activeIdx === off);
     });
   }
 
@@ -663,16 +653,6 @@
   document.getElementById("asof-select").addEventListener("change", (ev) => {
     selectedAsOf = ev.target.value;
     fetchCockpit(selectedAsOf, false);
-  });
-
-  document.querySelectorAll("#date-quick-bar .chip-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const off = Number(btn.getAttribute("data-offset"));
-      if (!availableDates.length) return;
-      const idx = Math.min(off, availableDates.length - 1);
-      selectedAsOf = availableDates[idx];
-      fetchCockpit(selectedAsOf, off === 0);
-    });
   });
 
   document.getElementById("add-sector-form").addEventListener("submit", async (ev) => {
