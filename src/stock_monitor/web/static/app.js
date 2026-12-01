@@ -85,7 +85,9 @@
       rrgAxisX: "← Lagging CSI 300   |   Relative Strength (100 = Equal)   |   Beating CSI 300 →",
       rrgAxisY: "← Losing Momentum | Acceleration | Gaining →",
       rrgCenter: "CSI 300 (100,100)",
-      rrgHint: "Tip: Hover any line, dot, or top legend tag to inspect exact sector, date & quadrant.",
+      rrgHint: "Tip: Hover any line/tag to preview; click to pin in place, click blank area to unpin.",
+      rrgPinnedNote: "📌 Pinned — click blank area or click again to unpin",
+      rrgClickToPin: "Click to pin at this point",
       rrgTipDate: "Session",
       rrgTipLatest: "Latest",
       rrgTipStart: "Trail Start",
@@ -186,7 +188,9 @@
       rrgAxisX: "← 跑输沪深300   ｜   横轴：相对大盘强弱（100 = 持平大盘）   ｜   跑赢沪深300 →",
       rrgAxisY: "← 动能衰减 ｜ 纵轴：超额加速度 ｜ 动能加速 →",
       rrgCenter: "沪深300基准 (100,100)",
-      rrgHint: "提示：鼠标移到任意线条、圆点或上方图例标签，即可高亮该板块并查看具体日期与操作阶段（○=起点，◉=今日位置，顺时针轮动）。",
+      rrgHint: "提示：鼠标碰线即预览（移开自动恢复）；点击线条或上方图例可固定停留，点空白处取消固定。",
+      rrgPinnedNote: "📌 已固定在此位置（点击空白处或再次点击取消）",
+      rrgClickToPin: "点击可固定在此位置",
       rrgTipDate: "轨迹日期",
       rrgTipLatest: "最新位置",
       rrgTipStart: "轨迹起点",
@@ -448,6 +452,17 @@
     return availableDates[targetIdx] || "";
   }
 
+  function distToSegmentSq(px, py, x1, y1, x2, y2) {
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const lenSq = dx * dx + dy * dy;
+    if (lenSq < 1e-6) return (px - x1) ** 2 + (py - y1) ** 2;
+    const tProj = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / lenSq));
+    const projX = x1 + tProj * dx;
+    const projY = y1 + tProj * dy;
+    return (px - projX) ** 2 + (py - projY) ** 2;
+  }
+
   function renderRRGChart(sectors) {
     const L = t();
     const host = document.getElementById("rrg-chart");
@@ -458,7 +473,12 @@
     host.appendChild(legendBar);
 
     const W = 620, H = 315, PAD_L = 44, PAD_R = 26, PAD_T = 26, PAD_B = 38;
-    const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, width: "100%", height: "315" });
+    const svg = svgEl("svg", {
+      viewBox: `0 0 ${W} ${H}`,
+      width: "100%",
+      height: "315",
+      style: "display:block; user-select:none;",
+    });
 
     let allX = [94, 106], allY = [94, 106];
     sectors.forEach((s) => {
@@ -475,21 +495,20 @@
     const cx = Math.max(PAD_L, Math.min(W - PAD_R, sx(100)));
     const cy = Math.max(PAD_T, Math.min(H - PAD_B, sy(100)));
 
-    // 1. Subtle 4-quadrant background shading so regions are unmistakable
-    svg.appendChild(svgEl("rect", { x: cx, y: PAD_T, width: Math.max(0, W - PAD_R - cx), height: Math.max(0, cy - PAD_T), fill: "rgba(16, 185, 129, 0.06)" }));
-    svg.appendChild(svgEl("rect", { x: cx, y: cy, width: Math.max(0, W - PAD_R - cx), height: Math.max(0, H - PAD_B - cy), fill: "rgba(245, 158, 11, 0.06)" }));
-    svg.appendChild(svgEl("rect", { x: PAD_L, y: cy, width: Math.max(0, cx - PAD_L), height: Math.max(0, H - PAD_B - cy), fill: "rgba(239, 68, 68, 0.06)" }));
-    svg.appendChild(svgEl("rect", { x: PAD_L, y: PAD_T, width: Math.max(0, cx - PAD_L), height: Math.max(0, cy - PAD_T), fill: "rgba(56, 189, 248, 0.07)" }));
-    svg.appendChild(svgEl("rect", { x: PAD_L, y: PAD_T, width: plotW, height: plotH, fill: "none", stroke: "#26334d", "stroke-width": "1" }));
+    // 1. Static background quadrants & crosshair (pointer-events: none for zero hit-test cost)
+    const bgLayer = svgEl("g", { style: "pointer-events:none;" });
+    bgLayer.appendChild(svgEl("rect", { x: cx, y: PAD_T, width: Math.max(0, W - PAD_R - cx), height: Math.max(0, cy - PAD_T), fill: "rgba(16, 185, 129, 0.06)" }));
+    bgLayer.appendChild(svgEl("rect", { x: cx, y: cy, width: Math.max(0, W - PAD_R - cx), height: Math.max(0, H - PAD_B - cy), fill: "rgba(245, 158, 11, 0.06)" }));
+    bgLayer.appendChild(svgEl("rect", { x: PAD_L, y: cy, width: Math.max(0, cx - PAD_L), height: Math.max(0, H - PAD_B - cy), fill: "rgba(239, 68, 68, 0.06)" }));
+    bgLayer.appendChild(svgEl("rect", { x: PAD_L, y: PAD_T, width: Math.max(0, cx - PAD_L), height: Math.max(0, cy - PAD_T), fill: "rgba(56, 189, 248, 0.07)" }));
+    bgLayer.appendChild(svgEl("rect", { x: PAD_L, y: PAD_T, width: plotW, height: plotH, fill: "none", stroke: "#26334d", "stroke-width": "1" }));
+    bgLayer.appendChild(svgEl("line", { x1: cx, y1: PAD_T, x2: cx, y2: H - PAD_B, stroke: "#64748b", "stroke-width": "1.2", "stroke-dasharray": "4,4" }));
+    bgLayer.appendChild(svgEl("line", { x1: PAD_L, y1: cy, x2: W - PAD_R, y2: cy, stroke: "#64748b", "stroke-width": "1.2", "stroke-dasharray": "4,4" }));
 
-    // 2. Benchmark (100, 100) crosshair & center tag
-    svg.appendChild(svgEl("line", { x1: cx, y1: PAD_T, x2: cx, y2: H - PAD_B, stroke: "#64748b", "stroke-width": "1.2", "stroke-dasharray": "4,4" }));
-    svg.appendChild(svgEl("line", { x1: PAD_L, y1: cy, x2: W - PAD_R, y2: cy, stroke: "#64748b", "stroke-width": "1.2", "stroke-dasharray": "4,4" }));
     const centerLbl = svgEl("text", { x: cx + 5, y: cy - 5, fill: "#94a3b8", "font-size": "9.5" });
     centerLbl.textContent = L.rrgCenter;
-    svg.appendChild(centerLbl);
+    bgLayer.appendChild(centerLbl);
 
-    // 3. Plain-language 4-corner quadrant action badges + X/Y axis captions
     const qLabels = [
       [W - PAD_R - 8, PAD_T + 15, L.quads[0], "#10b981", "end"],
       [W - PAD_R - 8, H - PAD_B - 8, L.quads[1], "#f59e0b", "end"],
@@ -499,12 +518,12 @@
     qLabels.forEach(([x, y, txt, col, anchor]) => {
       const textNode = svgEl("text", { x, y, fill: col, "font-size": "11", "font-weight": "700", "text-anchor": anchor });
       textNode.textContent = txt;
-      svg.appendChild(textNode);
+      bgLayer.appendChild(textNode);
     });
 
     const xAxisLbl = svgEl("text", { x: PAD_L + plotW / 2, y: H - 10, fill: "#94a3b8", "font-size": "10.5", "text-anchor": "middle" });
     xAxisLbl.textContent = L.rrgAxisX;
-    svg.appendChild(xAxisLbl);
+    bgLayer.appendChild(xAxisLbl);
 
     const yAxisLbl = svgEl("text", {
       x: 14,
@@ -515,102 +534,86 @@
       transform: `rotate(-90 14 ${PAD_T + plotH / 2})`,
     });
     yAxisLbl.textContent = L.rrgAxisY;
-    svg.appendChild(yAxisLbl);
+    bgLayer.appendChild(yAxisLbl);
+    svg.appendChild(bgLayer);
 
-    // Floating tooltip & active snap marker
+    // 2. Lightweight sector layers (ONLY 4 SVG nodes per sector; NEVER re-inserted in DOM!)
+    const linesLayer = svgEl("g", { style: "pointer-events:none;" });
+    svg.appendChild(linesLayer);
+
+    // Dedicated top-layer overlay polyline + snap ring (brings active curve on top with ZERO DOM reflow!)
+    const activeOverlayLine = svgEl("polyline", {
+      points: "",
+      fill: "none",
+      stroke: "#38bdf8",
+      "stroke-width": "3.8",
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      style: "display:none; pointer-events:none;",
+    });
+    const snapRing = svgEl("circle", {
+      cx: 0,
+      cy: 0,
+      r: "7.5",
+      fill: "#0b1120",
+      stroke: "#ffffff",
+      "stroke-width": "2.4",
+      style: "display:none; pointer-events:none;",
+    });
+    svg.appendChild(activeOverlayLine);
+    svg.appendChild(snapRing);
+
+    // 3. Pre-allocated tooltip DOM nodes (updated via textContent + GPU translate3d; zero node creation on hover!)
     const tooltip = el("div", "chart-tooltip");
     tooltip.style.display = "none";
-    const snapRing = svgEl("circle", { cx: 0, cy: 0, r: "8", fill: "none", stroke: "#ffffff", "stroke-width": "2", style: "display:none; pointer-events:none;" });
+    const tipTitleRow = el("div", "chart-tooltip-title");
+    const tipDot = el("span", "rrg-dot");
+    const tipTitleTxt = el("span", "");
+    tipTitleRow.appendChild(tipDot);
+    tipTitleRow.appendChild(tipTitleTxt);
+
+    const tipDateRow = el("div", "chart-tooltip-row");
+    tipDateRow.appendChild(el("span", "", L.rrgTipDate));
+    const tipDateVal = el("strong", "");
+    tipDateRow.appendChild(tipDateVal);
+
+    const tipRsRow = el("div", "chart-tooltip-row");
+    tipRsRow.appendChild(el("span", "", L.rrgTipRs));
+    const tipRsVal = el("strong", "");
+    tipRsRow.appendChild(tipRsVal);
+
+    const tipMomRow = el("div", "chart-tooltip-row");
+    tipMomRow.appendChild(el("span", "", L.rrgTipMom));
+    const tipMomVal = el("strong", "");
+    tipMomRow.appendChild(tipMomVal);
+
+    const tipScoreRow = el("div", "chart-tooltip-row");
+    tipScoreRow.appendChild(el("span", "", `${L.retFmt(lookbackWin)} / ${L.rrgTipScore}`));
+    const tipScoreVal = el("strong", "");
+    tipScoreRow.appendChild(tipScoreVal);
+
+    const tipAction = el("div", "chart-tooltip-action");
+    const tipPinNote = el("div", "chart-tooltip-pin");
+
+    tooltip.appendChild(tipTitleRow);
+    tooltip.appendChild(tipDateRow);
+    tooltip.appendChild(tipRsRow);
+    tooltip.appendChild(tipMomRow);
+    tooltip.appendChild(tipScoreRow);
+    tooltip.appendChild(tipAction);
+    tooltip.appendChild(tipPinNote);
 
     const sectorEntries = [];
+    let activeEntryIdx = null;
+    let lastRenderedKey = "";
+    let pinnedState = null; // null | { entryIdx, ptIdx }
+    let cachedHostRect = null;
+    let cachedSvgRect = null;
+    let rafId = 0;
 
-    function highlightSector(activeIdx) {
-      sectorEntries.forEach((entry, i) => {
-        if (activeIdx === null) {
-          entry.group.style.opacity = "1";
-          entry.line.setAttribute("stroke-width", "2.4");
-          entry.chip.classList.remove("active", "dimmed");
-        } else if (i === activeIdx) {
-          entry.group.style.opacity = "1";
-          entry.line.setAttribute("stroke-width", "4.0");
-          entry.chip.classList.add("active");
-          entry.chip.classList.remove("dimmed");
-          // Raise hovered group on top of other lines
-          svg.insertBefore(entry.group, snapRing);
-        } else {
-          entry.group.style.opacity = "0.16";
-          entry.line.setAttribute("stroke-width", "2.0");
-          entry.chip.classList.remove("active");
-          entry.chip.classList.add("dimmed");
-        }
-      });
-    }
-
-    function showTooltipForPoint(entry, ptIdx, clientX, clientY) {
-      const { sec, col, tx, ty, pxPts } = entry;
-      const rx = tx[ptIdx];
-      const ry = ty[ptIdx];
-      const [px, py] = pxPts[ptIdx];
-      snapRing.setAttribute("cx", px.toFixed(1));
-      snapRing.setAttribute("cy", py.toFixed(1));
-      snapRing.setAttribute("stroke", col);
-      snapRing.style.display = "";
-
-      const qInfo = classifyPointQuadrant(rx, ry, L);
-      const dtStr = resolveTrailDate(ptIdx, tx.length);
-      const posTag = ptIdx === tx.length - 1 ? ` (${L.rrgTipLatest})` : (ptIdx === 0 ? ` (${L.rrgTipStart})` : "");
-      const winRet = getWinRet(sec);
-
-      tooltip.replaceChildren();
-      tooltip.style.borderColor = col;
-
-      const titleRow = el("div", "chart-tooltip-title");
-      const dot = el("span", "rrg-dot");
-      dot.style.background = col;
-      titleRow.appendChild(dot);
-      titleRow.appendChild(el("span", "", `${sec.name} (${sec.symbol})`));
-      tooltip.appendChild(titleRow);
-
-      if (dtStr) {
-        const rDate = el("div", "chart-tooltip-row");
-        rDate.appendChild(el("span", "", L.rrgTipDate));
-        rDate.appendChild(el("strong", "", `${dtStr}${posTag}`));
-        tooltip.appendChild(rDate);
-      }
-
-      const rRs = el("div", "chart-tooltip-row");
-      rRs.appendChild(el("span", "", L.rrgTipRs));
-      rRs.appendChild(el("strong", "", `${fmtNum(rx, 2)} · ${rx >= 100 ? L.rrgTipBeat : L.rrgTipLag}`));
-      tooltip.appendChild(rRs);
-
-      const rMom = el("div", "chart-tooltip-row");
-      rMom.appendChild(el("span", "", L.rrgTipMom));
-      rMom.appendChild(el("strong", "", `${fmtNum(ry, 2)} · ${ry >= 100 ? L.rrgTipUp : L.rrgTipDn}`));
-      tooltip.appendChild(rMom);
-
-      const rScore = el("div", "chart-tooltip-row");
-      rScore.appendChild(el("span", "", `${L.retFmt(lookbackWin)} / ${L.rrgTipScore}`));
-      rScore.appendChild(el("strong", "", `${fmtSigned(winRet, 2)}%  |  ${fmtNum(sec.score, 1)}`));
-      tooltip.appendChild(rScore);
-
-      const actDiv = el("div", "chart-tooltip-action", qInfo.label);
-      actDiv.style.color = qInfo.color;
-      tooltip.appendChild(actDiv);
-
-      tooltip.style.display = "block";
-      const hostRect = host.getBoundingClientRect();
-      let leftPx = (clientX !== null ? clientX - hostRect.left + 14 : (px / W) * hostRect.width + 14);
-      let topPx = (clientY !== null ? clientY - hostRect.top - 18 : (py / H) * hostRect.height + 24);
-      if (leftPx + 270 > hostRect.width) leftPx = Math.max(8, leftPx - 285);
-      if (topPx + 150 > hostRect.height) topPx = Math.max(8, hostRect.height - 160);
-      tooltip.style.left = `${Math.max(8, leftPx)}px`;
-      tooltip.style.top = `${Math.max(8, topPx)}px`;
-    }
-
-    function clearHover() {
-      highlightSector(null);
-      snapRing.style.display = "none";
-      tooltip.style.display = "none";
+    function refreshRects() {
+      cachedHostRect = host.getBoundingClientRect();
+      cachedSvgRect = svg.getBoundingClientRect();
     }
 
     sectors.forEach((sec, idx) => {
@@ -621,29 +624,22 @@
       const pxPts = tx.map((x, i) => [sx(x), sy(ty[i])]);
       const ptsStr = pxPts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
 
-      const g = svgEl("g", { style: "transition: opacity 0.15s ease;" });
-
-      // Visible trail polyline
-      const visLine = svgEl("polyline", {
+      const g = svgEl("g", {});
+      g.appendChild(svgEl("polyline", {
         points: ptsStr,
         fill: "none",
         stroke: col,
         "stroke-width": "2.4",
         "stroke-linecap": "round",
         "stroke-linejoin": "round",
-      });
-      g.appendChild(visLine);
+      }));
 
-      // Start hollow ring (N sessions ago) + subtle intermediate day dots
       const [sx0, sy0] = pxPts[0];
       g.appendChild(svgEl("circle", { cx: sx0.toFixed(1), cy: sy0.toFixed(1), r: "3.2", fill: "#0b1120", stroke: col, "stroke-width": "1.6" }));
-      pxPts.slice(1, -1).forEach(([mx, my]) => {
-        g.appendChild(svgEl("circle", { cx: mx.toFixed(1), cy: my.toFixed(1), r: "1.8", fill: col, opacity: "0.7" }));
-      });
 
-      // Latest head dot (double beacon) + edge-aware label
       const [lx, ly] = pxPts[pxPts.length - 1];
-      g.appendChild(svgEl("circle", { cx: lx.toFixed(1), cy: ly.toFixed(1), r: "6.5", fill: col, stroke: "#0b1120", "stroke-width": "1.8" }));
+      g.appendChild(svgEl("circle", { cx: lx.toFixed(1), cy: ly.toFixed(1), r: "6.2", fill: col, stroke: "#0b1120", "stroke-width": "1.8" }));
+
       const nearRight = lx > W - 155;
       const lbl = svgEl("text", {
         x: (nearRight ? lx - 10 : lx + 10).toFixed(1),
@@ -652,32 +648,11 @@
         "font-size": "11",
         "font-weight": "600",
         "text-anchor": nearRight ? "end" : "start",
-        style: "pointer-events: none;",
       });
       lbl.textContent = sec.name;
       g.appendChild(lbl);
+      linesLayer.appendChild(g);
 
-      // Wide 18px transparent hit-corridor so touching ANY part of the line snaps & shows tooltip!
-      const hitLine = svgEl("polyline", {
-        points: ptsStr,
-        fill: "none",
-        stroke: "rgba(0,0,0,0)",
-        "stroke-width": "18",
-        "stroke-linecap": "round",
-        "stroke-linejoin": "round",
-        style: "cursor: pointer; pointer-events: stroke;",
-      });
-      const hitHead = svgEl("circle", {
-        cx: lx.toFixed(1),
-        cy: ly.toFixed(1),
-        r: "12",
-        fill: "rgba(0,0,0,0)",
-        style: "cursor: pointer;",
-      });
-      g.appendChild(hitLine);
-      g.appendChild(hitHead);
-
-      // Interactive legend chip
       const chip = el("div", "rrg-legend-item");
       const chipDot = el("span", "rrg-dot");
       chipDot.style.background = col;
@@ -686,46 +661,205 @@
       legendBar.appendChild(chip);
 
       const entryIdx = sectorEntries.length;
-      const entry = { sec, col, tx, ty, pxPts, group: g, line: visLine, chip };
-      sectorEntries.push(entry);
-
-      function onPointerOnLine(ev) {
-        const svgRect = svg.getBoundingClientRect();
-        const mouseSvgX = ((ev.clientX - svgRect.left) / Math.max(1, svgRect.width)) * W;
-        const mouseSvgY = ((ev.clientY - svgRect.top) / Math.max(1, svgRect.height)) * H;
-        let bestIdx = pxPts.length - 1;
-        let bestDist = Infinity;
-        pxPts.forEach(([px, py], i) => {
-          const d2 = (px - mouseSvgX) ** 2 + (py - mouseSvgY) ** 2;
-          if (d2 < bestDist) {
-            bestDist = d2;
-            bestIdx = i;
-          }
-        });
-        highlightSector(entryIdx);
-        showTooltipForPoint(entry, bestIdx, ev.clientX, ev.clientY);
-      }
-
-      hitLine.addEventListener("mousemove", onPointerOnLine);
-      hitLine.addEventListener("mouseenter", onPointerOnLine);
-      hitLine.addEventListener("mouseleave", clearHover);
-
-      hitHead.addEventListener("mousemove", (ev) => {
-        highlightSector(entryIdx);
-        showTooltipForPoint(entry, pxPts.length - 1, ev.clientX, ev.clientY);
-      });
-      hitHead.addEventListener("mouseleave", clearHover);
+      sectorEntries.push({ sec, col, tx, ty, pxPts, ptsStr, group: g, chip });
 
       chip.addEventListener("mouseenter", () => {
-        highlightSector(entryIdx);
-        showTooltipForPoint(entry, pxPts.length - 1, null, null);
+        if (pinnedState) return;
+        refreshRects();
+        applyActivePoint(entryIdx, pxPts.length - 1, null, null, false);
       });
-      chip.addEventListener("mouseleave", clearHover);
-
-      svg.appendChild(g);
+      chip.addEventListener("mouseleave", () => {
+        if (!pinnedState) resetToInitial();
+      });
+      chip.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        refreshRects();
+        const lastPt = pxPts.length - 1;
+        if (pinnedState && pinnedState.entryIdx === entryIdx) {
+          pinnedState = null;
+          resetToInitial();
+        } else {
+          pinnedState = { entryIdx, ptIdx: lastPt };
+          applyActivePoint(entryIdx, lastPt, null, null, true);
+        }
+      });
     });
 
-    svg.appendChild(snapRing);
+    function setVisualHighlight(entryIdx) {
+      if (activeEntryIdx === entryIdx) return;
+      activeEntryIdx = entryIdx;
+      sectorEntries.forEach((entry, i) => {
+        if (entryIdx === null) {
+          entry.group.setAttribute("opacity", "1");
+          entry.chip.classList.remove("active", "dimmed");
+        } else if (i === entryIdx) {
+          entry.group.setAttribute("opacity", "1");
+          entry.chip.classList.add("active");
+          entry.chip.classList.remove("dimmed");
+        } else {
+          entry.group.setAttribute("opacity", "0.15");
+          entry.chip.classList.remove("active");
+          entry.chip.classList.add("dimmed");
+        }
+      });
+      if (entryIdx === null) {
+        activeOverlayLine.style.display = "none";
+      } else {
+        const chosen = sectorEntries[entryIdx];
+        activeOverlayLine.setAttribute("points", chosen.ptsStr);
+        activeOverlayLine.setAttribute("stroke", chosen.col);
+        activeOverlayLine.style.display = "";
+      }
+    }
+
+    function applyActivePoint(entryIdx, ptIdx, clientX, clientY, isPinned) {
+      setVisualHighlight(entryIdx);
+      const entry = sectorEntries[entryIdx];
+      const [px, py] = entry.pxPts[ptIdx];
+
+      const key = `${entryIdx}:${ptIdx}:${isPinned ? 1 : 0}`;
+      if (key !== lastRenderedKey) {
+        lastRenderedKey = key;
+        const rx = entry.tx[ptIdx];
+        const ry = entry.ty[ptIdx];
+        snapRing.setAttribute("cx", px.toFixed(1));
+        snapRing.setAttribute("cy", py.toFixed(1));
+        snapRing.setAttribute("stroke", entry.col);
+        snapRing.style.display = "";
+
+        const qInfo = classifyPointQuadrant(rx, ry, L);
+        const dtStr = resolveTrailDate(ptIdx, entry.tx.length);
+        const posTag = ptIdx === entry.tx.length - 1 ? ` (${L.rrgTipLatest})` : (ptIdx === 0 ? ` (${L.rrgTipStart})` : "");
+        const winRet = getWinRet(entry.sec);
+
+        tooltip.style.borderColor = entry.col;
+        tipDot.style.background = entry.col;
+        tipTitleTxt.textContent = `${entry.sec.name} (${entry.sec.symbol})`;
+        tipDateRow.style.display = dtStr ? "flex" : "none";
+        tipDateVal.textContent = `${dtStr}${posTag}`;
+        tipRsVal.textContent = `${fmtNum(rx, 2)} · ${rx >= 100 ? L.rrgTipBeat : L.rrgTipLag}`;
+        tipMomVal.textContent = `${fmtNum(ry, 2)} · ${ry >= 100 ? L.rrgTipUp : L.rrgTipDn}`;
+        tipScoreVal.textContent = `${fmtSigned(winRet, 2)}%  |  ${fmtNum(entry.sec.score, 1)}`;
+        tipAction.textContent = qInfo.label;
+        tipAction.style.color = qInfo.color;
+        tipPinNote.textContent = isPinned ? L.rrgPinnedNote : L.rrgClickToPin;
+        tooltip.style.display = "block";
+      }
+
+      if (!cachedHostRect) refreshRects();
+      const hostW = cachedHostRect.width || 580;
+      const hostH = cachedHostRect.height || 340;
+      const svgTopInHost = cachedSvgRect ? (cachedSvgRect.top - cachedHostRect.top) : 36;
+      const svgH = (cachedSvgRect && cachedSvgRect.height) || 315;
+      let leftPx = clientX !== null ? (clientX - cachedHostRect.left + 14) : ((px / W) * hostW + 14);
+      let topPx = clientY !== null ? (clientY - cachedHostRect.top - 16) : (svgTopInHost + (py / H) * svgH - 16);
+      if (leftPx + 275 > hostW) leftPx = Math.max(8, leftPx - 290);
+      if (topPx + 175 > hostH) topPx = Math.max(8, hostH - 180);
+      tooltip.style.transform = `translate3d(${Math.round(Math.max(8, leftPx))}px, ${Math.round(Math.max(8, topPx))}px, 0)`;
+    }
+
+    function resetToInitial() {
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      setVisualHighlight(null);
+      lastRenderedKey = "";
+      snapRing.style.display = "none";
+      tooltip.style.display = "none";
+      svg.style.cursor = "default";
+    }
+
+    function hitTestSvgPoint(mouseSvgX, mouseSvgY) {
+      let bestEntryIdx = -1;
+      let bestSegDistSq = Infinity;
+      sectorEntries.forEach((entry, eIdx) => {
+        const pts = entry.pxPts;
+        if (pts.length === 1) {
+          const d2 = (mouseSvgX - pts[0][0]) ** 2 + (mouseSvgY - pts[0][1]) ** 2;
+          if (d2 < bestSegDistSq) {
+            bestSegDistSq = d2;
+            bestEntryIdx = eIdx;
+          }
+          return;
+        }
+        for (let i = 0; i < pts.length - 1; i++) {
+          const d2 = distToSegmentSq(mouseSvgX, mouseSvgY, pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1]);
+          if (d2 < bestSegDistSq) {
+            bestSegDistSq = d2;
+            bestEntryIdx = eIdx;
+          }
+        }
+      });
+
+      // Within 16 SVG units (~16px) of a line counts as touching that line
+      if (bestEntryIdx < 0 || bestSegDistSq > 256) return null;
+
+      const pts = sectorEntries[bestEntryIdx].pxPts;
+      let bestPtIdx = pts.length - 1;
+      let bestNodeDistSq = Infinity;
+      for (let i = 0; i < pts.length; i++) {
+        const d2 = (mouseSvgX - pts[i][0]) ** 2 + (mouseSvgY - pts[i][1]) ** 2;
+        if (d2 < bestNodeDistSq) {
+          bestNodeDistSq = d2;
+          bestPtIdx = i;
+        }
+      }
+      return { entryIdx: bestEntryIdx, ptIdx: bestPtIdx };
+    }
+
+    svg.addEventListener("mouseenter", refreshRects);
+
+    svg.addEventListener("mousemove", (ev) => {
+      if (pinnedState) return;
+      const clientX = ev.clientX;
+      const clientY = ev.clientY;
+      if (rafId) return;
+      rafId = requestAnimationFrame(() => {
+        rafId = 0;
+        if (pinnedState) return;
+        if (!cachedSvgRect) refreshRects();
+        const mouseSvgX = ((clientX - cachedSvgRect.left) / Math.max(1, cachedSvgRect.width)) * W;
+        const mouseSvgY = ((clientY - cachedSvgRect.top) / Math.max(1, cachedSvgRect.height)) * H;
+        const hit = hitTestSvgPoint(mouseSvgX, mouseSvgY);
+        if (!hit) {
+          resetToInitial();
+          return;
+        }
+        svg.style.cursor = "pointer";
+        applyActivePoint(hit.entryIdx, hit.ptIdx, clientX, clientY, false);
+      });
+    });
+
+    svg.addEventListener("mouseleave", () => {
+      if (!pinnedState) resetToInitial();
+    });
+
+    host.addEventListener("mouseleave", () => {
+      if (!pinnedState) resetToInitial();
+    });
+
+    svg.addEventListener("click", (ev) => {
+      refreshRects();
+      const mouseSvgX = ((ev.clientX - cachedSvgRect.left) / Math.max(1, cachedSvgRect.width)) * W;
+      const mouseSvgY = ((ev.clientY - cachedSvgRect.top) / Math.max(1, cachedSvgRect.height)) * H;
+      const hit = hitTestSvgPoint(mouseSvgX, mouseSvgY);
+      if (!hit) {
+        if (pinnedState) {
+          pinnedState = null;
+          resetToInitial();
+        }
+        return;
+      }
+      if (pinnedState && pinnedState.entryIdx === hit.entryIdx && pinnedState.ptIdx === hit.ptIdx) {
+        pinnedState = null;
+        resetToInitial();
+      } else {
+        pinnedState = { entryIdx: hit.entryIdx, ptIdx: hit.ptIdx };
+        applyActivePoint(hit.entryIdx, hit.ptIdx, ev.clientX, ev.clientY, true);
+      }
+    });
+
     host.appendChild(svg);
     host.appendChild(el("div", "rrg-guide-note", L.rrgHint));
     host.appendChild(tooltip);
