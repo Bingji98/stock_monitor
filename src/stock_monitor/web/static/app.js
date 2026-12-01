@@ -5,11 +5,11 @@
   let activeModuleKey = "broad_market";
 
   const MODULE_LABELS = {
-    broad_market: "1. Broad Market (M1.01-08)",
-    smart_money: "2. Futures & Options (M2.09-16)",
-    tech_offense: "3. Hard Tech Offense (M3.17-23)",
-    dividend_defense: "4. Dividend Defense (M4.24-30)",
-    barbell: "5. Barbell Scissors (M5.31-34)",
+    broad_market: "1. Broad Market (10 Groups)",
+    smart_money: "2. Futures & Options (9 Groups)",
+    tech_offense: "3. Hard Tech Offense (8 Groups)",
+    dividend_defense: "4. Dividend Defense (8 Groups)",
+    barbell: "5. Barbell & Risk-Parity (5 Groups)",
   };
 
   function el(tag, className, text) {

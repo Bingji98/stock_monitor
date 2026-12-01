@@ -14,7 +14,12 @@ from stock_monitor.domain.enums import BarbellRole, SignalState
 from stock_monitor.domain.signals import ScoreCard
 from stock_monitor.factors.basket_pipeline import evaluate_sector_basket
 from stock_monitor.factors.scoring import aggregate_weighted_scores, build_indicator_reading
-from stock_monitor.operators.normalization import safe_denom, to_polarity_score_0_100
+from stock_monitor.operators.microstructure import compute_volume_price_corr
+from stock_monitor.operators.normalization import (
+    safe_denom,
+    score_crowding_regime_0_100,
+    to_polarity_score_0_100,
+)
 from stock_monitor.operators.regression import compute_right_skewed_rsrs
 from stock_monitor.operators.trend import compute_bias_pct, compute_llt, compute_relative_strength
 
@@ -279,15 +284,54 @@ def evaluate_tech_offense_module(
         extra={"sox_corr_40d": round(sox_corr, 2), "gfex_silicon_20d_pct": round(si_20d, 2)},
     )
 
-    readings = (r_crowd, r_breadth, r_rs, r_rsrs, r_rrg, r_star_opt, r_glob)
+    # M3.24: Tech 20D Volume-Price Correlation (VPC) & Intra-Tech Return Dispersion
+    if not tech_close.empty and not sw_tbl.empty:
+        tmt_amt_s = (
+            sw_tbl[sw_tbl["sector_name"].isin(tmt_names)]
+            .groupby("trade_date")["amount"]
+            .sum()
+            .reindex(tech_close.index)
+            .ffill()
+        )
+        vpc_s = compute_volume_price_corr(tech_close, tmt_amt_s, window=20)
+    else:
+        vpc_s = pd.Series(dtype=float)
+    cur_vpc = float(vpc_s.dropna().iloc[-1]) if not vpc_s.dropna().empty else 0.0
+    sub_rets_20d = [float(d.get("ret_20d_pct") or 0.0) for d in sub_diags]
+    sub_disp_20d = float(np.std(sub_rets_20d)) if len(sub_rets_20d) >= 2 else 0.0
+    tech_up_20d = len(tech_close) >= 21 and float(tech_close.iloc[-1]) > float(tech_close.iloc[-21])
+    if cur_vpc >= 0.35 and tech_up_20d:
+        vpc_sig = SignalState.BULLISH_ENTRY
+        vpc_txt = f"Healthy price-volume expansion (20D VPC {cur_vpc:+.2f}, sub-sector 20D dispersion {sub_disp_20d:.1f}%)."
+    elif cur_vpc <= -0.25 and tech_up_20d:
+        vpc_sig = SignalState.WARNING
+        vpc_txt = f"Shrinking-volume rally divergence (20D VPC {cur_vpc:+.2f}); institutional buying conviction fading."
+    else:
+        vpc_sig = SignalState.NEUTRAL_HOLD
+        vpc_txt = f"Tech 20D Volume-Price Corr {cur_vpc:+.2f}, sub-sector 20D dispersion {sub_disp_20d:.1f}%."
+    r_vpc = build_indicator_reading(
+        indicator_id="M3.24",
+        name="Tech 20D Volume-Price Correlation (VPC) & Dispersion",
+        module="tech_offense",
+        series=vpc_s,
+        unit="corr",
+        pct_window=win_pct,
+        min_periods=min_p,
+        signal=vpc_sig,
+        interpretation=vpc_txt,
+        extra={"sub_sector_dispersion_20d_pct": round(sub_disp_20d, 2)},
+    )
+
+    readings = (r_crowd, r_breadth, r_rs, r_rsrs, r_rrg, r_star_opt, r_glob, r_vpc)
     mean_sec_score = float(np.mean([d["score"] for d in sub_diags if d.get("score") is not None])) if sub_diags else 50.0
     score, state = aggregate_weighted_scores(
         [
-            (to_polarity_score_0_100(r_crowd.percentile_3y, higher_is_bullish=False), 2.4),
+            (score_crowding_regime_0_100(r_crowd.percentile_3y, trend_up=rs_above_ma20), 2.4),
             (mean_sec_score, 2.2),
             (to_polarity_score_0_100(r_rs.percentile_3y, higher_is_bullish=True), 1.4),
             (to_polarity_score_0_100(r_rsrs.percentile_3y, higher_is_bullish=True), 1.4),
             (to_polarity_score_0_100(r_glob.percentile_3y, higher_is_bullish=True), 0.8),
+            (to_polarity_score_0_100(r_vpc.percentile_3y, higher_is_bullish=True), 0.9),
         ],
         warning_override=bool(div_sectors),
         exit_override=(tmt_overcrowded or so_sig == SignalState.BEARISH_EXIT),

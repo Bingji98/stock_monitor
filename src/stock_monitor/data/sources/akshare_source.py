@@ -76,15 +76,16 @@ class AKShareSource:
         dates = pd.to_datetime(raw["日期"]).dt.strftime("%Y-%m-%d")
         frames: list[pd.DataFrame] = []
         col_map = {
-            "CN10Y": "中国国债收益率10年",
-            "CN30Y": "中国国债收益率30年",
+            "CN10Y": ("SSE", "中国国债收益率10年"),
+            "CN30Y": ("SSE", "中国国债收益率30年"),
+            "US10Y": ("US", "美国国债收益率10年"),
         }
-        for sid, col in col_map.items():
+        for sid, (cal_name, col) in col_map.items():
             if col in raw.columns:
                 sub = pd.DataFrame(
                     {
                         "series_id": sid,
-                        "calendar": "SSE",
+                        "calendar": cal_name,
                         "trade_date": dates,
                         "value": pd.to_numeric(raw[col], errors="coerce"),
                     }

@@ -28,7 +28,7 @@ def test_broad_market_module_covers_all_8_indicator_groups_and_detects_ice_botto
     card = evaluate_broad_market_module(provider, cfg)  # type: ignore[arg-type]
 
     ids = {r.indicator_id for r in card.readings}
-    assert ids == {"M1.01", "M1.02", "M1.03", "M1.04", "M1.05", "M1.06", "M1.07", "M1.08"}
+    assert ids == {"M1.01", "M1.02", "M1.03", "M1.04", "M1.05", "M1.06", "M1.07", "M1.08", "M1.09", "M1.10"}
     assert card.score is not None and card.score > 55.0  # Contrarian bottom + high ERP = constructive odds
 
     by_id = {r.indicator_id: r for r in card.readings}
@@ -42,7 +42,7 @@ def test_smart_money_module_covers_all_8_groups_and_flags_double_kill(tmp_path: 
     card, meta = evaluate_smart_money_module(provider, cfg)  # type: ignore[arg-type]
 
     ids = {r.indicator_id for r in card.readings}
-    assert ids == {"M2.09", "M2.10", "M2.11", "M2.12", "M2.13", "M2.14", "M2.15", "M2.16"}
+    assert ids == {"M2.09", "M2.10", "M2.11", "M2.12", "M2.13", "M2.14", "M2.15", "M2.16", "M2.17"}
     assert meta["is_double_kill"] is True
     by_id = {r.indicator_id: r for r in card.readings}
     assert by_id["M2.13"].signal == SignalState.BEARISH_EXIT

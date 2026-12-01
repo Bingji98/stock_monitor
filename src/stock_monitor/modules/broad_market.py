@@ -9,8 +9,17 @@ from stock_monitor.data.provider import MarketDataProvider
 from stock_monitor.domain.enums import SignalState
 from stock_monitor.domain.signals import ScoreCard
 from stock_monitor.factors.scoring import aggregate_weighted_scores, build_indicator_reading
-from stock_monitor.operators.breadth import compute_normalized_mcclellan
-from stock_monitor.operators.normalization import safe_denom, to_polarity_score_0_100
+from stock_monitor.operators.breadth import (
+    compute_mcclellan_summation_index,
+    compute_normalized_mcclellan,
+    compute_zweig_breadth_thrust,
+)
+from stock_monitor.operators.microstructure import compute_bull_bear_vol_turnover_ratio
+from stock_monitor.operators.normalization import (
+    safe_denom,
+    score_crowding_regime_0_100,
+    to_polarity_score_0_100,
+)
 
 
 def evaluate_broad_market_module(provider: MarketDataProvider, cfg: AppConfig) -> ScoreCard:
@@ -115,17 +124,18 @@ def evaluate_broad_market_module(provider: MarketDataProvider, cfg: AppConfig) -
         extra={"ma60_pct": round(cur_ma60, 1), "ma200_pct": round(cur_ma200, 1)},
     )
 
-    # M1.04: Size-Normalized McClellan Oscillator
+    # M1.04: Size-Normalized McClellan Oscillator (with 5D slope divergence check)
     mcc_s = (
         compute_normalized_mcclellan(mb["adv_count"], mb["dec_count"], mb["total_count"])
         if not mb.empty
         else pd.Series(dtype=float)
     )
     idx_up_5d = (not all_a.empty and len(all_a) >= 6 and float(all_a["close"].iloc[-1]) > float(all_a["close"].iloc[-6]))
+    mcc_falling_5d = (len(mcc_s.dropna()) >= 6 and float(mcc_s.dropna().iloc[-1]) < float(mcc_s.dropna().iloc[-6]))
     cur_mcc = float(mcc_s.dropna().iloc[-1]) if not mcc_s.dropna().empty else 0.0
-    if idx_up_5d and cur_mcc < -15.0:
+    if idx_up_5d and cur_mcc < -10.0 and mcc_falling_5d:
         mcc_sig = SignalState.WARNING
-        mcc_txt = f"Bearish breadth divergence: index rising while McClellan ({cur_mcc:.1f}) is negative."
+        mcc_txt = f"Bearish breadth divergence: index rising 5D while McClellan ({cur_mcc:.1f}) falls deeper negative."
     elif cur_mcc > 20.0:
         mcc_sig = SignalState.BULLISH_ENTRY
         mcc_txt = f"Positive breadth thrust (McClellan {cur_mcc:+.1f}); broad participation expanding."
@@ -250,17 +260,86 @@ def evaluate_broad_market_module(provider: MarketDataProvider, cfg: AppConfig) -
         },
     )
 
-    readings = (r_erp, r_trin, r_breadth, r_mcc, r_nh, r_liq, r_conc, r_mrg)
-    # Contrarian bottoming indicators have inverted polarity (low MA20/turnover/margin or high TRIN = higher forward odds)
+    # M1.09: Huatai Kernel Bull-Bear Ratio (20D Realized Vol / 20D Mean Free-Float Turnover)
+    if not all_a.empty and not turn_s.empty:
+        bb_ratio_s = compute_bull_bear_vol_turnover_ratio(
+            all_a["close"].reindex(mb.index).ffill().pct_change(),
+            turn_s,
+            window=20,
+        )
+    else:
+        bb_ratio_s = pd.Series(dtype=float)
+    r_bb_tmp = build_indicator_reading(
+        indicator_id="M1.09", name="BB", module="broad_market", series=bb_ratio_s, unit="x", pct_window=win_pct, min_periods=min_p
+    )
+    bb_pct = r_bb_tmp.percentile_3y or 50.0
+    if bb_pct <= 25.0:
+        bb_sig = SignalState.BULLISH_ENTRY
+        bb_txt = f"Vol/Turnover resistance low ({bb_pct:.0f}th pct): ample turnover smoothly absorbing volatility (Bull regime)."
+    elif bb_pct >= 85.0:
+        bb_sig = SignalState.WARNING
+        bb_txt = f"Vol/Turnover spiked ({bb_pct:.0f}th pct): high price swings on thin turnover (Bear/panic friction)."
+    else:
+        bb_sig = SignalState.NEUTRAL_HOLD
+        bb_txt = f"Huatai Vol/Turnover Bull-Bear ratio at {bb_pct:.0f}th 3Y percentile."
+    r_bb = build_indicator_reading(
+        indicator_id="M1.09",
+        name="Huatai Bull-Bear Ratio (20D Vol / Turnover)",
+        module="broad_market",
+        series=bb_ratio_s,
+        unit="x",
+        pct_window=win_pct,
+        min_periods=min_p,
+        signal=bb_sig,
+        interpretation=bb_txt,
+    )
+
+    # M1.10: Zweig Breadth Thrust (ZBT) & McClellan Summation Index (MSI)
+    if not mb.empty:
+        zbt_s = compute_zweig_breadth_thrust(mb["adv_count"], mb["dec_count"], span=10)
+        msi_s = compute_mcclellan_summation_index(mb["adv_count"], mb["dec_count"], mb["total_count"], window=250)
+    else:
+        zbt_s = pd.Series(dtype=float)
+        msi_s = pd.Series(dtype=float)
+    cur_zbt = float(zbt_s.dropna().iloc[-1]) if not zbt_s.dropna().empty else 0.5
+    min_zbt_10d = float(zbt_s.dropna().iloc[-11:].min()) if len(zbt_s.dropna()) >= 11 else 0.5
+    cur_msi = float(msi_s.dropna().iloc[-1]) if not msi_s.dropna().empty else 1000.0
+    zbt_thrust = cur_zbt >= 0.615 and min_zbt_10d <= 0.42
+    if zbt_thrust:
+        z_sig = SignalState.BULLISH_ENTRY
+        z_txt = f"ZWEIG BREADTH THRUST TRIGGERED: ZBT surged from {min_zbt_10d:.3f} to {cur_zbt:.3f} (MSI {cur_msi:.0f})!"
+    elif cur_zbt <= 0.38:
+        z_sig = SignalState.BULLISH_ENTRY
+        z_txt = f"ZBT washed out at {cur_zbt:.3f} (<0.38 oversold floor, MSI {cur_msi:.0f}); watch for rebound thrust."
+    else:
+        z_sig = SignalState.NEUTRAL_HOLD
+        z_txt = f"10D Zweig Breadth ratio {cur_zbt:.3f}, 250D McClellan Summation Index {cur_msi:.0f}."
+    r_zbt = build_indicator_reading(
+        indicator_id="M1.10",
+        name="Zweig Breadth Thrust (ZBT) & McClellan Summation",
+        module="broad_market",
+        series=zbt_s,
+        unit="ratio",
+        pct_window=win_pct,
+        min_periods=min_p,
+        signal=z_sig,
+        interpretation=z_txt,
+        extra={"mcclellan_summation_index": round(cur_msi, 1), "zbt_thrust_fired": zbt_thrust},
+    )
+
+    readings = (r_erp, r_trin, r_breadth, r_mcc, r_nh, r_liq, r_conc, r_mrg, r_bb, r_zbt)
+    bull_trend = cur_ma200 >= 50.0
     score, state = aggregate_weighted_scores(
         [
             (to_polarity_score_0_100(r_erp.percentile_3y, higher_is_bullish=True), 2.2),
-            (to_polarity_score_0_100(r_trin.percentile_3y, higher_is_bullish=True), 1.4),
-            (to_polarity_score_0_100(r_breadth.percentile_3y, higher_is_bullish=False), 1.6),
+            (to_polarity_score_0_100(r_trin.percentile_3y, higher_is_bullish=True), 1.3),
+            (score_crowding_regime_0_100(r_breadth.percentile_3y, trend_up=bull_trend), 1.5),
             (to_polarity_score_0_100(r_mcc.percentile_3y, higher_is_bullish=True), 1.0),
-            (to_polarity_score_0_100(r_liq.percentile_3y, higher_is_bullish=False), 1.2),
+            (score_crowding_regime_0_100(r_liq.percentile_3y, trend_up=bull_trend), 1.1),
             (to_polarity_score_0_100(r_conc.percentile_3y, higher_is_bullish=False), 1.0),
-            (to_polarity_score_0_100(r_mrg.percentile_3y, higher_is_bullish=False), 1.2),
+            (score_crowding_regime_0_100(r_mrg.percentile_3y, trend_up=bull_trend), 1.1),
+            (to_polarity_score_0_100(r_bb.percentile_3y, higher_is_bullish=False), 1.2),
+            (85.0 if zbt_thrust else to_polarity_score_0_100(r_zbt.percentile_3y, higher_is_bullish=True), 1.0),
         ],
         exit_override=(r_liq.signal == SignalState.BEARISH_EXIT),
     )

@@ -80,3 +80,32 @@ def compute_mean_pairwise_corr(
 def compute_realized_vol_ann(returns: pd.Series, window: int = 20) -> pd.Series:
     """Annualized realized volatility (%) over N trading days."""
     return returns.astype(float).rolling(window=window, min_periods=window).std(ddof=1) * np.sqrt(252.0) * 100.0
+
+
+def compute_bull_bear_vol_turnover_ratio(
+    returns: pd.Series,
+    free_float_turnover_pct: pd.Series,
+    window: int = 20,
+) -> pd.Series:
+    """Huatai Securities Kernel Bull-Bear Indicator: 20D Realized Vol (%) / 20D Mean Turnover (%).
+
+    Low/falling values indicate high liquidity absorbing volatility (Bull); spikes indicate illiquid panic (Bear).
+    """
+    rvol = compute_realized_vol_ann(returns, window=window)
+    avg_turn = free_float_turnover_pct.astype(float).rolling(window=window, min_periods=window).mean()
+    return rvol / safe_denom(avg_turn)
+
+
+def compute_volume_price_corr(
+    close: pd.Series,
+    amount: pd.Series,
+    window: int = 20,
+) -> pd.Series:
+    """Rolling correlation between price level and turnover (VPC), guarding zero-variance windows."""
+    c = close.astype(float)
+    a = amount.astype(float)
+    std_c = c.rolling(window=window, min_periods=window).std(ddof=1)
+    std_a = a.rolling(window=window, min_periods=window).std(ddof=1)
+    cov_ca = c.rolling(window=window, min_periods=window).cov(a)
+    corr = cov_ca / safe_denom(std_c * std_a)
+    return corr.clip(lower=-1.0, upper=1.0)

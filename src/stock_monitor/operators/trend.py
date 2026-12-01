@@ -78,7 +78,7 @@ def compute_rsi(close: pd.Series, window: int = 14) -> pd.Series:
 
 
 def compute_atr(high: pd.Series, low: pd.Series, close: pd.Series, window: int = 14) -> pd.Series:
-    """Average True Range (ATR) over rolling window."""
+    """Wilder's exponentially smoothed Average True Range (ATR) avoiding rolling-window cliff jumps."""
     h = high.astype(float)
     l = low.astype(float)
     prev_c = close.astype(float).shift(1)
@@ -86,7 +86,14 @@ def compute_atr(high: pd.Series, low: pd.Series, close: pd.Series, window: int =
         [(h - l).abs(), (h - prev_c).abs(), (l - prev_c).abs()],
         axis=1,
     ).max(axis=1)
-    return tr.rolling(window=window, min_periods=window).mean()
+    return tr.ewm(alpha=1.0 / window, adjust=False, min_periods=window).mean()
+
+
+def compute_drawdown_pct(close: pd.Series, window: int = 250) -> pd.Series:
+    """Percentage drawdown (<= 0%) from causal rolling N-day peak close."""
+    s = close.astype(float)
+    roll_peak = s.rolling(window=window, min_periods=1).max()
+    return 100.0 * (s / safe_denom(roll_peak) - 1.0)
 
 
 def compute_relative_strength(asset_close: pd.Series, bench_close: pd.Series) -> pd.Series:

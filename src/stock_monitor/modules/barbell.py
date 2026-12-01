@@ -11,6 +11,7 @@ from stock_monitor.data.provider import MarketDataProvider
 from stock_monitor.domain.enums import RegimeAllocation, SignalState
 from stock_monitor.domain.signals import IndicatorReading, ScoreCard
 from stock_monitor.factors.scoring import build_indicator_reading
+from stock_monitor.operators.microstructure import compute_realized_vol_ann
 from stock_monitor.operators.normalization import safe_denom
 
 
@@ -137,7 +138,7 @@ def evaluate_barbell_module(
         notes.append("Cut overall equity exposure cap to 25%; park 75% in short-duration money/treasury ETFs.")
         notes.append("Avoid leveraged Dip-Buying until CFFEX IM panic short-build subsides and stock-bond correlation normalizes.")
         m_state = SignalState.BEARISH_EXIT
-    elif tmt_overcrowded or (d_sc >= th["defense_tilt_score"] and t_sc < 50.0 and not div_exit):
+    elif tmt_overcrowded or (d_sc >= th["defense_tilt_score"] and (d_sc - t_sc >= 10.0) and not div_exit):
         regime = RegimeAllocation.DIVIDEND_DEFENSE
         eq_cap = 70.0
         w_tech = 15.0
@@ -147,7 +148,7 @@ def evaluate_barbell_module(
         notes.append("Lock in Hard Tech profits while TMT crowding sits in the red danger zone; rotate proceeds into Dividend Defense.")
         notes.append("Verify HSAHP premium to split Dividend allocation between onshore CSI Dividend and HK High-Dividend ETF.")
         m_state = SignalState.WARNING if tmt_overcrowded else SignalState.BULLISH_ENTRY
-    elif div_exit or (t_sc >= th["offense_tilt_score"] and not tmt_overcrowded):
+    elif div_exit or (t_sc >= th["offense_tilt_score"] and (t_sc - d_sc >= 10.0) and not tmt_overcrowded):
         regime = RegimeAllocation.TECH_OFFENSE
         eq_cap = 80.0
         w_tech = 55.0
@@ -185,7 +186,46 @@ def evaluate_barbell_module(
         },
     )
 
-    readings = (r_scissors, r_cr, r_compass, r_master)
+    # M5.35: Barbell Inverse-Volatility Risk-Parity Benchmark & Active Risk-Contribution Share
+    if not tech_close.empty and not div_close.empty:
+        vol_t_s = compute_realized_vol_ann(tech_close.pct_change(), 20)
+        vol_d_s = compute_realized_vol_ann(div_close.reindex(tech_close.index).ffill().pct_change(), 20)
+        rp_tech_s = 100.0 * vol_d_s / safe_denom(vol_t_s + vol_d_s)
+        cur_vt = float(vol_t_s.dropna().iloc[-1]) if not vol_t_s.dropna().empty else 30.0
+        cur_vd = float(vol_d_s.dropna().iloc[-1]) if not vol_d_s.dropna().empty else 13.0
+    else:
+        rp_tech_s = pd.Series(dtype=float)
+        cur_vt = 30.0
+        cur_vd = 13.0
+
+    rp_tech_pct = 100.0 * cur_vd / max(1e-6, cur_vt + cur_vd)
+    rp_div_pct = 100.0 - rp_tech_pct
+    risk_num_t = w_tech * cur_vt
+    risk_num_d = w_div * cur_vd
+    tech_risk_contrib = 100.0 * risk_num_t / max(1e-6, risk_num_t + risk_num_d)
+    r_rp = build_indicator_reading(
+        indicator_id="M5.35",
+        name="Barbell Inverse-Vol Risk-Parity & Risk Budget Share",
+        module="barbell",
+        series=rp_tech_s,
+        unit="%",
+        pct_window=win_pct,
+        min_periods=min_p,
+        signal=SignalState.WARNING if tech_risk_contrib >= 82.0 else SignalState.NEUTRAL_HOLD,
+        interpretation=(
+            f"Equal-risk equity split is {rp_tech_pct:.1f}% Tech / {rp_div_pct:.1f}% Dividend "
+            f"(Tech 20D vol {cur_vt:.1f}% vs Div {cur_vd:.1f}%; active Tech risk share={tech_risk_contrib:.1f}%)."
+        ),
+        extra={
+            "tech_vol_20d_pct": round(cur_vt, 2),
+            "dividend_vol_20d_pct": round(cur_vd, 2),
+            "risk_parity_tech_pct": round(rp_tech_pct, 2),
+            "risk_parity_dividend_pct": round(rp_div_pct, 2),
+            "active_tech_risk_contrib_pct": round(tech_risk_contrib, 2),
+        },
+    )
+
+    readings = (r_scissors, r_cr, r_compass, r_master, r_rp)
     card = ScoreCard(
         card_id="barbell",
         title="Module 5: Barbell Rotation Scissors & Master Cockpit",

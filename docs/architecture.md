@@ -49,18 +49,20 @@ Adding a new sector (e.g., `SECTOR:ROBOTICS`, `SECTOR:BIOTECH`), a thematic ETF,
 
 ---
 
-## 4. Complete 6-Module Quantitative Indicator Matrix (36 Indicator Groups)
+## 4. Complete 6-Module Quantitative Indicator Matrix (42 Indicator Groups)
 
 | Module | ID | Quantitative Indicator Group | Role |
 | :--- | :--- | :--- | :--- |
-| **1. Broad Market** | `M1.01` | Rolling Equity Risk Premium (`ERP = 1/PE - CN10Y`) 3Y Percentile & Z-Score | Position Anchor |
-| **1. Broad Market** | `M1.02` | A-Share Adjusted `Log-TRIN` & `TRIN_MA10` (Turnover-based, ex-limit-locked) | Short-Term Contrarian |
+| **1. Broad Market** | `M1.01` | Rolling Equity Risk Premium (`ERP = 100/PE - CN10Y`) 3Y Percentile & Z-Score | Position Anchor |
+| **1. Broad Market** | `M1.02` | A-Share Adjusted `Log-TRIN` & Geometric `TRIN_MA10` (Turnover-based, ex-limit) | Short-Term Contrarian |
 | **1. Broad Market** | `M1.03` | Multi-Horizon Breadth Matrix (`MA20`, `MA60`, `MA200` % above MA) | Ice/Overheat & Bull/Bear |
-| **1. Broad Market** | `M1.04` | Size-Normalized `McClellan Oscillator` & Index Divergence Detector | Breadth Momentum |
+| **1. Broad Market** | `M1.04` | Size-Normalized `McClellan Oscillator` & 5D Slope Divergence Detector | Breadth Momentum |
 | **1. Broad Market** | `M1.05` | `60D` & `250D` Net New Highs minus New Lows (`NH-NL %`) | Breakout Thrust |
 | **1. Broad Market** | `M1.06` | All-A Free-Float Turnover % & `Amihud ILLIQ` Fragility Spike | Liquidity & Orderbook |
 | **1. Broad Market** | `M1.07` | Top 5% Turnover Concentration & Mean Pairwise Stock Correlation | Crowding & Systemic Beta |
 | **1. Broad Market** | `M1.08` | Margin Buy % of Total Turnover + Broad ETF Net Flow + Limit-Up/Broken/Premium | Leverage & Speculative Heat |
+| **1. Broad Market** | `M1.09` | Huatai Kernel Bull-Bear Ratio (`20D Realized Vol / 20D Mean Turnover`) | Scale-Invariant Friction |
+| **1. Broad Market** | `M1.10` | `Zweig Breadth Thrust (ZBT)` 10D EMA & `250D McClellan Summation Index (MSI)` | Regime Ignition Thrust |
 | **2. Smart Money** | `M2.09` | CFFEX `IH`/`IF`/`IC`/`IM` Dividend-Adjusted Annualized Basis % | Hedging Discount/Squeeze |
 | **2. Smart Money** | `M2.10` | Index Futures Term Structure Slope (`Far Quarter - Front Month`) | Horizon Sentiment |
 | **2. Smart Money** | `M2.11` | `OI x Price x Basis` 3D Resonance State Machine | Capitulation vs Squeeze |
@@ -69,23 +71,27 @@ Adding a new sector (e.g., `SECTOR:ROBOTICS`, `SECTOR:BIOTECH`), a thematic ETF,
 | **2. Smart Money** | `M2.14` | `Industrial/Gold Ratio`, `CU/AU`, Commodity `Backwardation %` & `HC/RB` | Real Economy High-Freq |
 | **2. Smart Money** | `M2.15` | CSI300/CSI1000 ETF Option `iVIX`, Volume/OI `PCR` & `25D Skew` | Crash Fear vs FOMO |
 | **2. Smart Money** | `M2.16` | Offshore `SGX A50`, `HKEX HSTECH` & `USD/CNH` FX Regime | Cross-Session Lead |
+| **2. Smart Money** | `M2.17` | China-US 10Y Yield Spread (`CN10Y - Causal US10Y`) & Discount Rate Anchor | Global Liquidity & FX |
 | **3. Hard Tech** | `M3.17` | `TMT Total Turnover Share` + Electronics/Comms/Computer/Media Percentiles | Tech Escape/Bottom Gate |
 | **3. Hard Tech** | `M3.18` | Sub-Sector (`Semiconductor`, `Computing/Optical`, `AI`) `MA20/60` Breadth & Divergence | Narrow-Leadership Trap |
 | **3. Hard Tech** | `M3.19` | Excess Relative Strength (`RS = Tech / CSI300`) & `20D BIAS` | Alpha Confirmation |
-| **3. Hard Tech** | `M3.20` | Right-Skewed `RSRS` Z-Score & `LLT` Low-Lag Trendline Slope | Right-Side Trend |
+| **3. Hard Tech** | `M3.20` | Sign-Safe Right-Skewed `RSRS` Z-Score & `LLT` Low-Lag Trendline Slope | Right-Side Trend |
 | **3. Hard Tech** | `M3.21` | JdK `RRG` 4-Quadrant Coordinates & `20D Sharpe Momentum` Ranking | Intra-Tech 3-Pick-1 |
 | **3. Hard Tech** | `M3.22` | `STAR50 ETF Option (588000)` `iVIX`, `PCR` & Call Skew | Hard-Tech Option Heat |
 | **3. Hard Tech** | `M3.23` | US `SOX` Semiconductor (UTC-causal) + GFEX Silicon (`SI`) Mapping | Global Supply Chain |
+| **3. Hard Tech** | `M3.24` | Tech `20D Volume-Price Correlation (VPC)` & Sub-Sector Return Dispersion | Accumulation vs Distribution |
 | **4. Dividend** | `M4.24` | CSI Dividend Yield minus `CN10Y` & `CN30Y` Dual Spreads (3Y Percentile) | Strategic Entry/Exit Anchor |
 | **4. Dividend** | `M4.25` | Dividend Turnover Share % of All-A & Relative Turnover Ratio | Crowding Exit / Cold Entry |
-| **4. Dividend** | `M4.26` | `20D Realized Volatility` Spike Percentile & `RSI(14)` Overbought Divergence | Low-Vol Breakdown Exit |
+| **4. Dividend** | `M4.26` | `20D Realized Volatility` Spike Percentile & `RSI(14)` Top-Divergence | Low-Vol Breakdown Exit |
 | **4. Dividend** | `M4.27` | Dividend Internal `MA20` Shrinkage & `Stable vs Cyclical` Sub-Bucket Split | Huddling Fragility |
 | **4. Dividend** | `M4.28` | `JM/J` Coking Coal & `SC` Crude Futures Trend Guard | Cyclical Value-Trap Filter |
 | **4. Dividend** | `M4.29` | Hang Seng `HSAHP` AH-Premium Index & After-Tax Dividend Edge | A-Share vs HK Dividend |
-| **4. Dividend** | `M4.30` | Dividend Calendar Seasonality Window + Explicit **Entry/Exit Checklist Engine** | Actionable Buy/Sell Gate |
+| **4. Dividend** | `M4.30` | Dividend Calendar Seasonality Window + Explicit **5-Rule Entry/Exit Checklist** | Actionable Buy/Sell Gate |
+| **4. Dividend** | `M4.31` | `250D Peak Drawdown ("Golden Pit" Dip Gauge)` & `60D Beta to 30Y Bond (TL)` | Pullback Dip-Buy Timing |
 | **5. Barbell** | `M5.31` | `Tech - Dividend` `20D` & `60D` Return Scissors Percentile | Style Mean-Reversion |
-| **5. Barbell** | `M5.32` | `TMT / Dividend` Crowding Ratio Balance | Risk-Appetite Pendulum |
+| **5. Barbell** | `M5.32` | `TMT / Dividend` Turnover Crowding Ratio Balance | Risk-Appetite Pendulum |
 | **5. Barbell** | `M5.33` | `IM/IH` Futures Price Ratio + `IH-IM` Basis Spread + `TL` Bond Compass | Derivatives Style Vote |
-| **5. Barbell** | `M5.34` | 3D Master Cockpit Scores (`0-100`) & Barbell Regime Allocation Engine | Portfolio Guidance |
-| **6. Extensible** | `M6.35` | Dynamic Custom Sector Pipeline (any YAML/UI/CLI sector or ETF) | Custom Sector Expansion |
-| **6. Extensible** | `M6.36` | Individual Stock 3-Level Resonance & ATR Risk Diagnostic Engine | Watchlist Stock Guidance |
+| **5. Barbell** | `M5.34` | 3D Master Cockpit Scores (`0-100`) & Symmetric Barbell Allocation Engine | Portfolio Guidance |
+| **5. Barbell** | `M5.35` | Inverse-Volatility Risk-Parity Split & Active Risk-Budget Contribution % | Volatility Risk Budgeting |
+| **6. Extensible** | `M6.35` | Dynamic Custom Sector Pipeline (active-weight renormalized) | Custom Sector Expansion |
+| **6. Extensible** | `M6.36` | Individual Stock 3-Level Resonance & Wilder `2xATR` Risk Diagnostic Engine | Watchlist Stock Guidance |

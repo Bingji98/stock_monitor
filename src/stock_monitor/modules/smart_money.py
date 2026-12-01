@@ -295,7 +295,40 @@ def evaluate_smart_money_module(
         extra={"hstech_5d_pct": round(hstech_5d, 2), "usdcnh": round(cnh_cur, 4)},
     )
 
-    readings = (r_basis, r_slope, r_oi, r_nsr, r_sb, r_comm, r_opt, r_off)
+    # M2.17: China-US 10Y Yield Spread (CN10Y - Causal US10Y) & Global Discount Rate Anchor
+    cn10y_s = provider.get_macro_aligned("CN10Y")["value"]
+    us10y_s = provider.get_macro_aligned("US10Y")["value"]
+    if not cn10y_s.dropna().empty and not us10y_s.dropna().empty:
+        cn_us_spread = cn10y_s - us10y_s.reindex(cn10y_s.index).ffill()
+        cur_us10 = float(us10y_s.dropna().iloc[-1])
+        us10_20d_chg = float(us10y_s.dropna().iloc[-1] - us10y_s.dropna().iloc[-21]) if len(us10y_s.dropna()) >= 21 else 0.0
+    else:
+        cn_us_spread = pd.Series(dtype=float)
+        cur_us10 = 4.25
+        us10_20d_chg = 0.0
+    if cur_us10 >= 4.55 and us10_20d_chg > 0.20:
+        sp_us_sig = SignalState.WARNING
+        sp_us_txt = f"US10Y surging ({cur_us10:.2f}%, 20D {us10_20d_chg:+.2f}%): global discount rate headwind for growth/FX."
+    elif us10_20d_chg < -0.20:
+        sp_us_sig = SignalState.BULLISH_ENTRY
+        sp_us_txt = f"US10Y easing ({cur_us10:.2f}%, 20D {us10_20d_chg:+.2f}%): external liquidity tailwind for A/H tech."
+    else:
+        sp_us_sig = SignalState.NEUTRAL_HOLD
+        sp_us_txt = f"Causal US10Y at {cur_us10:.2f}% (CN10Y-US10Y spread {float(cn_us_spread.dropna().iloc[-1]) if not cn_us_spread.dropna().empty else -2.2:+.2f}%)."
+    r_cn_us = build_indicator_reading(
+        indicator_id="M2.17",
+        name="China-US 10Y Yield Spread (CN10Y - US10Y)",
+        module="smart_money",
+        series=cn_us_spread,
+        unit="%",
+        pct_window=win_pct,
+        min_periods=min_p,
+        signal=sp_us_sig,
+        interpretation=sp_us_txt,
+        extra={"us10y_pct": round(cur_us10, 2), "us10y_20d_change_pct": round(us10_20d_chg, 2)},
+    )
+
+    readings = (r_basis, r_slope, r_oi, r_nsr, r_sb, r_comm, r_opt, r_off, r_cn_us)
     oi_score = 80.0 if oi_sig == SignalState.BULLISH_ENTRY else 15.0 if oi_sig == SignalState.BEARISH_EXIT else 52.0
     sb_score = 10.0 if is_double_kill else 75.0 if sb_sig == SignalState.BULLISH_ENTRY else 55.0
 
@@ -307,6 +340,7 @@ def evaluate_smart_money_module(
             (sb_score, 2.4),
             (to_polarity_score_0_100(r_comm.percentile_3y, higher_is_bullish=True), 1.2),
             (to_polarity_score_0_100(r_off.percentile_3y, higher_is_bullish=True), 1.0),
+            (to_polarity_score_0_100(r_cn_us.percentile_3y, higher_is_bullish=True), 0.9),
         ],
         exit_override=(is_double_kill or oi_sig == SignalState.BEARISH_EXIT),
     )

@@ -13,8 +13,12 @@ from stock_monitor.domain.enums import SignalState
 from stock_monitor.domain.signals import ChecklistRuleResult, ScoreCard
 from stock_monitor.factors.scoring import aggregate_weighted_scores, build_indicator_reading
 from stock_monitor.operators.microstructure import compute_realized_vol_ann
-from stock_monitor.operators.normalization import safe_denom, to_polarity_score_0_100
-from stock_monitor.operators.trend import compute_rsi, compute_sma
+from stock_monitor.operators.normalization import (
+    safe_denom,
+    score_crowding_regime_0_100,
+    to_polarity_score_0_100,
+)
+from stock_monitor.operators.trend import compute_drawdown_pct, compute_rsi, compute_sma
 
 
 def evaluate_dividend_defense_module(
@@ -115,10 +119,14 @@ def evaluate_dividend_defense_module(
     )
     rvol_pct = r_vol_tmp.percentile_3y or 50.0
     cur_rsi = float(rsi_s.dropna().iloc[-1]) if not rsi_s.dropna().empty else 50.0
-    vol_spike = rvol_pct >= th["realized_vol_spike_percentile"] or cur_rsi >= th["rsi_overbought"]
+    # Detect either overbought RSI >= threshold OR price near 20D high while RSI falls vs 10D peak (bearish RSI divergence)
+    near_20d_high = not div_bars.empty and len(div_bars) >= 20 and float(div_bars["close"].iloc[-1]) >= 0.985 * float(div_bars["close"].iloc[-20:].max())
+    rsi_10d_max = float(rsi_s.dropna().iloc[-10:].max()) if len(rsi_s.dropna()) >= 10 else cur_rsi
+    rsi_top_div = bool(near_20d_high and rsi_10d_max >= 70.0 and cur_rsi <= rsi_10d_max - 5.0)
+    vol_spike = rvol_pct >= th["realized_vol_spike_percentile"] or cur_rsi >= th["rsi_overbought"] or rsi_top_div
     v_sig = SignalState.WARNING if vol_spike else SignalState.NEUTRAL_HOLD
     v_txt = (
-        f"Volatility regime break: 20D vol at {rvol_pct:.0f}th pct, RSI(14)={cur_rsi:.1f}; institutional lock-up loosening."
+        f"Volatility/RSI warning: 20D vol {rvol_pct:.0f}th pct, RSI(14)={cur_rsi:.1f} (top_div={rsi_top_div}); lock-up loosening."
         if vol_spike
         else f"Low-volatility profile intact (20D vol {rvol_pct:.0f}th pct, RSI {cur_rsi:.1f})."
     )
@@ -132,7 +140,7 @@ def evaluate_dividend_defense_module(
         min_periods=min_p,
         signal=v_sig,
         interpretation=v_txt,
-        extra={"rsi_14": round(cur_rsi, 1)},
+        extra={"rsi_14": round(cur_rsi, 1), "rsi_bearish_divergence": rsi_top_div},
     )
 
     # M4.27: Dividend Internal MA20 Shrinkage & Stable-vs-Cyclical Sub-Bucket Split
@@ -249,9 +257,53 @@ def evaluate_dividend_defense_module(
         extra={"season_label": season_label},
     )
 
-    # Explicit 4-Rule Dividend Entry & Exit Checklist Engine
+    # M4.31: Dividend 250D Drawdown ("Golden Pit" Dip Gauge) & 60D Bond Beta to 30Y TL
+    tl_df = provider.get_futures("TL")
+    if not div_bars.empty:
+        dd_s = compute_drawdown_pct(div_bars["close"], window=250)
+        cur_dd = float(dd_s.dropna().iloc[-1]) if not dd_s.dropna().empty else 0.0
+        if not tl_df.empty and len(div_bars) >= 65:
+            d_ret = div_bars["close"].pct_change().iloc[-60:]
+            b_ret = tl_df["front_price"].reindex(div_bars.index).ffill().pct_change().iloc[-60:]
+            var_b = float(b_ret.var(ddof=1))
+            bond_beta = float(d_ret.cov(b_ret) / var_b) if var_b > 1e-12 else 0.0
+        else:
+            bond_beta = 0.0
+    else:
+        dd_s = pd.Series(dtype=float)
+        cur_dd = 0.0
+        bond_beta = 0.0
+
+    golden_pit = bool(-14.0 <= cur_dd <= -7.0 and (sp_pct or 50.0) >= 60.0 and not trap_triggered)
+    dd_sig = (
+        SignalState.BULLISH_ENTRY
+        if golden_pit
+        else SignalState.WARNING
+        if cur_dd < -15.0
+        else SignalState.NEUTRAL_HOLD
+    )
+    dd_txt = (
+        f"GOLDEN PIT DIP ENTRY: Dividend pulled back {cur_dd:.1f}% with healthy spread ({sp_pct or 50.0:.0f}th pct)!"
+        if golden_pit
+        else f"Drawdown from 250D peak {cur_dd:.1f}%, 60D beta to 30Y Treasury {bond_beta:+.2f}."
+    )
+    r_dd = build_indicator_reading(
+        indicator_id="M4.31",
+        name="Dividend 250D Drawdown (Golden Pit) & 30Y Bond Beta",
+        module="dividend_defense",
+        series=dd_s,
+        unit="%",
+        pct_window=win_pct,
+        min_periods=min_p,
+        signal=dd_sig,
+        interpretation=dd_txt,
+        extra={"bond_beta_60d": round(bond_beta, 2), "golden_pit_dip": golden_pit},
+    )
+
+    # Explicit 5-Rule Dividend Entry & Exit Checklist Engine
     c1_trig = bool((sp_pct or 50.0) >= th["spread_10y_entry_percentile"] and (div_cold or in_accum_season))
     c2_trig = bool((tmt_overcrowded or tl_bond_uptrend) and not div_crowded and (sp_pct or 50.0) >= 30.0)
+    c_dip_trig = golden_pit
     c3_trig = bool(div_crowded and (vol_spike or cur_d_ma20 < th["internal_ma20_shrinkage_floor"]))
     c4_trig = bool(
         trap_triggered
@@ -265,6 +317,13 @@ def evaluate_dividend_defense_module(
             triggered=c1_trig,
             direction="entry",
             detail=f"Spread {sp_pct or 50.0:.0f}th pct (>=80th) + cold turnover ({cur_d_share:.2f}%) or Nov-Apr window.",
+        ),
+        ChecklistRuleResult(
+            rule_id="DIV_ENTRY_GOLDEN_PIT_DIP",
+            title="Golden Pit Pullback Dip-Buy Entry (-7% to -14%)",
+            triggered=c_dip_trig,
+            direction="entry",
+            detail=f"250D drawdown at {cur_dd:.1f}% while yield spread ({sp_pct or 50.0:.0f}th pct) & commodities remain solid.",
         ),
         ChecklistRuleResult(
             rule_id="DIV_ENTRY_TECH_ROTATION",
@@ -289,15 +348,17 @@ def evaluate_dividend_defense_module(
         ),
     )
 
-    readings = (r_spread, r_turn, r_vol, r_shrink, r_trap, r_ah, r_season)
+    readings = (r_spread, r_turn, r_vol, r_shrink, r_trap, r_ah, r_season, r_dd)
     exit_triggered = c3_trig or c4_trig
     trap_score = 15.0 if trap_triggered else 65.0
+    div_trend_up = not div_bars.empty and len(div_bars) >= 60 and float(div_bars["close"].iloc[-1]) >= float(div_bars["close"].iloc[-60:].mean())
     score, state = aggregate_weighted_scores(
         [
             (to_polarity_score_0_100(r_spread.percentile_3y, higher_is_bullish=True), 2.5),
-            (to_polarity_score_0_100(r_turn.percentile_3y, higher_is_bullish=False), 2.0),
+            (score_crowding_regime_0_100(r_turn.percentile_3y, trend_up=div_trend_up), 2.0),
             (to_polarity_score_0_100(r_vol.percentile_3y, higher_is_bullish=False), 1.2),
             (trap_score, 1.5),
+            (82.0 if golden_pit else 55.0, 0.9),
             (75.0 if in_accum_season else 35.0 if in_exdiv_season else 50.0, 0.8),
         ],
         exit_override=exit_triggered,

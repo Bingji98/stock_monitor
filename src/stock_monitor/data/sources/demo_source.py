@@ -259,7 +259,7 @@ class DemoScenarioSource:
 
         adv_cnt = np.clip((5100 * (0.5 + 18.0 * broad_ret)).astype(int), 300, 4800)
         dec_cnt = 5100 - adv_cnt
-        trin_s = pd.Series(trin)
+        log_trin_arr = np.log(trin)
         mb_df = pd.DataFrame(
             {
                 "trade_date": d_str,
@@ -272,8 +272,8 @@ class DemoScenarioSource:
                 "nh60_nl60_pct": (ma20 - 50.0) * 0.45,
                 "nh250_nl250_pct": (ma200 - 50.0) * 0.35,
                 "trin": trin,
-                "log_trin": np.log(trin),
-                "trin_ma10": trin_s.rolling(10, min_periods=1).mean().to_numpy(),
+                "log_trin": log_trin_arr,
+                "trin_ma10": np.exp(pd.Series(log_trin_arr).rolling(10, min_periods=1).mean().to_numpy()),
                 "free_float_turnover_pct": turnover_pct,
                 "amihud_illiq": illiq,
                 "top5_conc_pct": top5,
@@ -442,9 +442,16 @@ class DemoScenarioSource:
         a50 = 12500.0 * np.cumprod(1.0 + broad_ret * 0.85)
         usdcnh = 7.18 - 0.06 * np.sin(np.linspace(0, 5, n))
 
+        us10y = 4.25 + 0.25 * np.sin(np.linspace(0, 4, n))
+        if self.scenario == "double_kill_crisis":
+            us10y[-25:] = np.linspace(4.35, 4.78, 25)
+        elif self.scenario == "tech_ice_bottom":
+            us10y[-20:] = np.linspace(4.40, 3.95, 20)
+
         macro_specs = [
             ("CN10Y", "SSE", cn10y),
             ("CN30Y", "SSE", cn30y),
+            ("US10Y", "US", us10y),
             ("HSAHP", "SSE", hsahp),
             ("HSTECH", "SSE", hstech),
             ("A50", "SSE", a50),

@@ -73,7 +73,8 @@ def compute_log_trin_ex_limit(
     trin = adv_dec_ratio / safe_denom(amt_ratio)
     trin = trin.where(trin > 1e-12, np.nan)
     log_trin = np.log(trin)
-    trin_ma10 = trin.rolling(window=10, min_periods=3).mean()
+    # Geometric 10D smoothing in log-space eliminates Jensen's inequality upward arithmetic bias
+    trin_ma10 = np.exp(log_trin.rolling(window=10, min_periods=3).mean())
 
     return pd.DataFrame(
         {
@@ -90,3 +91,26 @@ def compute_log_trin_ex_limit(
 def compute_broken_limit_rate(broken_count: pd.Series, touched_count: pd.Series) -> pd.Series:
     """Percentage of stocks touching limit-up intraday that failed to seal at close."""
     return 100.0 * broken_count.astype(float) / safe_denom(touched_count.astype(float))
+
+
+def compute_zweig_breadth_thrust(
+    adv_count: pd.Series,
+    dec_count: pd.Series,
+    span: int = 10,
+) -> pd.Series:
+    """Zweig Breadth Thrust (ZBT): 10-day EMA of Advancing / (Advancing + Declining)."""
+    adv = adv_count.astype(float)
+    tot = adv + dec_count.astype(float)
+    ratio = adv / safe_denom(tot)
+    return compute_ema(ratio, span=span)
+
+
+def compute_mcclellan_summation_index(
+    adv_count: pd.Series,
+    dec_count: pd.Series,
+    total_count: pd.Series,
+    window: int = 250,
+) -> pd.Series:
+    """Causal rolling 250D McClellan Summation Index centered around 1000."""
+    osc = compute_normalized_mcclellan(adv_count, dec_count, total_count)
+    return 1000.0 + osc.rolling(window=window, min_periods=20).sum() / 10.0

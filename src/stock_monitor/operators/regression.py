@@ -35,7 +35,8 @@ def compute_right_skewed_rsrs(
     min_z = min(max(20, ols_window), zscore_window)
     clean_beta = winsorize_mad_causal(beta, window=zscore_window, min_periods=min_z, n_mad=4.0)
     rsrs_z = rolling_zscore_causal(clean_beta, window=zscore_window, min_periods=min_z)
-    right_skewed = rsrs_z * r2 * beta
+    # Clip multiplier at 0.0 so negative crash beta + negative Z never flips (-)*(-)=+ into a false buy signal
+    right_skewed = rsrs_z * r2 * clean_beta.clip(lower=0.0)
 
     return pd.DataFrame(
         {

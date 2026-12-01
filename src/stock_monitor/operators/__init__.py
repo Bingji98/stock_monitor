@@ -3,9 +3,11 @@
 from stock_monitor.operators.breadth import (
     compute_broken_limit_rate,
     compute_log_trin_ex_limit,
+    compute_mcclellan_summation_index,
     compute_nh_nl_pct,
     compute_normalized_mcclellan,
     compute_pct_above_ma,
+    compute_zweig_breadth_thrust,
 )
 from stock_monitor.operators.derivatives import (
     classify_oi_price_basis_resonance,
@@ -15,14 +17,17 @@ from stock_monitor.operators.derivatives import (
 )
 from stock_monitor.operators.microstructure import (
     compute_amihud_illiq,
+    compute_bull_bear_vol_turnover_ratio,
     compute_mean_pairwise_corr,
     compute_realized_vol_ann,
     compute_top_k_turnover_concentration,
+    compute_volume_price_corr,
 )
 from stock_monitor.operators.normalization import (
     rolling_percentile_causal,
     rolling_zscore_causal,
     safe_denom,
+    score_crowding_regime_0_100,
     to_polarity_score_0_100,
     winsorize_mad_causal,
 )
@@ -30,6 +35,7 @@ from stock_monitor.operators.regression import compute_right_skewed_rsrs
 from stock_monitor.operators.trend import (
     compute_atr,
     compute_bias_pct,
+    compute_drawdown_pct,
     compute_ema,
     compute_llt,
     compute_relative_strength,

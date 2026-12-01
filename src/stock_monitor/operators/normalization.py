@@ -89,3 +89,27 @@ def to_polarity_score_0_100(
         return None
     raw = percentile if higher_is_bullish else (100.0 - percentile)
     return float(max(0.0, min(100.0, raw)))
+
+
+def score_crowding_regime_0_100(
+    percentile: float | None,
+    *,
+    trend_up: bool = True,
+) -> float | None:
+    """Non-linear regime response curve for crowding/breadth/turnover oscillators.
+
+    - <= 15th pct: Contrarian washout bottom (high forward odds: 77.5..85)
+    - 15th..78th pct: Healthy participation zone (72 if trend_up else 52; never penalizes healthy uptrends)
+    - 78th..88th pct: Elevated crowding taper (55 down to 30)
+    - > 88th pct: Overcrowded mania danger zone (sharp penalty down to 6)
+    """
+    if percentile is None or math.isnan(percentile):
+        return None
+    p = float(max(0.0, min(100.0, percentile)))
+    if p <= 15.0:
+        return round(85.0 - 0.5 * p, 2)
+    if p <= 78.0:
+        return 72.0 if trend_up else 52.0
+    if p <= 88.0:
+        return round(55.0 - 2.5 * (p - 78.0), 2)
+    return round(max(6.0, 30.0 - 2.0 * (p - 88.0)), 2)

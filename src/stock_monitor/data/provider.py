@@ -125,17 +125,26 @@ class MarketDataProvider:
         else:
             w_raw = pd.DataFrame(1.0, index=close_piv.index, columns=close_piv.columns)
 
-        w_sum = w_raw.sum(axis=1).replace(0.0, np.nan)
-        weights = w_raw.div(w_sum, axis=0).fillna(1.0 / max(1, close_piv.shape[1]))
+        # Mask weights strictly by active trading constituents each day so unlisted/halted NaNs never shrink row sum < 1
+        active_mask = close_piv.notna()
+        w_active = w_raw.where(active_mask, 0.0)
+        w_sum = w_active.sum(axis=1).replace(0.0, np.nan)
+        active_cnt = active_mask.sum(axis=1).replace(0, 1)
+        fallback_eq = active_mask.astype(float).div(active_cnt, axis=0)
+        weights = w_active.div(w_sum, axis=0).where(w_sum.notna(), fallback_eq)
 
-        rets = close_piv.pct_change().fillna(0.0)
+        rets = close_piv.pct_change().where(active_mask, 0.0).fillna(0.0)
         port_ret = (rets * weights).sum(axis=1)
         idx_close = 1000.0 * (1.0 + port_ret).cumprod()
 
-        # Approximate intraday envelope proportionally around constituent weighted ratios
-        rel_open = ((open_piv / close_piv.replace(0.0, np.nan)) * weights).sum(axis=1).fillna(1.0)
-        rel_high = ((high_piv / close_piv.replace(0.0, np.nan)) * weights).sum(axis=1).fillna(1.0)
-        rel_low = ((low_piv / close_piv.replace(0.0, np.nan)) * weights).sum(axis=1).fillna(1.0)
+        # Approximate intraday envelope proportionally around active constituent weighted ratios
+        rel_open = ((open_piv / close_piv.replace(0.0, np.nan)).where(active_mask, 0.0) * weights).sum(axis=1)
+        rel_high = ((high_piv / close_piv.replace(0.0, np.nan)).where(active_mask, 0.0) * weights).sum(axis=1)
+        rel_low = ((low_piv / close_piv.replace(0.0, np.nan)).where(active_mask, 0.0) * weights).sum(axis=1)
+        has_active = active_mask.any(axis=1)
+        rel_open = rel_open.where(has_active & (rel_open > 0.0), 1.0)
+        rel_high = rel_high.where(has_active & (rel_high > 0.0), 1.0)
+        rel_low = rel_low.where(has_active & (rel_low > 0.0), 1.0)
 
         ma20_b = compute_pct_above_ma(close_piv, window=20)
         ma60_b = compute_pct_above_ma(close_piv, window=60)

@@ -30,13 +30,13 @@ def test_tech_crowded_scenario_triggers_tmt_red_light_and_dividend_rotation(tmp_
     barbell_card = snap.modules["barbell"]
 
     assert {r.indicator_id for r in tech_card.readings} == {
-        "M3.17", "M3.18", "M3.19", "M3.20", "M3.21", "M3.22", "M3.23"
+        "M3.17", "M3.18", "M3.19", "M3.20", "M3.21", "M3.22", "M3.23", "M3.24"
     }
     assert {r.indicator_id for r in div_card.readings} == {
-        "M4.24", "M4.25", "M4.26", "M4.27", "M4.28", "M4.29", "M4.30"
+        "M4.24", "M4.25", "M4.26", "M4.27", "M4.28", "M4.29", "M4.30", "M4.31"
     }
     assert {r.indicator_id for r in barbell_card.readings} == {
-        "M5.31", "M5.32", "M5.33", "M5.34"
+        "M5.31", "M5.32", "M5.33", "M5.34", "M5.35"
     }
 
     tech_by_id = {r.indicator_id: r for r in tech_card.readings}
