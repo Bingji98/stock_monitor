@@ -19,9 +19,9 @@ ASSET_NAMES_ZH: dict[str, str] = {
     "000852.SH": "中证1000",
     "000688.SH": "科创50",
     "511090.SH": "30年国债ETF",
-    "SECTOR:SEMICONDUCTOR": "半导体与国产算力芯片",
-    "SECTOR:COMPUTING": "算力基础设施与光模块",
-    "SECTOR:AI": "AI大模型与软件应用",
+    "SECTOR:COMPUTING": "算力基础设施",
+    "SECTOR:CN_SUB": "国产替代（自主可控）",
+    "SECTOR:SEMICONDUCTOR": "半导体景气周期",
     "000922.CSI": "中证红利低波",
     "688981.SH": "中芯国际",
     "300308.SZ": "中际旭创",
@@ -47,7 +47,7 @@ SIGNAL_HINT_ZH: dict[str, str] = {
 MODULE_TITLES_ZH: dict[str, str] = {
     "broad_market": "模块一：大盘总量内部结构与估值锚",
     "smart_money": "模块二：股指/国债/商品期货与期权聪明钱雷达",
-    "tech_offense": "模块三：硬科技进攻雷达（AI / 算力光模块 / 半导体）",
+    "tech_offense": "模块三：硬科技进攻雷达（算力基建 / 国产替代 / 半导体周期）",
     "dividend_defense": "模块四：红利低波防守与入场/出场清单雷达",
     "barbell": "模块五：哑铃剪刀差、风险平价与总控驾驶舱",
 }
@@ -119,7 +119,7 @@ REGIME_HEADLINES_ZH: dict[str, tuple[str, list[str]]] = {
         ],
     ),
     "tech_offense": (
-        "哑铃进攻倾斜状态：超配硬科技领涨主线（AI / 算力光模块 / 半导体芯片）",
+        "哑铃进攻倾斜状态：超配硬科技领涨主线（算力基建 / 国产替代 / 半导体周期）",
         [
             "在 TMT 成交占比低于 38.5% 红灯线的前提下，重点持有 RRG 处于领涨/改善象限的前 1~2 只科技 ETF。",
             "若红利出场清单已触发（利差透支、放量抱团或煤油期货破位），将红利仓位降回基础底仓。",

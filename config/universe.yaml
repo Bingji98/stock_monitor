@@ -54,23 +54,9 @@ assets:
     tags: ["bond", "safe_haven"]
     benchmark: "000300.SH"
 
-  # --- Hard Tech Offense Core Trio (AI, Computing Power/Optical, Semiconductor) ---
-  - symbol: "SECTOR:SEMICONDUCTOR"
-    name: "Semiconductors & Domestic AI Chips"
-    asset_class: "sector_basket"
-    calendar: "SSE"
-    barbell_role: "offense"
-    include_in_barbell: true
-    tags: ["tmt", "hard_tech", "semiconductor"]
-    benchmark: "000300.SH"
-    etf_proxy: "588200.SH"
-    option_underlying: "588000.SH"
-    sw_industry: "Electronics"
-    weighting: "free_float_mv"
-    members: ["688981.SH", "688041.SH", "688012.SH", "002371.SZ"]
-
+  # --- Hard Tech Offense Core Trio (Computing Infra, Domestic Substitution, Semiconductor Cycle) ---
   - symbol: "SECTOR:COMPUTING"
-    name: "Computing Infrastructure & Optical Modules"
+    name: "Computing Infrastructure (Optical, PCB & AIDC)"
     asset_class: "sector_basket"
     calendar: "SSE"
     barbell_role: "offense"
@@ -78,22 +64,58 @@ assets:
     tags: ["tmt", "hard_tech", "computing_power", "optical"]
     benchmark: "000300.SH"
     etf_proxy: "515880.SH"
-    sw_industry: "Communications"
     weighting: "free_float_mv"
-    members: ["300308.SZ", "300502.SZ", "603019.SH", "000977.SZ"]
+    members:
+      - "300308.SZ"  # InnoLight (Optical)
+      - "300502.SZ"  # Eoptolink (Optical)
+      - "300394.SZ"  # TFC Optical
+      - "002463.SZ"  # Wus Printed Circuit (AI PCB)
+      - "300476.SZ"  # Victory Giant (AI PCB)
+      - "601138.SH"  # Foxconn Industrial Internet (AI Server)
+      - "000977.SZ"  # Inspur Info (AI Server)
+      - "300442.SZ"  # Range Technology (AIDC)
 
-  - symbol: "SECTOR:AI"
-    name: "AI Foundation Models & Software Apps"
+  - symbol: "SECTOR:CN_SUB"
+    name: "Domestic Substitution (Autonomous Chips, Foundry & Fab Tools)"
     asset_class: "sector_basket"
     calendar: "SSE"
     barbell_role: "offense"
     include_in_barbell: true
-    tags: ["tmt", "hard_tech", "ai", "software"]
+    tags: ["tmt", "hard_tech", "domestic_sub", "autonomous"]
     benchmark: "000300.SH"
-    etf_proxy: "159819.SZ"
-    sw_industry: "Computers"
+    etf_proxy: "588200.SH"
+    option_underlying: "588000.SH"
     weighting: "free_float_mv"
-    members: ["002230.SZ", "688111.SH", "300418.SZ", "600588.SH"]
+    members:
+      - "688256.SH"  # Cambricon (Domestic AI Chip)
+      - "688041.SH"  # Hygon Info (CPU + DCU)
+      - "688981.SH"  # SMIC (Advanced Foundry)
+      - "002371.SZ"  # NAURA (Fab Equipment)
+      - "688012.SH"  # AMEC (Etching Equipment)
+      - "688072.SH"  # Piotech (Thin-Film Equipment)
+      - "603019.SH"  # Sugon (Domestic Compute Server)
+      - "688629.SH"  # Huafeng Tech (Ascend High-Speed Interconnect)
+
+  - symbol: "SECTOR:SEMICONDUCTOR"
+    name: "Semiconductor Cycle (Memory, SoC, Analog & Packaging)"
+    asset_class: "sector_basket"
+    calendar: "SSE"
+    barbell_role: "offense"
+    include_in_barbell: true
+    tags: ["tmt", "hard_tech", "semiconductor", "chip_cycle"]
+    benchmark: "000300.SH"
+    etf_proxy: "512480.SH"
+    option_underlying: "588000.SH"
+    weighting: "free_float_mv"
+    members:
+      - "603986.SH"  # GigaDevice (Memory / MCU)
+      - "688008.SH"  # Montage Tech (DDR5 / PCIe Interconnect)
+      - "688525.SH"  # BIWIN Storage (Enterprise/AI Storage)
+      - "603893.SH"  # Rockchip (Edge AI SoC)
+      - "603501.SH"  # Will Semiconductor / OmniVision (CIS)
+      - "300661.SZ"  # SG Micro (Analog IC)
+      - "600584.SH"  # JCET (Advanced Packaging)
+      - "002156.SZ"  # Tongfu Microelectronics (Advanced Packaging)
 
   # --- Dividend Defense Core (CSI Dividend & HK High-Dividend Reference) ---
   - symbol: "000922.CSI"
@@ -120,9 +142,9 @@ assets:
     calendar: "SSE"
     barbell_role: "watchlist"
     include_in_barbell: false
-    parent_sector: "SECTOR:SEMICONDUCTOR"
+    parent_sector: "SECTOR:CN_SUB"
     benchmark: "000300.SH"
-    tags: ["foundry", "semiconductor"]
+    tags: ["foundry", "domestic_sub"]
 
   - symbol: "300308.SZ"
     name: "InnoLight Technology (Optical)"

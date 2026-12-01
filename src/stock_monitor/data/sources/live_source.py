@@ -729,19 +729,24 @@ class LiveMarketSource:
 
             def _pull_equity(sym: str) -> pd.DataFrame:
                 qq = _ticker_to_qq_code(sym)
-                raw_k = self._fetch_qq_kline(client, qq, fqt="", lmt=lmt)
+                sym_lmt = (
+                    self.lookback_bars
+                    if (fast_incremental and cached_adj_map and sym not in cached_adj_map)
+                    else lmt
+                )
+                raw_k = self._fetch_qq_kline(client, qq, fqt="", lmt=sym_lmt)
                 if raw_k.empty:
                     return pd.DataFrame()
                 adj: Any = 1.0
                 reused_adj = False
-                if sym in cached_adj_map and prev_max_dt in set(raw_k["trade_date"]):
+                if sym_lmt == lmt and sym in cached_adj_map and prev_max_dt in set(raw_k["trade_date"]):
                     prev_cls_db, prev_adj_db = cached_adj_map[sym]
                     overlap_cls = float(raw_k.loc[raw_k["trade_date"] == prev_max_dt, "close"].iloc[-1])
                     if abs(overlap_cls - prev_cls_db) < 0.015:
                         adj = prev_adj_db
                         reused_adj = True
                 if not reused_adj:
-                    hfq_k = self._fetch_qq_kline(client, qq, fqt="hfq", lmt=lmt)
+                    hfq_k = self._fetch_qq_kline(client, qq, fqt="hfq", lmt=sym_lmt)
                     hfq_map = hfq_k.set_index("trade_date")["close"] if not hfq_k.empty else pd.Series(dtype=float)
                     hfq_aligned = hfq_map.reindex(raw_k["trade_date"]).ffill().bfill()
                     if not hfq_aligned.empty:

@@ -5,7 +5,7 @@
 export const I18N = {
   zh: {
     title: "A股实盘全景量化状态与科技-红利哑铃驾驶舱",
-    subtitle: "全A实时宽度 • 中金所期指/国债/期权聪明钱 • 硬科技进攻（AI/算力/半导体）• 红利低波进退雷达",
+    subtitle: "全A实时宽度 • 中金所期指/国债/期权聪明钱 • 硬科技进攻（算力基建/国产替代/半导体）• 红利低波进退雷达",
     syncBtn: "↻ 刷新实时行情",
     syncingBtn: "正在同步实时数据...",
     syncedPrefix: "实时已同步",
@@ -22,7 +22,7 @@ export const I18N = {
     allocCash: "国债/短融现金垫",
     scoreBroad: "大盘内部宽度与赔率",
     scoreSmart: "期货与期权聪明钱",
-    scoreTech: "硬科技进攻端（AI/算力/芯片）",
+    scoreTech: "硬科技进攻端（算力/国产替代/半导体）",
     scoreDiv: "红利低波防守端",
     hdrRrg: "行业相对旋转四象限图（JdK RRG 对标沪深300）",
     subRrgFmt: (n) => `最近 ${n} 个交易日因果旋转轨迹`,
@@ -113,7 +113,7 @@ export const I18N = {
   },
   en: {
     title: "A-Share Live Quant Regime & Barbell Cockpit",
-    subtitle: "Live All-A Breadth • CFFEX/Option Smart Money • Hard Tech (AI/Computing/Semi) • Dividend Defense",
+    subtitle: "Live All-A Breadth • CFFEX/Option Smart Money • Hard Tech (Compute/Domestic Sub/Semi) • Dividend Defense",
     syncBtn: "↻ Refresh Live Data",
     syncingBtn: "Syncing Live...",
     syncedPrefix: "Live Synced",
@@ -130,7 +130,7 @@ export const I18N = {
     allocCash: "Treasury / Cash Buffer",
     scoreBroad: "Broad Market Odds",
     scoreSmart: "Futures & Option Smart Money",
-    scoreTech: "Hard Tech Offense (AI/Comp/Semi)",
+    scoreTech: "Hard Tech Offense (Comp/DomSub/Semi)",
     scoreDiv: "Dividend Low-Vol Defense",
     hdrRrg: "Sector Relative Rotation Graph (JdK RRG vs CSI 300)",
     subRrgFmt: (n) => `Last ${n}-Session Causal Trail`,

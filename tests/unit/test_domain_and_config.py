@@ -159,6 +159,11 @@ def test_load_app_config_from_workspace_yaml() -> None:
     assert cfg.benchmarks["broad"] == "000300.SH"
     assert cfg.benchmarks["dividend"] == "000922.CSI"
     symbols = {a.symbol for a in cfg.assets}
-    assert {"SECTOR:SEMICONDUCTOR", "SECTOR:COMPUTING", "SECTOR:AI", "000922.CSI"} <= symbols
+    assert {"SECTOR:COMPUTING", "SECTOR:CN_SUB", "SECTOR:SEMICONDUCTOR", "000922.CSI"} <= symbols
+    assert "SECTOR:AI" not in symbols
+    by_sym = {a.symbol: set(a.members) for a in cfg.assets}
+    assert by_sym["SECTOR:COMPUTING"].isdisjoint(by_sym["SECTOR:CN_SUB"])
+    assert by_sym["SECTOR:COMPUTING"].isdisjoint(by_sym["SECTOR:SEMICONDUCTOR"])
+    assert by_sym["SECTOR:CN_SUB"].isdisjoint(by_sym["SECTOR:SEMICONDUCTOR"])
     assert cfg.windows["percentile_lookback"] == 750
     assert cfg.thresholds["tech"]["tmt_crowding_red_pct"] == pytest.approx(38.5)

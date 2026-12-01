@@ -7,7 +7,7 @@ import { renderRRGChart } from "./charts/rrg_chart.js";
 import { renderInteractiveSparkline } from "./charts/sparkline_chart.js";
 import { renderScissorsChart } from "./charts/time_series_chart.js";
 import { el, fmtNum, fmtSigned, scoreColor } from "./dom.js";
-import { I18N } from "./i18n.js";
+import { I18N } from "./i18n.js?v=mod2";
 
 let currentPayload = null;
 let availableDates = [];

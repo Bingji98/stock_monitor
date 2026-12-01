@@ -150,7 +150,7 @@ class DemoScenarioSource:
             s_rng = np.random.default_rng(_symbol_seed(sym))
             role_tag = sym_role.get(sym, "")
             idio = s_rng.normal(0.0002, 0.012, n)
-            if "SEMICONDUCTOR" in role_tag or "COMPUTING" in role_tag or "AI" in role_tag:
+            if "SEMICONDUCTOR" in role_tag or "COMPUTING" in role_tag or "CN_SUB" in role_tag or "AI" in role_tag:
                 r = broad_ret * 0.9 + tech_ret_boost * (1.15 if "COMPUTING" in role_tag else 1.0) + idio
                 amt_share = 0.008 * (1.0 + (0.9 * tail if self.scenario == "tech_boom_crowded" else 0.0))
             elif "000922.CSI:cyclical" in role_tag:
