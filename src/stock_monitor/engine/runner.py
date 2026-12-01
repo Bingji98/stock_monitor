@@ -8,6 +8,7 @@ from stock_monitor.config import AppConfig
 from stock_monitor.data.provider import MarketDataProvider
 from stock_monitor.data.sources.akshare_source import AKShareSource
 from stock_monitor.data.sources.demo_source import DEMO_SCENARIOS, DemoScenarioSource
+from stock_monitor.data.sources.live_source import LiveMarketSource
 from stock_monitor.data.sqlite_store import SQLiteStore
 from stock_monitor.data.universe_store import UniverseStore
 from stock_monitor.domain.enums import AssetClass
@@ -52,12 +53,24 @@ class DashboardEngine:
         )
         return self.compute_snapshot(scenario=scenario)
 
+    def sync_realtime_and_compute(
+        self,
+        *,
+        fast_incremental: bool = False,
+    ) -> tuple[BarbellCockpitSnapshot, dict[str, Any]]:
+        days = int(self.cfg.ingest.get("default_lookback_days", 420))
+        live_src = LiveMarketSource(lookback_bars=days)
+        telemetry = live_src.sync_all(
+            self.store,
+            self.universe.list_assets(),
+            fast_incremental=fast_incremental,
+        )
+        snap = self.compute_snapshot(scenario="live")
+        return snap, telemetry
+
     def sync_live_and_compute(self, start_date: str = "20230101") -> BarbellCockpitSnapshot:
-        ak_src = AKShareSource()
-        ak_src.ingest_china_bond_yields(self.store, start_date=start_date)
-        for spec in self.universe.list_assets(asset_class=AssetClass.EQUITY):
-            ak_src.ingest_single_equity(self.store, spec.symbol, start_date=start_date)
-        return self.compute_snapshot(scenario="live")
+        snap, _telemetry = self.sync_realtime_and_compute(fast_incremental=False)
+        return snap
 
     def compute_snapshot(
         self,

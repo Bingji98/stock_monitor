@@ -13,7 +13,7 @@ _CJK_RE = re.compile(r"[\u4e00-\u9fff]")
 
 
 def test_cockpit_api_supports_en_and_zh_and_returns_available_dates(tmp_path: Path) -> None:
-    app = create_app(db_path=tmp_path / "i18n.db")
+    app = create_app(db_path=tmp_path / "i18n.db", default_mode="demo")
 
     with TestClient(app) as client:
         # 1. Default English mode returns available_dates and active_as_of without manual input

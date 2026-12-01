@@ -3,9 +3,9 @@ storage:
   sqlite_path: "data/stock_monitor.db"
 
 ingest:
-  default_source: "demo"          # demo | akshare
-  max_staleness_days: 5
-  default_lookback_days: 820
+  default_source: "live"          # live | demo
+  max_staleness_days: 7
+  default_lookback_days: 420
 
 server:
   host: "127.0.0.1"

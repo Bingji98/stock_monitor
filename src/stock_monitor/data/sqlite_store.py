@@ -255,6 +255,37 @@ class SQLiteStore:
                 ).fetchone()
         return json.loads(row[0]) if row else None
 
+    def load_latest_cockpit_snapshot_meta(self, scenario: str = "live") -> tuple[dict[str, Any], str, datetime] | None:
+        """Return (payload_dict, as_of_date, created_at_utc) for the latest snapshot of `scenario`."""
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT payload_json, as_of_date, created_at FROM cockpit_snapshots WHERE scenario = ? ORDER BY as_of_date DESC LIMIT 1",
+                (scenario,),
+            ).fetchone()
+        if not row:
+            return None
+        created_dt = datetime.fromisoformat(str(row[2]))
+        if created_dt.tzinfo is None:
+            created_dt = created_dt.replace(tzinfo=timezone.utc)
+        return json.loads(row[0]), str(row[1]), created_dt
+
+    def get_breadth_stats(self) -> tuple[int, str | None]:
+        """Return (row_count, max_trade_date_str) from market_breadth_daily in O(1) index scan."""
+        with self._connect() as conn:
+            row = conn.execute("SELECT COUNT(*), MAX(trade_date) FROM market_breadth_daily").fetchone()
+        if not row or not row[0]:
+            return 0, None
+        return int(row[0]), (str(row[1])[:10] if row[1] else None)
+
+    def get_latest_equity_adj_map(self, trade_date_str: str) -> dict[str, tuple[float, float]]:
+        """Return {symbol: (close, adj_factor)} for `trade_date_str` so intraday lmt=2 syncs skip redundant hfq calls."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT symbol, close, adj_factor FROM equity_bars WHERE trade_date = ?",
+                (trade_date_str,),
+            ).fetchall()
+        return {str(sym): (float(cls), float(adj)) for sym, cls, adj in rows if cls is not None and adj is not None}
+
     def read_equity_bars(self, symbols: Sequence[str] | None = None) -> pd.DataFrame:
         with self._connect() as conn:
             if symbols:

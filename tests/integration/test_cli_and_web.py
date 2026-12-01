@@ -40,13 +40,15 @@ def test_plotly_chart_builders_produce_valid_english_specs(tmp_path: Path) -> No
 
 def test_starlette_web_api_cockpit_scenarios_and_dynamic_universe_crud(tmp_path: Path) -> None:
     db_path = tmp_path / "web.db"
-    app = create_app(db_path=db_path)
+    app = create_app(db_path=db_path, default_mode="demo")
 
     with TestClient(app) as client:
-        # 1. Root HTML SPA loads cleanly in English
+        # 1. Root HTML SPA loads cleanly without any Market Regime Preset dropdown and with Live Refresh button
         r_html = client.get("/")
         assert r_html.status_code == 200
         assert "A-Share Quant Regime" in r_html.text and "Barbell Cockpit" in r_html.text
+        assert 'id="scenario-select"' not in r_html.text
+        assert 'id="sync-live-btn"' in r_html.text
 
         # 2. Health & Scenarios
         r_health = client.get("/api/v1/health")
@@ -129,6 +131,47 @@ def test_starlette_web_api_cockpit_scenarios_and_dynamic_universe_crud(tmp_path:
         assert r_del.status_code == 200
         r_uni = client.get("/api/v1/universe")
         assert "603019.SH" not in {a["symbol"] for a in r_uni.json()["assets"]}
+
+
+def test_starlette_web_live_mode_refresh_and_manual_sync(tmp_path: Path, monkeypatch) -> None:
+    from datetime import datetime, timedelta, timezone
+
+    cst = timezone(timedelta(hours=8))
+    clock = [datetime(2026, 11, 30, 14, 0, 0, tzinfo=cst)]
+    db_path = tmp_path / "live_web.db"
+    sync_calls: list[bool] = []
+
+    def _fake_sync(self: DashboardEngine, *, fast_incremental: bool = False):
+        sync_calls.append(fast_incremental)
+        snap = self.seed_demo_and_compute(scenario="balanced", lookback_days=210)
+        self.store.save_cockpit_snapshot(snap.as_of_date, "live", snap.to_dict())
+        return snap, {"latest_trade_date": snap.as_of_date, "synced_at": "2026-11-30 14:00:05", "all_a_stock_count": 5320}
+
+    monkeypatch.setattr(DashboardEngine, "sync_realtime_and_compute", _fake_sync)
+    app = create_app(db_path=db_path, default_mode="live", now_fn=lambda: clock[0])
+
+    with TestClient(app) as client:
+        # 1. Cold DB page refresh triggers full bootstrap (fast_incremental=False)
+        r1 = client.get("/api/v1/cockpit?lang=zh&refresh=1")
+        assert r1.status_code == 200
+        d1 = r1.json()
+        assert d1["scenario"] == "live" and d1["cache_hit"] is False
+        assert sync_calls == [False]
+
+        # 2. Rapid F5 within 30s intraday hits SQLite TTL cache without calling upstream sync!
+        clock[0] = datetime.now(cst) + timedelta(seconds=5)
+        r_ttl = client.get("/api/v1/cockpit?lang=zh&refresh=1")
+        assert r_ttl.status_code == 200
+        assert r_ttl.json()["cache_hit"] is True
+        assert sync_calls == [False]
+
+        # 3. Manual Refresh Live Data button ALWAYS bypasses cache and forces live sync (fast_incremental=True)
+        r2 = client.post("/api/v1/sync?lang=zh")
+        assert r2.status_code == 200
+        d2 = r2.json()
+        assert d2["scenario"] == "live" and d2["cache_hit"] is False
+        assert d2["sync_reason"] == "manual_force_sync"
+        assert sync_calls == [False, True]
 
 
 def test_click_cli_end_to_end_commands(tmp_path: Path) -> None:

@@ -9,23 +9,18 @@
 <body>
   <header class="topbar">
     <div class="brand">
-      <span class="brand-badge">QUANT COCKPIT</span>
+      <span class="brand-badge">LIVE QUANT</span>
       <div>
         <h1 id="ui-title">A-Share Quant Regime &amp; Barbell Cockpit</h1>
         <p id="ui-subtitle" class="subtitle">Broad Internals &bull; CFFEX/Option Smart Money &bull; Hard Tech (AI/Computing/Semi) &bull; Dividend Defense</p>
       </div>
     </div>
     <div class="controls">
-      <div class="lang-switch" role="group" aria-label="Language Switch">
-        <button id="lang-zh-btn" type="button" class="lang-btn">中文</button>
-        <button id="lang-en-btn" type="button" class="lang-btn">EN</button>
-      </div>
+      <span id="live-sync-badge" class="sync-badge">LIVE</span>
+      <button id="sync-live-btn" type="button" class="btn-primary">Sync Live Data</button>
 
-      <label id="lbl-scenario" for="scenario-select">Market Regime Preset</label>
-      <select id="scenario-select" aria-label="Market Regime Preset"></select>
-
-      <label id="lbl-asof" for="asof-select">As-Of Trading Date</label>
-      <select id="asof-select" aria-label="As-Of Trading Date"></select>
+      <label id="lbl-asof" for="asof-select">Trading Date</label>
+      <select id="asof-select" aria-label="Trading Date"></select>
       <div id="date-quick-bar" class="quick-date-group">
         <button type="button" class="chip-btn active" data-offset="0" id="q-latest">Latest</button>
         <button type="button" class="chip-btn" data-offset="7" id="q-7d">-7D</button>
@@ -39,6 +34,11 @@
         <button type="button" class="lang-btn active" data-win="30" id="win-30d">30D</button>
         <button type="button" class="lang-btn" data-win="60" id="win-60d">60D</button>
       </div>
+
+      <div class="lang-switch" role="group" aria-label="Language Switch">
+        <button id="lang-zh-btn" type="button" class="lang-btn">中文</button>
+        <button id="lang-en-btn" type="button" class="lang-btn">EN</button>
+      </div>
     </div>
   </header>
 
@@ -47,10 +47,10 @@
     <section id="hero-banner" class="hero-card" aria-live="polite">
       <div class="hero-header">
         <div>
-          <span id="regime-pill" class="pill pill-neutral">LOADING</span>
+          <span id="regime-pill" class="pill pill-neutral">SYNCING LIVE...</span>
           <span id="asof-label" class="muted-meta"></span>
         </div>
-        <h2 id="hero-headline">Loading Cockpit Snapshot...</h2>
+        <h2 id="hero-headline">Synchronizing Live Market Data...</h2>
         <ul id="action-notes" class="notes-list"></ul>
       </div>
       <div class="allocation-strip">
@@ -77,7 +77,7 @@
       <div class="panel">
         <div class="panel-head">
           <h3 id="hdr-rrg">Sector Relative Rotation Graph (JdK RRG vs CSI 300)</h3>
-          <span id="sub-rrg" class="muted-meta">8-Session Causal Trail</span>
+          <span id="sub-rrg" class="muted-meta">Last 30-Session Causal Trail</span>
         </div>
         <div id="rrg-chart" class="svg-chart-host"></div>
       </div>
@@ -111,7 +111,7 @@
             <thead>
               <tr id="sector-thead-row">
                 <th>Sector</th>
-                <th>Role</th>
+                <th>30D Return</th>
                 <th>RRG Quadrant</th>
                 <th>Crowding Pct</th>
                 <th>MA20 Breadth</th>

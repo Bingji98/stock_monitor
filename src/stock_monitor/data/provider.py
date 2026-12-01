@@ -73,8 +73,8 @@ class MarketDataProvider:
             synth = self._synthesize_basket(spec, price_mode=price_mode)
             if not idx_df.empty and not synth.empty:
                 idx_indexed = idx_df.set_index("trade_date").sort_index()
-                for col in ("pe_ttm", "div_yield_ttm"):
-                    if col in idx_indexed.columns:
+                for col in ("amount", "pe_ttm", "div_yield_ttm"):
+                    if col in idx_indexed.columns and idx_indexed[col].notna().any():
                         synth[col] = idx_indexed[col].reindex(synth.index)
             return synth
 

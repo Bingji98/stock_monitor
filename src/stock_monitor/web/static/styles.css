@@ -100,6 +100,21 @@ select, input {
   background: #0369a1;
 }
 
+.btn-primary:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+.sync-badge {
+  font-size: 0.75rem;
+  color: var(--green);
+  background: var(--green-bg);
+  border: 1px solid rgba(16, 185, 129, 0.35);
+  border-radius: 999px;
+  padding: 0.25rem 0.65rem;
+  font-weight: 600;
+}
+
 .lang-switch {
   display: inline-flex;
   border: 1px solid var(--border);

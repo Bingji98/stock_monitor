@@ -11,11 +11,15 @@
 
   const I18N = {
     en: {
-      title: "A-Share Quant Regime & Barbell Cockpit",
-      subtitle: "Broad Internals • CFFEX/Option Smart Money • Hard Tech (AI/Computing/Semi) • Dividend Defense",
-      lblScenario: "Market Regime Preset",
+      title: "A-Share Live Quant Regime & Barbell Cockpit",
+      subtitle: "Live All-A Breadth • CFFEX/Option Smart Money • Hard Tech (AI/Computing/Semi) • Dividend Defense",
+      syncBtn: "↻ Refresh Live Data",
+      syncingBtn: "Syncing Live...",
+      syncedPrefix: "Live Synced",
+      cacheTtlTag: " (30s Cache)",
+      cacheClosedTag: " (Closed • Instant SQLite)",
       lblAsof: "Trading Date",
-      lblWindow: "Trend Window",
+      lblWindow: "Window",
       latestTag: "Latest",
       q7d: "-7D",
       q30d: "-30D",
@@ -37,21 +41,21 @@
       hdrDivChk: "Dividend Low-Vol Explicit Entry & Exit Decision Checklist",
       subDivChk: "Spread vs CN10Y/30Y • Golden Pit Dip • Huddling & Coal/Crude Guard",
       hdrSectors: "Tracked Sectors & Thematic Baskets (Module 6A)",
-      subSectors: "Auto-Synthesized Breadth, Crowding & RRG",
+      subSectors: "Live Auto-Synthesized Breadth, Crowding & RRG",
       secHeadersFmt: (n) => ["Sector", `${n}D Return`, "RRG Quadrant", "Crowding Pct", "MA20 Breadth", "RSRS", "Score", "Signal", "Action"],
-      hdrAddSec: "+ Add Custom Sector Basket (Zero Code Changes)",
+      hdrAddSec: "+ Add Custom Sector Basket (Live EastMoney Sync)",
       phSecSym: "Symbol (e.g. SECTOR:ROBOTICS)",
       phSecName: "Display Name (e.g. Humanoid Robotics)",
       phSecMem: "Tickers CSV (e.g. 002050.SZ,603728.SH)",
       btnAddSec: "Add Sector",
       hdrStocks: "Individual Stock Watchlist Diagnostics (Module 6B)",
       subStocks: "3-Level Resonance (Broad × Sector × Stock) + 2×ATR Stop",
-      hdrAddStk: "+ Add Watchlist Stock (Isolated from Core Barbell)",
-      phStkSym: "Ticker (e.g. 603019.SH)",
-      phStkName: "Company Name (e.g. Sugon Info)",
+      hdrAddStk: "+ Add Watchlist Stock (Live EastMoney Sync)",
+      phStkSym: "Ticker (e.g. 600519.SH)",
+      phStkName: "Company Name (e.g. Moutai)",
       phStkSec: "Parent Sector (e.g. SECTOR:COMPUTING)",
       btnAddStk: "Add Stock",
-      hdrMatrixFmt: (n) => `Full Quantitative Indicator Matrix (Modules 1 – 5 • 40 Core Indicators • Last ${n}D Sparkline)`,
+      hdrMatrixFmt: (n) => `Full Quantitative Indicator Matrix (Modules 1 – 5 • 40 Live Indicators • Last ${n}D Sparkline)`,
       modules: {
         broad_market: "1. Broad Market (10)",
         smart_money: "2. Futures & Options (9)",
@@ -78,8 +82,8 @@
       inactive: "INACTIVE",
       remove: "Remove",
       core: "Core",
-      asOfPrefix: "As of",
-      eqCapPrefix: "Equity Cap",
+      asOfPrefix: "Trading Date",
+      eqCapPrefix: "Suggested Equity Cap",
       pct3y: "3Y Pct",
       deltaFmt: (n) => `Δ${n}D`,
       retFmt: (n) => `${n}D Ret`,
@@ -89,9 +93,13 @@
       alpha20d: "20D Alpha vs Sector",
     },
     zh: {
-      title: "A股全景量化状态与科技-红利哑铃驾驶舱",
-      subtitle: "全A内部宽度 • 期指/国债/期权聪明钱 • 硬科技进攻（AI/算力/半导体）• 红利低波进退雷达",
-      lblScenario: "市场状态预设",
+      title: "A股实盘全景量化状态与科技-红利哑铃驾驶舱",
+      subtitle: "全A实时宽度 • 中金所期指/国债/期权聪明钱 • 硬科技进攻（AI/算力/半导体）• 红利低波进退雷达",
+      syncBtn: "↻ 刷新实时行情",
+      syncingBtn: "正在同步实时数据...",
+      syncedPrefix: "实时已同步",
+      cacheTtlTag: " (30s内秒开缓存)",
+      cacheClosedTag: " (休市秒开本地库)",
       lblAsof: "基准交易日",
       lblWindow: "最近区间",
       latestTag: "最新",
@@ -115,21 +123,21 @@
       hdrDivChk: "红利低波“入场 vs 出场”五维量化决策清单",
       subDivChk: "股息国债双利差 • 黄金坑低吸 • 放量抱团缩圈 & 煤油期货排雷",
       hdrSectors: "跟踪板块与主题篮子（模块 6A）",
-      subSectors: "自动合成宽度、拥挤度与 RRG 象限",
+      subSectors: "实盘自动合成宽度、拥挤度与 RRG 象限",
       secHeadersFmt: (n) => ["板块名称", `近${n}日涨跌`, "RRG象限", "拥挤度分位", "MA20宽度", "右偏RSRS", "得分", "信号", "操作"],
-      hdrAddSec: "+ 动态添加新关注板块（零代码改动）",
+      hdrAddSec: "+ 动态添加新关注板块（直连实时行情源）",
       phSecSym: "板块代码 (如 SECTOR:ROBOTICS)",
       phSecName: "板块名称 (如 人形机器人)",
       phSecMem: "成分股逗号分隔 (如 002050.SZ,603728.SH)",
       btnAddSec: "添加板块",
       hdrStocks: "自选个股三级共振与风控诊断（模块 6B）",
       subStocks: "大盘 × 所属板块拥挤度 × 个股相对超额 + 2倍ATR止损位",
-      hdrAddStk: "+ 添加观察个股（与哑铃核心权重隔离）",
+      hdrAddStk: "+ 添加观察个股（直连实时行情源）",
       phStkSym: "股票代码 (如 600519.SH)",
       phStkName: "股票名称 (如 贵州茅台)",
       phStkSec: "所属板块代码 (可选，如 SECTOR:COMPUTING)",
       btnAddStk: "添加个股",
-      hdrMatrixFmt: (n) => `全景量化指标矩阵（模块 1 – 5 • 共 40 项核心指标 • 近 ${n} 日走势）`,
+      hdrMatrixFmt: (n) => `实盘全景量化指标矩阵（模块 1 – 5 • 共 40 项核心指标 • 近 ${n} 日走势）`,
       modules: {
         broad_market: "1. 大盘总量与宽度 (10项)",
         smart_money: "2. 期货与期权聪明钱 (9项)",
@@ -156,7 +164,7 @@
       inactive: "未触发",
       remove: "移除",
       core: "核心池",
-      asOfPrefix: "基准交易日",
+      asOfPrefix: "实盘交易日",
       eqCapPrefix: "建议权益上限",
       pct3y: "3年分位",
       deltaFmt: (n) => `近${n}日变动`,
@@ -207,6 +215,13 @@
     return "#38bdf8";
   }
 
+  function setSyncingState(isSyncing) {
+    const btn = document.getElementById("sync-live-btn");
+    const L = t();
+    btn.disabled = isSyncing;
+    btn.textContent = isSyncing ? L.syncingBtn : L.syncBtn;
+  }
+
   function applyStaticLabels() {
     const L = t();
     document.documentElement.lang = currentLang === "zh" ? "zh-CN" : "en";
@@ -217,9 +232,18 @@
       b.classList.toggle("active", Number(b.getAttribute("data-win")) === lookbackWin);
     });
 
+    const syncBtn = document.getElementById("sync-live-btn");
+    if (!syncBtn.disabled) syncBtn.textContent = L.syncBtn;
+    if (currentPayload && currentPayload.last_synced_at) {
+      let tag = "";
+      if (currentPayload.cache_hit) {
+        tag = currentPayload.sync_reason === "intraday_ttl_hit" ? L.cacheTtlTag : L.cacheClosedTag;
+      }
+      document.getElementById("live-sync-badge").textContent = `● ${L.syncedPrefix}: ${currentPayload.last_synced_at}${tag}`;
+    }
+
     document.getElementById("ui-title").textContent = L.title;
     document.getElementById("ui-subtitle").textContent = L.subtitle;
-    document.getElementById("lbl-scenario").textContent = L.lblScenario;
     document.getElementById("lbl-asof").textContent = L.lblAsof;
     document.getElementById("lbl-window").textContent = L.lblWindow;
     document.getElementById("q-latest").textContent = L.latestTag;
@@ -263,21 +287,6 @@
     document.getElementById("hdr-matrix").textContent = L.hdrMatrixFmt(lookbackWin);
   }
 
-  async function loadScenarios() {
-    const curVal = document.getElementById("scenario-select").value;
-    const res = await fetch(`/api/v1/scenarios?lang=${currentLang}`);
-    const data = await res.json();
-    const sel = document.getElementById("scenario-select");
-    sel.replaceChildren();
-    const target = curVal || data.active;
-    Object.entries(data.scenarios || {}).forEach(([key, desc]) => {
-      const opt = el("option", "", `${key} — ${desc}`);
-      opt.value = key;
-      if (key === target) opt.selected = true;
-      sel.appendChild(opt);
-    });
-  }
-
   function populateDateSelect(dates, activeDate) {
     availableDates = dates || [];
     selectedAsOf = activeDate || (availableDates[0] || "");
@@ -299,18 +308,37 @@
     });
   }
 
-  async function fetchCockpit(overrideAsOf) {
-    const scen = document.getElementById("scenario-select").value || "balanced";
-    const qs = new URLSearchParams({ scenario: scen, lang: currentLang });
-    const targetDate = overrideAsOf !== undefined ? overrideAsOf : selectedAsOf;
-    if (targetDate && availableDates.length && targetDate !== availableDates[0]) {
-      qs.set("as_of", targetDate);
+  async function fetchCockpit(overrideAsOf, forceLiveRefresh = false) {
+    setSyncingState(forceLiveRefresh);
+    try {
+      const qs = new URLSearchParams({ lang: currentLang });
+      if (forceLiveRefresh) qs.set("refresh", "1");
+      const targetDate = overrideAsOf !== undefined ? overrideAsOf : selectedAsOf;
+      if (targetDate && availableDates.length && targetDate !== availableDates[0]) {
+        qs.set("as_of", targetDate);
+      }
+      const res = await fetch(`/api/v1/cockpit?${qs.toString()}`);
+      if (!res.ok) return;
+      currentPayload = await res.json();
+      populateDateSelect(currentPayload.available_dates || [], currentPayload.active_as_of);
+      renderAll();
+    } finally {
+      setSyncingState(false);
     }
-    const res = await fetch(`/api/v1/cockpit?${qs.toString()}`);
-    if (!res.ok) return;
-    currentPayload = await res.json();
-    populateDateSelect(currentPayload.available_dates || [], currentPayload.active_as_of);
-    renderAll();
+  }
+
+  async function triggerManualLiveSync() {
+    setSyncingState(true);
+    try {
+      selectedAsOf = "";
+      const res = await fetch(`/api/v1/sync?lang=${currentLang}`, { method: "POST" });
+      if (!res.ok) return;
+      currentPayload = await res.json();
+      populateDateSelect(currentPayload.available_dates || [], currentPayload.active_as_of);
+      renderAll();
+    } finally {
+      setSyncingState(false);
+    }
   }
 
   function renderAll() {
@@ -612,15 +640,15 @@
     currentLang = lang;
     localStorage.setItem("stock_monitor_lang", lang);
     applyStaticLabels();
-    await loadScenarios();
-    await fetchCockpit(selectedAsOf);
+    await fetchCockpit(selectedAsOf, false);
   }
 
   async function deleteAsset(symbol) {
     await fetch(`/api/v1/universe/${encodeURIComponent(symbol)}`, { method: "DELETE" });
-    await fetchCockpit(selectedAsOf);
+    await fetchCockpit(selectedAsOf, false);
   }
 
+  document.getElementById("sync-live-btn").addEventListener("click", triggerManualLiveSync);
   document.getElementById("lang-zh-btn").addEventListener("click", () => switchLanguage("zh"));
   document.getElementById("lang-en-btn").addEventListener("click", () => switchLanguage("en"));
 
@@ -632,14 +660,9 @@
     });
   });
 
-  document.getElementById("scenario-select").addEventListener("change", () => {
-    selectedAsOf = "";
-    fetchCockpit("");
-  });
-
   document.getElementById("asof-select").addEventListener("change", (ev) => {
     selectedAsOf = ev.target.value;
-    fetchCockpit(selectedAsOf);
+    fetchCockpit(selectedAsOf, false);
   });
 
   document.querySelectorAll("#date-quick-bar .chip-btn").forEach((btn) => {
@@ -648,7 +671,7 @@
       if (!availableDates.length) return;
       const idx = Math.min(off, availableDates.length - 1);
       selectedAsOf = availableDates[idx];
-      fetchCockpit(selectedAsOf);
+      fetchCockpit(selectedAsOf, off === 0);
     });
   });
 
@@ -657,44 +680,55 @@
     const fd = new FormData(ev.target);
     const msg = document.getElementById("sector-form-msg");
     const members = String(fd.get("members") || "").split(",").map((s) => s.trim()).filter(Boolean);
-    const res = await fetch("/api/v1/universe/sector", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ symbol: fd.get("symbol"), name: fd.get("name"), members }),
-    });
-    const out = await res.json();
-    if (!res.ok) {
-      msg.textContent = `Error: ${out.error}`;
-      return;
+    setSyncingState(true);
+    try {
+      const res = await fetch("/api/v1/universe/sector", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ symbol: fd.get("symbol"), name: fd.get("name"), members }),
+      });
+      const out = await res.json();
+      if (!res.ok) {
+        msg.textContent = `Error: ${out.error}`;
+        return;
+      }
+      msg.textContent = `${out.asset.symbol} synced!`;
+      ev.target.reset();
+      await fetchCockpit(selectedAsOf, false);
+    } finally {
+      setSyncingState(false);
     }
-    msg.textContent = `${out.asset.symbol} OK`;
-    ev.target.reset();
-    await fetchCockpit(selectedAsOf);
   });
 
   document.getElementById("add-stock-form").addEventListener("submit", async (ev) => {
     ev.preventDefault();
     const fd = new FormData(ev.target);
     const msg = document.getElementById("stock-form-msg");
-    const res = await fetch("/api/v1/universe/stock", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        symbol: fd.get("symbol"),
-        name: fd.get("name"),
-        parent_sector: fd.get("parent_sector") || null,
-      }),
-    });
-    const out = await res.json();
-    if (!res.ok) {
-      msg.textContent = `Error: ${out.error}`;
-      return;
+    setSyncingState(true);
+    try {
+      const res = await fetch("/api/v1/universe/stock", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          symbol: fd.get("symbol"),
+          name: fd.get("name"),
+          parent_sector: fd.get("parent_sector") || null,
+        }),
+      });
+      const out = await res.json();
+      if (!res.ok) {
+        msg.textContent = `Error: ${out.error}`;
+        return;
+      }
+      msg.textContent = `${out.asset.symbol} synced!`;
+      ev.target.reset();
+      await fetchCockpit(selectedAsOf, false);
+    } finally {
+      setSyncingState(false);
     }
-    msg.textContent = `${out.asset.symbol} OK`;
-    ev.target.reset();
-    await fetchCockpit(selectedAsOf);
   });
 
+  // Page load / browser F5 refresh automatically triggers fresh live sync!
   applyStaticLabels();
-  loadScenarios().then(() => fetchCockpit(""));
+  fetchCockpit("", true);
 })();

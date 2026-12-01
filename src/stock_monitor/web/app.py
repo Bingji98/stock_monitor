@@ -1,7 +1,9 @@
-"""Starlette ASGI web application exposing REST endpoints and English Quant Terminal SPA."""
+"""Starlette ASGI web application exposing live market sync, REST API, and Quant Cockpit SPA."""
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from datetime import datetime, timedelta, timezone
 import json
 import re
 from pathlib import Path
@@ -14,6 +16,7 @@ from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
 from stock_monitor.config import AppConfig, load_app_config
+from stock_monitor.data.sources.live_source import evaluate_live_cache_policy
 from stock_monitor.data.sqlite_store import SQLiteStore, sanitize_for_json
 from stock_monitor.data.universe_store import UniverseStore
 from stock_monitor.domain.enums import AssetClass, BarbellRole, ExchangeCalendar
@@ -54,7 +57,7 @@ def _validate_symbol(raw: Any) -> str:
 def _validate_name(raw: Any) -> str:
     s = str(raw or "").strip()
     if not _SAFE_NAME_RE.match(s):
-        raise ValueError("Invalid display name. Use 2-80 safe English alphanumeric/punctuation characters.")
+        raise ValueError("Invalid display name. Use 1-80 safe alphanumeric/Chinese/punctuation characters.")
     return s
 
 
@@ -69,7 +72,7 @@ def _validate_tags(raw_tags: Any) -> tuple[str, ...]:
         if not ts:
             continue
         if not _TAG_RE.match(ts):
-            raise ValueError(f"Invalid tag '{ts}'. Use lowercase alphanumeric, hyphen, or underscore.")
+            raise ValueError(f"Invalid tag '{ts}'. Use alphanumeric, Chinese, hyphen, or underscore.")
         cleaned.append(ts)
     return tuple(cleaned)
 
@@ -84,10 +87,15 @@ async def _parse_json_bounded(request: Request) -> dict[str, Any]:
     return data
 
 
+_CST = timezone(timedelta(hours=8))
+
+
 def create_app(
     *,
     config_dir: str | Path | None = None,
     db_path: str | Path | None = None,
+    default_mode: str | None = None,
+    now_fn: Callable[[], datetime] | None = None,
 ) -> Starlette:
     """Create Starlette application wired to SQLiteStore, UniverseStore, and DashboardEngine."""
     cfg: AppConfig = load_app_config(config_dir)
@@ -98,22 +106,70 @@ def create_app(
     engine = DashboardEngine(cfg=cfg, store=store, universe=universe)
     scenarios = engine.available_scenarios()
 
-    state_box: dict[str, str] = {"active_scenario": "balanced"}
+    def _now_cst() -> datetime:
+        return (now_fn() if now_fn else datetime.now(_CST)).astimezone(_CST)
+
+    configured_mode = default_mode or str(cfg.ingest.get("default_source", "live"))
+    initial_scen = "live" if configured_mode == "live" else "balanced"
+    init_meta = store.load_latest_cockpit_snapshot_meta("live")
+    init_sync_str = (
+        init_meta[2].astimezone(_CST).strftime("%Y-%m-%d %H:%M:%S")
+        if init_meta is not None
+        else _now_cst().strftime("%Y-%m-%d %H:%M:%S")
+    )
+    state_box: dict[str, str] = {
+        "active_scenario": initial_scen,
+        "last_synced_at": init_sync_str,
+    }
     static_dir = Path(__file__).resolve().parent / "static"
 
-    def _ensure_seeded(scenario: str) -> dict[str, Any]:
+    def _ensure_demo_seeded(scenario: str) -> dict[str, Any]:
         snap_dict = store.load_latest_cockpit_snapshot(scenario=scenario)
         if snap_dict is None:
             snap = engine.seed_demo_and_compute(scenario=scenario, lookback_days=280)
             snap_dict = snap.to_dict()
         return snap_dict
 
+    def _get_or_sync_live(*, force_manual: bool = False, auto_refresh: bool = False) -> tuple[dict[str, Any], bool, str]:
+        meta = store.load_latest_cockpit_snapshot_meta(scenario="live")
+        row_cnt, max_dt = store.get_breadth_stats()
+
+        if force_manual:
+            snap, telemetry = engine.sync_realtime_and_compute(fast_incremental=(meta is not None))
+            state_box["last_synced_at"] = str(telemetry.get("synced_at", _now_cst().strftime("%Y-%m-%d %H:%M:%S")))
+            return snap.to_dict(), False, "manual_force_sync"
+
+        if meta is not None and not auto_refresh:
+            state_box["last_synced_at"] = meta[2].astimezone(_CST).strftime("%Y-%m-%d %H:%M:%S")
+            return meta[0], True, "historical_cache"
+
+        use_cache, reason = evaluate_live_cache_policy(
+            row_cnt,
+            max_dt,
+            meta[2] if meta is not None else None,
+            now_cst=_now_cst(),
+            ttl_seconds=30.0,
+        )
+        if use_cache and meta is not None:
+            state_box["last_synced_at"] = meta[2].astimezone(_CST).strftime("%Y-%m-%d %H:%M:%S")
+            return meta[0], True, reason
+
+        snap, telemetry = engine.sync_realtime_and_compute(fast_incremental=(meta is not None))
+        state_box["last_synced_at"] = str(telemetry.get("synced_at", _now_cst().strftime("%Y-%m-%d %H:%M:%S")))
+        return snap.to_dict(), False, reason
+
     async def index_page(_request: Request) -> HTMLResponse:
         html = (static_dir / "index.html").read_text(encoding="utf-8")
         return HTMLResponse(html)
 
     async def health_api(_request: Request) -> SafeJSONResponse:
-        return SafeJSONResponse({"status": "ok", "active_scenario": state_box["active_scenario"]})
+        return SafeJSONResponse(
+            {
+                "status": "ok",
+                "mode": state_box["active_scenario"],
+                "last_synced_at": state_box["last_synced_at"],
+            }
+        )
 
     async def scenarios_api(request: Request) -> SafeJSONResponse:
         lang = request.query_params.get("lang", "en").lower()
@@ -124,25 +180,65 @@ def create_app(
             }
         )
 
+    async def sync_live_api(request: Request) -> SafeJSONResponse:
+        lang = request.query_params.get("lang", "zh").lower()
+        try:
+            snap_dict, cache_hit, sync_reason = _get_or_sync_live(force_manual=True)
+        except Exception as exc:
+            return SafeJSONResponse({"error": f"Live sync failed: {exc}"}, status_code=502)
+
+        sse_dates = [d.strftime("%Y-%m-%d") for d in reversed(engine.provider.get_sse_dates())]
+        active_as_of = snap_dict.get("as_of_date") or (sse_dates[0] if sse_dates else "")
+        localized_snap = localize_snapshot(snap_dict, lang=lang)
+        charts = {
+            "rrg": build_rrg_quadrant_spec(localized_snap["sector_rankings"]),
+            "allocation": build_allocation_donut_spec(localized_snap),
+            "scissors": build_barbell_scissors_spec(localized_snap["modules"]["barbell"]),
+        }
+        return SafeJSONResponse(
+            {
+                "scenario": "live",
+                "lang": lang,
+                "last_synced_at": state_box["last_synced_at"],
+                "cache_hit": cache_hit,
+                "sync_reason": sync_reason,
+                "active_as_of": active_as_of,
+                "available_dates": sse_dates,
+                "snapshot": localized_snap,
+                "charts": charts,
+            }
+        )
+
     async def cockpit_api(request: Request) -> SafeJSONResponse:
         scen = request.query_params.get("scenario", state_box["active_scenario"])
         lang = request.query_params.get("lang", "en").lower()
+        force_refresh = request.query_params.get("refresh", "0") == "1"
         if scen not in scenarios and scen != "live":
             return SafeJSONResponse({"error": f"Unknown scenario '{scen}'"}, status_code=400)
         as_of = request.query_params.get("as_of")
         if as_of and not _DATE_RE.match(as_of):
             return SafeJSONResponse({"error": "Invalid as_of date format (expected YYYY-MM-DD)"}, status_code=400)
 
-        if scen in scenarios:
+        cache_hit = False
+        sync_reason = "demo"
+        if scen == "live":
+            base_snap, cache_hit, sync_reason = _get_or_sync_live(
+                force_manual=False,
+                auto_refresh=(force_refresh and not as_of),
+            )
+            snap_dict = (
+                engine.compute_snapshot(scenario="live", as_of_date=as_of).to_dict()
+                if as_of
+                else base_snap
+            )
+        else:
             state_box["active_scenario"] = scen
-            base_snap = _ensure_seeded(scen)
+            base_snap = _ensure_demo_seeded(scen)
             snap_dict = (
                 engine.compute_snapshot(scenario=scen, as_of_date=as_of).to_dict()
                 if as_of
                 else base_snap
             )
-        else:
-            snap_dict = engine.compute_snapshot(scenario="live", as_of_date=as_of).to_dict()
 
         sse_dates = [d.strftime("%Y-%m-%d") for d in reversed(engine.provider.get_sse_dates())]
         active_as_of = snap_dict.get("as_of_date") or (sse_dates[0] if sse_dates else "")
@@ -157,6 +253,9 @@ def create_app(
             {
                 "scenario": scen,
                 "lang": lang,
+                "last_synced_at": state_box["last_synced_at"],
+                "cache_hit": cache_hit,
+                "sync_reason": sync_reason,
                 "active_as_of": active_as_of,
                 "available_dates": sse_dates,
                 "snapshot": localized_snap,
@@ -167,6 +266,14 @@ def create_app(
     async def universe_list_api(_request: Request) -> SafeJSONResponse:
         assets = [a.to_dict() for a in universe.list_assets()]
         return SafeJSONResponse({"assets": assets})
+
+    def _refresh_after_universe_mutation() -> dict[str, Any]:
+        scen = state_box["active_scenario"]
+        if scen == "live":
+            snap, telemetry = engine.sync_realtime_and_compute(fast_incremental=False)
+            state_box["last_synced_at"] = str(telemetry.get("synced_at", state_box["last_synced_at"]))
+            return snap.to_dict()
+        return engine.seed_demo_and_compute(scenario=scen, lookback_days=280).to_dict()
 
     async def add_sector_api(request: Request) -> SafeJSONResponse:
         try:
@@ -198,8 +305,7 @@ def create_app(
             tags=tags,
         )
         universe.upsert_asset(spec)
-        scen = state_box["active_scenario"]
-        snap_dict = engine.seed_demo_and_compute(scenario=scen, lookback_days=280).to_dict()
+        snap_dict = _refresh_after_universe_mutation()
         return SafeJSONResponse({"status": "created", "asset": spec.to_dict(), "snapshot": snap_dict}, status_code=201)
 
     async def add_stock_api(request: Request) -> SafeJSONResponse:
@@ -227,8 +333,7 @@ def create_app(
             tags=tags,
         )
         universe.upsert_asset(spec)
-        scen = state_box["active_scenario"]
-        snap_dict = engine.seed_demo_and_compute(scenario=scen, lookback_days=280).to_dict()
+        snap_dict = _refresh_after_universe_mutation()
         return SafeJSONResponse({"status": "created", "asset": spec.to_dict(), "snapshot": snap_dict}, status_code=201)
 
     async def remove_asset_api(request: Request) -> SafeJSONResponse:
@@ -245,6 +350,7 @@ def create_app(
         Route("/", endpoint=index_page, methods=["GET"]),
         Route("/api/v1/health", endpoint=health_api, methods=["GET"]),
         Route("/api/v1/scenarios", endpoint=scenarios_api, methods=["GET"]),
+        Route("/api/v1/sync", endpoint=sync_live_api, methods=["POST"]),
         Route("/api/v1/cockpit", endpoint=cockpit_api, methods=["GET"]),
         Route("/api/v1/universe", endpoint=universe_list_api, methods=["GET"]),
         Route("/api/v1/universe/sector", endpoint=add_sector_api, methods=["POST"]),

@@ -11,23 +11,24 @@ An extensible, local-first quantitative decision-support system for China A-shar
 
 ## Quick Start
 
-### 1. Seed Demo Market History & Inspect Cockpit in CLI
+### 1. Sync Live China Market Data & Inspect Cockpit in CLI
+By default (`default_source: "live"`), `stock_monitor` connects directly to live China market feeds (Tencent batch quotes & K-lines across ~5,200+ active A-shares, Sina CFFEX/SHFE/DCE/INE/GFEX futures & SSE ETF Option Greeks, CFFEX official Top-20 member XML, and EastMoney macro Treasury yields & margin balances) with zero paid API keys required:
 ```bash
-.venv/bin/python -m stock_monitor demo-init --scenario balanced
-.venv/bin/python -m stock_monitor status
+.venv/bin/python -m stock_monitor sync
+.venv/bin/python -m stock_monitor status --scenario live
 ```
 
-Switch across 5 built-in stress-test market regimes (`balanced`, `tech_boom_crowded`, `tech_ice_bottom`, `dividend_crowded_trap`, `double_kill_crisis`):
-```bash
-.venv/bin/python -m stock_monitor demo-init --scenario tech_boom_crowded
-.venv/bin/python -m stock_monitor status --scenario tech_boom_crowded
-```
-
-### 2. Launch the Interactive Web Cockpit
+### 2. Launch the Interactive Live Web Cockpit (`中文 | EN`)
 ```bash
 .venv/bin/python -m stock_monitor serve --host 127.0.0.1 --port 8050
 ```
-Open `http://127.0.0.1:8050` in your browser to inspect all 36 indicator groups, interactive JdK RRG 4-quadrant trails, Barbell Return Scissors, Dividend Entry/Exit checklists, and dynamic sector/stock forms.
+Open `http://127.0.0.1:8050` in your browser:
+- **Smart SQLite Cache & Instant Load (`< 30ms`)**:
+  - **Intraday (`09:15–11:35`, `12:55–15:05` CST)**: Browser reloads within `30s` serve the local SQLite snapshot instantly to prevent upstream rate-limiting; reloads after `30s` run a minimal `lmt=2` incremental delta.
+  - **Post-Close / Lunch / Weekends**: Once the latest completed session close is stored in SQLite, opening or refreshing the page loads instantly (`< 30ms`) without redundant 5,200-stock fetches.
+  - **Manual Force Sync (`↻ 刷新实时行情`)**: Clicking the top-right refresh button (`POST /api/v1/sync`) always bypasses TTL/off-hours cache and pulls fresh live quotes on demand.
+  - **Dynamic Breakpoint Resume (`MAX(trade_date)`)**: Automatically calculates missing weekday sessions since `MAX(trade_date)` (`lmt=2` intraday up to `420` on cold start).
+- **Bilingual (`中文 | EN`) & Multi-Horizon (`7D / 30D / 60D`)**: Toggle full Chinese/English localization, select historical trading dates (`Latest / -7D / -30D / -60D`), and switch all charts, sparklines, and return tables across `7D`, `30D`, and `60D` windows.
 
 ### 3. Add New Sectors or Individual Stocks (Zero Code Changes)
 Via CLI:
@@ -48,13 +49,13 @@ Via CLI:
 ```
 Or add/remove sectors and stocks directly from the Web UI forms or `config/universe.yaml`.
 
-### 4. Live Market Sync (Optional AKShare Adapter)
+### 4. Optional Stress-Test Scenario Seeder (CLI)
 ```bash
-uv pip install --python .venv/bin/python akshare
-.venv/bin/python -m stock_monitor sync --start-date 20230101
+.venv/bin/python -m stock_monitor demo-init --scenario tech_boom_crowded
+.venv/bin/python -m stock_monitor status --scenario tech_boom_crowded
 ```
 
-### 5. Run Tests & Coverage Gate
+### 5. Run Tests & Coverage Gate (`>= 85%`)
 ```bash
 .venv/bin/pytest -v
 .venv/bin/python scripts/check_coverage.py

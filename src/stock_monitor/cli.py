@@ -77,10 +77,10 @@ def status_cmd(ctx: click.Context, scenario: str | None) -> None:
 
 
 @cli.command("sync")
-@click.option("--start-date", default="20230101", help="Start date YYYYMMDD for live AKShare sync.")
+@click.option("--start-date", default="20230101", help="Start date YYYYMMDD for live market sync.")
 @click.pass_context
 def sync_cmd(ctx: click.Context, start_date: str) -> None:
-    """Sync live A-share equities & China bond yields via AKShare (requires akshare installed)."""
+    """Sync live China A-share, futures, options & macro data into SQLite and compute snapshot."""
     _store, _uni, engine = _bootstrap(ctx.obj["config_dir"], ctx.obj["db_path"])
     snap = engine.sync_live_and_compute(start_date=start_date)
     click.echo(f"Live sync complete ({snap.as_of_date}): {snap.headline}")
@@ -129,7 +129,10 @@ def universe_add_sector_cmd(
         members=mem_tuple,
     )
     uni.upsert_asset(spec)
-    engine.seed_demo_and_compute(scenario="balanced", lookback_days=240)
+    if store.load_latest_cockpit_snapshot(scenario="live") is not None:
+        engine.sync_realtime_and_compute(fast_incremental=False)
+    else:
+        engine.seed_demo_and_compute(scenario="balanced", lookback_days=240)
     click.echo(f"Added custom sector {sym} ({len(mem_tuple)} members).")
 
 
@@ -158,7 +161,10 @@ def universe_add_stock_cmd(
         parent_sector=parent_sector.strip().upper() if parent_sector else None,
     )
     uni.upsert_asset(spec)
-    engine.seed_demo_and_compute(scenario="balanced", lookback_days=240)
+    if store.load_latest_cockpit_snapshot(scenario="live") is not None:
+        engine.sync_realtime_and_compute(fast_incremental=False)
+    else:
+        engine.seed_demo_and_compute(scenario="balanced", lookback_days=240)
     click.echo(f"Added watchlist stock {sym} ({name}).")
 
 
@@ -167,9 +173,10 @@ def universe_add_stock_cmd(
 @click.pass_context
 def universe_remove_cmd(ctx: click.Context, symbol: str) -> None:
     """Remove a custom sector or stock from the universe."""
-    _store, uni, engine = _bootstrap(ctx.obj["config_dir"], ctx.obj["db_path"])
+    store, uni, engine = _bootstrap(ctx.obj["config_dir"], ctx.obj["db_path"])
     uni.remove_asset(symbol.strip().upper())
-    engine.compute_snapshot(scenario="balanced")
+    scen = "live" if store.load_latest_cockpit_snapshot(scenario="live") is not None else "balanced"
+    engine.compute_snapshot(scenario=scen)
     click.echo(f"Removed {symbol.strip().upper()}.")
 
 
