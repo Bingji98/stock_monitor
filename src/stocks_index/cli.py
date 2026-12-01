@@ -8,8 +8,6 @@ import click
 import uvicorn
 
 from stocks_index.config import load_app_config
-from stocks_index.data.sources.akshare_source import AKShareSource
-from stocks_index.data.sources.demo_source import DEMO_SCENARIOS, DemoScenarioSource
 from stocks_index.data.sqlite_store import SQLiteStore
 from stocks_index.data.universe_store import UniverseStore
 from stocks_index.domain.enums import AssetClass, BarbellRole, ExchangeCalendar
@@ -41,7 +39,7 @@ def cli(ctx: click.Context, config_dir: str | None, db_path: str | None) -> None
 
 
 @cli.command("demo-init")
-@click.option("--scenario", type=click.Choice(list(DEMO_SCENARIOS.keys())), default="balanced")
+@click.option("--scenario", type=click.Choice(list(DashboardEngine.available_scenarios().keys())), default="balanced")
 @click.option("--days", type=int, default=320, help="Historical trading days to generate.")
 @click.pass_context
 def demo_init_cmd(ctx: click.Context, scenario: str, days: int) -> None:
@@ -83,12 +81,8 @@ def status_cmd(ctx: click.Context, scenario: str | None) -> None:
 @click.pass_context
 def sync_cmd(ctx: click.Context, start_date: str) -> None:
     """Sync live A-share equities & China bond yields via AKShare (requires akshare installed)."""
-    store, uni, engine = _bootstrap(ctx.obj["config_dir"], ctx.obj["db_path"])
-    ak_src = AKShareSource()
-    ak_src.ingest_china_bond_yields(store, start_date=start_date)
-    for spec in uni.list_assets(asset_class=AssetClass.EQUITY):
-        ak_src.ingest_single_equity(store, spec.symbol, start_date=start_date)
-    snap = engine.compute_snapshot(scenario="live")
+    _store, _uni, engine = _bootstrap(ctx.obj["config_dir"], ctx.obj["db_path"])
+    snap = engine.sync_live_and_compute(start_date=start_date)
     click.echo(f"Live sync complete ({snap.as_of_date}): {snap.headline}")
 
 
@@ -135,8 +129,7 @@ def universe_add_sector_cmd(
         members=mem_tuple,
     )
     uni.upsert_asset(spec)
-    DemoScenarioSource(scenario="balanced", lookback_days=240).ingest_all(store, uni.list_assets())
-    engine.compute_snapshot(scenario="balanced")
+    engine.seed_demo_and_compute(scenario="balanced", lookback_days=240)
     click.echo(f"Added custom sector {sym} ({len(mem_tuple)} members).")
 
 
@@ -165,8 +158,7 @@ def universe_add_stock_cmd(
         parent_sector=parent_sector.strip().upper() if parent_sector else None,
     )
     uni.upsert_asset(spec)
-    DemoScenarioSource(scenario="balanced", lookback_days=240).ingest_all(store, uni.list_assets())
-    engine.compute_snapshot(scenario="balanced")
+    engine.seed_demo_and_compute(scenario="balanced", lookback_days=240)
     click.echo(f"Added watchlist stock {sym} ({name}).")
 
 

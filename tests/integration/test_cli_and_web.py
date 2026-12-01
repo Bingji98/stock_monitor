@@ -70,12 +70,32 @@ def test_starlette_web_api_cockpit_scenarios_and_dynamic_universe_crud(tmp_path:
         }
         assert "charts" in payload
 
-        # 4. Invalid symbol input rejected with HTTP 400 (security input validation)
+        # 4. Invalid symbol, invalid tag, malformed JSON, and oversized payload rejected cleanly
         r_bad = client.post(
             "/api/v1/universe/stock",
             json={"symbol": "<script>alert(1)</script>", "name": "Bad"},
         )
         assert r_bad.status_code == 400
+
+        r_bad_tag = client.post(
+            "/api/v1/universe/stock",
+            json={"symbol": "600519.SH", "name": "Moutai", "tags": ["<bad_tag>"]},
+        )
+        assert r_bad_tag.status_code == 400
+
+        r_malformed = client.post(
+            "/api/v1/universe/stock",
+            content=b"{not-valid-json",
+            headers={"Content-Type": "application/json"},
+        )
+        assert r_malformed.status_code == 400
+
+        r_oversized = client.post(
+            "/api/v1/universe/stock",
+            content=b"x" * 70_000,
+            headers={"Content-Type": "application/json"},
+        )
+        assert r_oversized.status_code == 413
 
         # 5. Dynamically add a custom sector AND a custom individual stock via REST API
         r_add_sec = client.post(

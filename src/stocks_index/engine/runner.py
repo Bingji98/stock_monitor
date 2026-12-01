@@ -6,7 +6,8 @@ from typing import Any
 
 from stocks_index.config import AppConfig
 from stocks_index.data.provider import MarketDataProvider
-from stocks_index.data.sources.demo_source import DemoScenarioSource
+from stocks_index.data.sources.akshare_source import AKShareSource
+from stocks_index.data.sources.demo_source import DEMO_SCENARIOS, DemoScenarioSource
 from stocks_index.data.sqlite_store import SQLiteStore
 from stocks_index.data.universe_store import UniverseStore
 from stocks_index.domain.enums import AssetClass
@@ -39,6 +40,10 @@ class DashboardEngine:
             max_staleness_days=int(cfg.ingest.get("max_staleness_days", 7)),
         )
 
+    @staticmethod
+    def available_scenarios() -> dict[str, str]:
+        return dict(DEMO_SCENARIOS)
+
     def seed_demo_and_compute(self, scenario: str = "balanced", lookback_days: int | None = None) -> BarbellCockpitSnapshot:
         days = lookback_days or int(self.cfg.ingest.get("default_lookback_days", 360))
         DemoScenarioSource(scenario=scenario, lookback_days=days).ingest_all(
@@ -46,6 +51,13 @@ class DashboardEngine:
             self.universe.list_assets(),
         )
         return self.compute_snapshot(scenario=scenario)
+
+    def sync_live_and_compute(self, start_date: str = "20230101") -> BarbellCockpitSnapshot:
+        ak_src = AKShareSource()
+        ak_src.ingest_china_bond_yields(self.store, start_date=start_date)
+        for spec in self.universe.list_assets(asset_class=AssetClass.EQUITY):
+            ak_src.ingest_single_equity(self.store, spec.symbol, start_date=start_date)
+        return self.compute_snapshot(scenario="live")
 
     def compute_snapshot(
         self,

@@ -3,12 +3,43 @@
 from __future__ import annotations
 
 import json
+import math
+import re
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Sequence
 
 import pandas as pd
+
+_ALLOWED_TABLES: frozenset[str] = frozenset(
+    {
+        "equity_bars",
+        "index_bars",
+        "market_breadth_daily",
+        "sw_sector_daily",
+        "futures_daily",
+        "options_daily",
+        "macro_offshore_daily",
+    }
+)
+_IDENT_RE = re.compile(r"^[a-z_][a-z0-9_]*$")
+
+
+def sanitize_for_json(obj: Any) -> Any:
+    """Recursively replace NaN/Inf floats with None to guarantee RFC 8259 valid JSON."""
+    if isinstance(obj, float):
+        return None if (math.isnan(obj) or math.isinf(obj)) else obj
+    if isinstance(obj, dict):
+        return {str(k): sanitize_for_json(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [sanitize_for_json(v) for v in obj]
+    if hasattr(obj, "item"):
+        val = obj.item()
+        if isinstance(val, float) and (math.isnan(val) or math.isinf(val)):
+            return None
+        return val
+    return obj
 
 
 class SQLiteStore:
@@ -148,9 +179,14 @@ class SQLiteStore:
             conn.executescript(ddl)
 
     def _upsert_df(self, table: str, df: pd.DataFrame) -> None:
+        if table not in _ALLOWED_TABLES:
+            raise ValueError(f"Disallowed SQLite table name: {table}")
         if df.empty:
             return
-        cols = list(df.columns)
+        cols = [str(c) for c in df.columns]
+        for col in cols:
+            if not _IDENT_RE.match(col):
+                raise ValueError(f"Invalid SQL column identifier: {col}")
         placeholders = ", ".join(["?"] * len(cols))
         col_sql = ", ".join(cols)
         sql = f"INSERT OR REPLACE INTO {table} ({col_sql}) VALUES ({placeholders})"
@@ -199,10 +235,11 @@ class SQLiteStore:
 
     def save_cockpit_snapshot(self, as_of_date: str, scenario: str, payload: dict[str, Any]) -> None:
         now = datetime.now(timezone.utc).isoformat()
+        clean_json = json.dumps(sanitize_for_json(payload), ensure_ascii=False, allow_nan=False)
         with self._connect() as conn:
             conn.execute(
                 "INSERT OR REPLACE INTO cockpit_snapshots (as_of_date, scenario, payload_json, created_at) VALUES (?, ?, ?, ?)",
-                (as_of_date, scenario, json.dumps(payload, ensure_ascii=False), now),
+                (as_of_date, scenario, clean_json, now),
             )
 
     def load_latest_cockpit_snapshot(self, scenario: str | None = None) -> dict[str, Any] | None:

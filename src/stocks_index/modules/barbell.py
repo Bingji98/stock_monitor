@@ -9,7 +9,7 @@ import pandas as pd
 from stocks_index.config import AppConfig
 from stocks_index.data.provider import MarketDataProvider
 from stocks_index.domain.enums import RegimeAllocation, SignalState
-from stocks_index.domain.signals import ScoreCard
+from stocks_index.domain.signals import IndicatorReading, ScoreCard
 from stocks_index.factors.scoring import build_indicator_reading
 from stocks_index.operators.normalization import safe_denom
 
@@ -170,8 +170,7 @@ def evaluate_barbell_module(
         m_state = SignalState.NEUTRAL_HOLD
 
     cockpit_score = round(0.35 * sys_env + 0.35 * t_sc + 0.30 * d_sc, 2)
-    synth_s = pd.Series([cockpit_score], index=tech_close.index[-1:] if not tech_close.empty else pd.bdate_range("2026-11-30", periods=1))
-    r_master = IndicatorReading_direct(
+    r_master = _make_master_reading(
         indicator_id="M5.34",
         name="Master 3D Cockpit Score & Barbell Regime",
         module="barbell",
@@ -207,7 +206,7 @@ def evaluate_barbell_module(
     return card, alloc
 
 
-def IndicatorReading_direct(
+def _make_master_reading(
     *,
     indicator_id: str,
     name: str,
@@ -217,9 +216,7 @@ def IndicatorReading_direct(
     signal: SignalState,
     interpretation: str,
     extra: dict[str, Any],
-):
-    from stocks_index.domain.signals import IndicatorReading
-
+) -> IndicatorReading:
     return IndicatorReading(
         indicator_id=indicator_id,
         name=name,

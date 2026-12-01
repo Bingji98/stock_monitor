@@ -135,3 +135,19 @@ def test_akshare_source_adapter_maps_mocked_frames_cleanly(tmp_path: Path) -> No
 
     macro = store.read_macro_series(["CN10Y", "CN30Y"])
     assert set(macro["series_id"].unique()) == {"CN10Y", "CN30Y"}
+
+
+def test_sqlite_store_rejects_disallowed_table_and_sanitizes_nan_snapshots(tmp_path: Path) -> None:
+    store = SQLiteStore(tmp_path / "sec.db")
+    store.init_schema()
+
+    with pytest.raises(ValueError, match="Disallowed SQLite table"):
+        store._upsert_df("malicious_table; DROP TABLE equity_bars;--", pd.DataFrame({"a": [1]}))
+
+    store.save_cockpit_snapshot(
+        "2026-11-30",
+        "balanced",
+        {"score": float("nan"), "nested": [float("inf"), 42.5]},
+    )
+    loaded = store.load_latest_cockpit_snapshot("balanced")
+    assert loaded == {"score": None, "nested": [None, 42.5]}

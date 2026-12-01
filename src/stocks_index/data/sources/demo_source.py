@@ -89,9 +89,9 @@ class DemoScenarioSource:
         if self.scenario == "tech_ice_bottom":
             pe_all_a[-30:] = np.linspace(14.0, 12.2, 30)
 
-        div_yield = 5.4 / (div_close / div_close[0])
+        div_yield = 5.25 + 0.25 * np.sin(np.linspace(0, 6, n))
         if self.scenario == "dividend_crowded_trap":
-            div_yield[-30:] = np.linspace(4.4, 3.65, 30)
+            div_yield[-30:] = np.linspace(4.4, 3.55, 30)
         elif self.scenario == "tech_boom_crowded":
             div_yield[-30:] = np.linspace(5.3, 5.85, 30)
 

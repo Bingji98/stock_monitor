@@ -253,7 +253,10 @@ def evaluate_dividend_defense_module(
     c1_trig = bool((sp_pct or 50.0) >= th["spread_10y_entry_percentile"] and (div_cold or in_accum_season))
     c2_trig = bool((tmt_overcrowded or tl_bond_uptrend) and not div_crowded and (sp_pct or 50.0) >= 30.0)
     c3_trig = bool(div_crowded and (vol_spike or cur_d_ma20 < th["internal_ma20_shrinkage_floor"]))
-    c4_trig = bool(((sp_pct or 50.0) <= th["spread_10y_exit_percentile"]) or trap_triggered or ("Reflation" in curve_regime and (sp_pct or 50.0) < 35.0))
+    c4_trig = bool(
+        trap_triggered
+        or (((sp_pct or 50.0) <= th["spread_10y_exit_percentile"]) and (div_crowded or "Reflation" in curve_regime))
+    )
 
     checklist = (
         ChecklistRuleResult(
