@@ -46,7 +46,7 @@ def test_price_limit_flags_respect_board_st_ipo_and_raw_rounding() -> None:
     assert one_word.touched_limit_up is True
     assert one_word.is_broken_limit_up is False
 
-    # STAR board +20% touched limit-up then pulled back (broken limit-up / 炸板)
+    # STAR board +20% touched limit-up then pulled back (broken limit-up)
     broken_star = evaluate_price_limit_flags(
         prev_close=50.00,
         open_p=52.00,

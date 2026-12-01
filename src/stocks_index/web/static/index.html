@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>A-Share Quant Regime &amp; Barbell Cockpit</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-badge">QUANT COCKPIT</span>
+      <div>
+        <h1>A-Share Quant Regime &amp; Barbell Cockpit</h1>
+        <p class="subtitle">Broad Internals &bull; CFFEX/Option Smart Money &bull; Hard Tech (AI/Computing/Semi) &bull; Dividend Defense</p>
+      </div>
+    </div>
+    <div class="controls">
+      <label for="scenario-select">Market Regime Preset</label>
+      <select id="scenario-select" aria-label="Market Regime Preset"></select>
+      <label for="asof-input">As-Of Date</label>
+      <input id="asof-input" type="date" aria-label="As-Of Date" />
+      <button id="refresh-btn" class="btn-primary" type="button">Apply</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Master 3D Cockpit Banner -->
+    <section id="hero-banner" class="hero-card" aria-live="polite">
+      <div class="hero-header">
+        <div>
+          <span id="regime-pill" class="pill pill-neutral">LOADING</span>
+          <span id="asof-label" class="muted-meta"></span>
+        </div>
+        <h2 id="hero-headline">Loading Cockpit Snapshot...</h2>
+        <ul id="action-notes" class="notes-list"></ul>
+      </div>
+      <div class="allocation-strip">
+        <div class="alloc-box alloc-tech">
+          <span class="alloc-label">Hard Tech Offense</span>
+          <strong id="w-tech">--%</strong>
+        </div>
+        <div class="alloc-box alloc-div">
+          <span class="alloc-label">Dividend Defense</span>
+          <strong id="w-div">--%</strong>
+        </div>
+        <div class="alloc-box alloc-cash">
+          <span class="alloc-label">Treasury / Cash Buffer</span>
+          <strong id="w-cash">--%</strong>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4 Core Score Gauges -->
+    <section class="score-grid" id="score-grid"></section>
+
+    <!-- Interactive Visual Analytics Row (100% Offline SVG Charts) -->
+    <section class="charts-grid">
+      <div class="panel">
+        <div class="panel-head">
+          <h3>Sector Relative Rotation Graph (JdK RRG vs CSI 300)</h3>
+          <span class="muted-meta">8-Session Causal Trail</span>
+        </div>
+        <div id="rrg-chart" class="svg-chart-host"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-head">
+          <h3>Barbell 20D Return Scissors (Hard Tech minus Dividend %)</h3>
+          <span class="muted-meta">Mean-Reversion Pendulum</span>
+        </div>
+        <div id="scissors-chart" class="svg-chart-host"></div>
+      </div>
+    </section>
+
+    <!-- Dividend Entry / Exit Explicit Checklist -->
+    <section class="panel">
+      <div class="panel-head">
+        <h3>Dividend Low-Vol Explicit Entry &amp; Exit Decision Checklist</h3>
+        <span class="muted-meta">Spread vs CN10Y/30Y &bull; Huddling Turnover &bull; Coal/Crude Value-Trap Guard</span>
+      </div>
+      <div id="dividend-checklist" class="checklist-grid"></div>
+    </section>
+
+    <!-- Sector Rotation Table & Individual Stock Watchlist + Zero-Code Expansion Forms -->
+    <section class="split-grid">
+      <div class="panel">
+        <div class="panel-head">
+          <h3>Tracked Sectors &amp; Thematic Baskets (Module 6A)</h3>
+          <span class="muted-meta">Auto-Synthesized Breadth, Crowding &amp; RRG</span>
+        </div>
+        <div class="table-wrap">
+          <table id="sector-table">
+            <thead>
+              <tr>
+                <th>Sector</th>
+                <th>Role</th>
+                <th>RRG Quadrant</th>
+                <th>Crowding Pct</th>
+                <th>MA20 Breadth</th>
+                <th>RSRS</th>
+                <th>Score</th>
+                <th>Signal</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <form id="add-sector-form" class="inline-form">
+          <h4>+ Add Custom Sector Basket (Zero Code Changes)</h4>
+          <div class="form-row">
+            <input name="symbol" placeholder="Symbol (e.g. SECTOR:ROBOTICS)" required />
+            <input name="name" placeholder="Display Name (e.g. Humanoid Robotics)" required />
+            <input name="members" placeholder="Tickers CSV (e.g. 002050.SZ,603728.SH)" required />
+            <button type="submit" class="btn-primary">Add Sector</button>
+          </div>
+          <p id="sector-form-msg" class="form-msg"></p>
+        </form>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h3>Individual Stock Watchlist Diagnostics (Module 6B)</h3>
+          <span class="muted-meta">3-Level Resonance (Broad &times; Sector &times; Stock) + 2&times;ATR Stop</span>
+        </div>
+        <div id="stock-cards" class="stock-list"></div>
+        <form id="add-stock-form" class="inline-form">
+          <h4>+ Add Watchlist Stock (Isolated from Core Barbell)</h4>
+          <div class="form-row">
+            <input name="symbol" placeholder="Ticker (e.g. 603019.SH)" required />
+            <input name="name" placeholder="Company Name (e.g. Sugon Info)" required />
+            <input name="parent_sector" placeholder="Parent Sector (e.g. SECTOR:COMPUTING)" />
+            <button type="submit" class="btn-primary">Add Stock</button>
+          </div>
+          <p id="stock-form-msg" class="form-msg"></p>
+        </form>
+      </div>
+    </section>
+
+    <!-- Full 34-Indicator Encyclopedia Tabs / Sections (Modules 1-5) -->
+    <section class="panel">
+      <div class="panel-head">
+        <h3>Full Quantitative Indicator Matrix (Modules 1 &ndash; 5 &bull; 34 Core Indicators)</h3>
+        <div id="module-tabs" class="tab-bar" role="tablist"></div>
+      </div>
+      <div id="indicator-cards" class="indicator-grid"></div>
+    </section>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

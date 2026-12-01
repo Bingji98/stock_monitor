@@ -4,7 +4,7 @@
 **Complexity**: Large
 
 ## Summary
-Build a modular, local-first quantitative decision-support system for China A-shares (`大盘总量 + 期货期权聪明钱 + 硬科技进攻[AI/算力/半导体] + 红利低波防守 + 哑铃剪刀差`), backed by SQLite WAL canonical panels, pure vectorized operators, causal rolling normalization, and zero-code declarative extensibility for adding custom sectors/ETFs and individual watchlist stocks.
+Build a modular, local-first quantitative decision-support system for China A-shares (`Broad Market Internals + Futures/Options Smart Money + Hard Tech Offense [AI/Computing/Semiconductors] + Dividend Low-Vol Defense + Barbell Rotation Scissors`), backed by SQLite WAL canonical panels, pure vectorized operators, causal rolling normalization, and zero-code declarative extensibility for adding custom sectors/ETFs and individual watchlist stocks.
 
 ## Patterns & Invariants to Enforce
 | Category | Source | Pattern |

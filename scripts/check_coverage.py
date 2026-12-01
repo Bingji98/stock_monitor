@@ -45,22 +45,27 @@ def _executable_lines(py_file: Path) -> set[int]:
 def main() -> int:
     min_cov = float(os.environ.get("MIN_COVERAGE", "85.0"))
     executed: dict[Path, set[int]] = {}
+    tool_id = sys.monitoring.COVERAGE_ID
+    src_prefix = str(SRC_ROOT)
 
-    def tracer(frame: FrameType, event: str, arg: Any) -> Any:
-        if event == "line":
-            fname = frame.f_code.co_filename
-            if "stocks_index" in fname:
-                p = Path(fname).resolve()
-                if p.is_relative_to(SRC_ROOT):
-                    executed.setdefault(p, set()).add(frame.f_lineno)
-        return tracer
+    def on_line(code: Any, line_number: int) -> Any:
+        fname = code.co_filename
+        if src_prefix in fname:
+            p = Path(fname).resolve()
+            if p.is_relative_to(SRC_ROOT):
+                executed.setdefault(p, set()).add(line_number)
+        return sys.monitoring.DISABLE
 
     sys.path.insert(0, str(ROOT / "src"))
-    sys.settrace(tracer)
+    sys.monitoring.use_tool_id(tool_id, "stocks_index_cov")
+    sys.monitoring.register_callback(tool_id, sys.monitoring.events.LINE, on_line)
+    sys.monitoring.set_events(tool_id, sys.monitoring.events.LINE)
     try:
         rc = pytest.main(["-q", str(ROOT / "tests")])
     finally:
-        sys.settrace(None)
+        sys.monitoring.set_events(tool_id, 0)
+        sys.monitoring.register_callback(tool_id, sys.monitoring.events.LINE, None)
+        sys.monitoring.free_tool_id(tool_id)
 
     if rc != 0:
         print(f"pytest failed with exit code {rc}")

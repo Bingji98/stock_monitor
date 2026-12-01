@@ -46,7 +46,7 @@ def test_starlette_web_api_cockpit_scenarios_and_dynamic_universe_crud(tmp_path:
         # 1. Root HTML SPA loads cleanly in English
         r_html = client.get("/")
         assert r_html.status_code == 200
-        assert "A-Share Quant Regime & Barbell Cockpit" in r_html.text
+        assert "A-Share Quant Regime" in r_html.text and "Barbell Cockpit" in r_html.text
 
         # 2. Health & Scenarios
         r_health = client.get("/api/v1/health")
