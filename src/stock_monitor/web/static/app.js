@@ -2,15 +2,165 @@
   "use strict";
 
   let currentPayload = null;
+  let availableDates = [];
+  let selectedAsOf = "";
   let activeModuleKey = "broad_market";
+  let currentLang = localStorage.getItem("stock_monitor_lang") || "zh";
 
-  const MODULE_LABELS = {
-    broad_market: "1. Broad Market (10 Groups)",
-    smart_money: "2. Futures & Options (9 Groups)",
-    tech_offense: "3. Hard Tech Offense (8 Groups)",
-    dividend_defense: "4. Dividend Defense (8 Groups)",
-    barbell: "5. Barbell & Risk-Parity (5 Groups)",
+  const I18N = {
+    en: {
+      title: "A-Share Quant Regime & Barbell Cockpit",
+      subtitle: "Broad Internals • CFFEX/Option Smart Money • Hard Tech (AI/Computing/Semi) • Dividend Defense",
+      lblScenario: "Market Regime Preset",
+      lblAsof: "Trading Date",
+      latestTag: "Latest",
+      q5d: "-5D",
+      q20d: "-20D",
+      q60d: "-60D",
+      allocTech: "Hard Tech Offense",
+      allocDiv: "Dividend Defense",
+      allocCash: "Treasury / Cash Buffer",
+      scoreBroad: "Broad Market Odds",
+      scoreSmart: "Futures & Option Smart Money",
+      scoreTech: "Hard Tech Offense (AI/Comp/Semi)",
+      scoreDiv: "Dividend Low-Vol Defense",
+      hdrRrg: "Sector Relative Rotation Graph (JdK RRG vs CSI 300)",
+      subRrg: "8-Session Causal Trail",
+      hdrScissors: "Barbell 20D Return Scissors (Hard Tech minus Dividend %)",
+      subScissors: "Mean-Reversion Pendulum",
+      hdrDivChk: "Dividend Low-Vol Explicit Entry & Exit Decision Checklist",
+      subDivChk: "Spread vs CN10Y/30Y • Golden Pit Dip • Huddling & Coal/Crude Guard",
+      hdrSectors: "Tracked Sectors & Thematic Baskets (Module 6A)",
+      subSectors: "Auto-Synthesized Breadth, Crowding & RRG",
+      secHeaders: ["Sector", "Role", "RRG Quadrant", "Crowding Pct", "MA20 Breadth", "RSRS", "Score", "Signal", "Action"],
+      hdrAddSec: "+ Add Custom Sector Basket (Zero Code Changes)",
+      phSecSym: "Symbol (e.g. SECTOR:ROBOTICS)",
+      phSecName: "Display Name (e.g. Humanoid Robotics)",
+      phSecMem: "Tickers CSV (e.g. 002050.SZ,603728.SH)",
+      btnAddSec: "Add Sector",
+      hdrStocks: "Individual Stock Watchlist Diagnostics (Module 6B)",
+      subStocks: "3-Level Resonance (Broad × Sector × Stock) + 2×ATR Stop",
+      hdrAddStk: "+ Add Watchlist Stock (Isolated from Core Barbell)",
+      phStkSym: "Ticker (e.g. 603019.SH)",
+      phStkName: "Company Name (e.g. Sugon Info)",
+      phStkSec: "Parent Sector (e.g. SECTOR:COMPUTING)",
+      btnAddStk: "Add Stock",
+      hdrMatrix: "Full Quantitative Indicator Matrix (Modules 1 – 5 • 40 Core Indicators)",
+      modules: {
+        broad_market: "1. Broad Market (10)",
+        smart_money: "2. Futures & Options (9)",
+        tech_offense: "3. Hard Tech Offense (8)",
+        dividend_defense: "4. Dividend Defense (8)",
+        barbell: "5. Barbell & Risk-Parity (5)",
+      },
+      signals: {
+        bullish_entry: "BULLISH ENTRY",
+        neutral_hold: "NEUTRAL HOLD",
+        warning: "WARNING",
+        bearish_exit: "BEARISH EXIT",
+        warmup: "WARMUP",
+      },
+      regimes: {
+        tech_offense: "TECH OFFENSE TILT",
+        dividend_defense: "DIVIDEND DEFENSE TILT",
+        balanced_barbell: "BALANCED BARBELL",
+        cash_defense: "SYSTEMIC CASH DEFENSE",
+      },
+      quads: ["LEADING", "WEAKENING", "LAGGING", "IMPROVING"],
+      trigEntry: "TRIGGERED [ENTRY]",
+      trigExit: "TRIGGERED [EXIT]",
+      inactive: "INACTIVE",
+      remove: "Remove",
+      core: "Core",
+      asOfPrefix: "As of",
+      eqCapPrefix: "Equity Cap",
+      pct3y: "3Y Pct",
+      scissorsNote: "Latest 20D Tech - Dividend Spread",
+      close: "Close",
+      stop2atr: "2xATR Stop",
+      alpha20d: "20D Alpha vs Sector",
+    },
+    zh: {
+      title: "A股全景量化状态与科技-红利哑铃驾驶舱",
+      subtitle: "全A内部宽度 • 期指/国债/期权聪明钱 • 硬科技进攻（AI/算力/半导体）• 红利低波进退雷达",
+      lblScenario: "市场状态预设",
+      lblAsof: "看板基准交易日",
+      latestTag: "最新",
+      q5d: "-5日",
+      q20d: "-20日",
+      q60d: "-60日",
+      allocTech: "硬科技进攻仓位",
+      allocDiv: "红利低波防守仓位",
+      allocCash: "国债/短融现金垫",
+      scoreBroad: "大盘内部宽度与赔率",
+      scoreSmart: "期货与期权聪明钱",
+      scoreTech: "硬科技进攻端（AI/算力/芯片）",
+      scoreDiv: "红利低波防守端",
+      hdrRrg: "行业相对旋转四象限图（JdK RRG 对标沪深300）",
+      subRrg: "近8个交易日因果旋转轨迹",
+      hdrScissors: "科技 - 红利 20日超额收益剪刀差（%）",
+      subScissors: "均值回归高低切监控",
+      hdrDivChk: "红利低波“入场 vs 出场”五维量化决策清单",
+      subDivChk: "股息国债双利差 • 黄金坑低吸 • 放量抱团缩圈 & 煤油期货排雷",
+      hdrSectors: "跟踪板块与主题篮子（模块 6A）",
+      subSectors: "自动合成宽度、拥挤度与 RRG 象限",
+      secHeaders: ["板块名称", "角色", "RRG象限", "拥挤度分位", "MA20宽度", "右偏RSRS", "得分", "信号", "操作"],
+      hdrAddSec: "+ 动态添加新关注板块（零代码改动）",
+      phSecSym: "板块代码 (如 SECTOR:ROBOTICS)",
+      phSecName: "板块名称 (如 人形机器人)",
+      phSecMem: "成分股逗号分隔 (如 002050.SZ,603728.SH)",
+      btnAddSec: "添加板块",
+      hdrStocks: "自选个股三级共振与风控诊断（模块 6B）",
+      subStocks: "大盘 × 所属板块拥挤度 × 个股相对超额 + 2倍ATR止损位",
+      hdrAddStk: "+ 添加观察个股（与哑铃核心权重隔离）",
+      phStkSym: "股票代码 (如 600519.SH)",
+      phStkName: "股票名称 (如 贵州茅台)",
+      phStkSec: "所属板块代码 (可选，如 SECTOR:COMPUTING)",
+      btnAddStk: "添加个股",
+      hdrMatrix: "全景量化指标矩阵（模块 1 – 5 • 共 40 项核心指标）",
+      modules: {
+        broad_market: "1. 大盘总量与宽度 (10项)",
+        smart_money: "2. 期货与期权聪明钱 (9项)",
+        tech_offense: "3. 硬科技进攻雷达 (8项)",
+        dividend_defense: "4. 红利防守进退 (8项)",
+        barbell: "5. 哑铃剪刀差与风险平价 (5项)",
+      },
+      signals: {
+        bullish_entry: "积极入场",
+        neutral_hold: "中性持有",
+        warning: "风险预警",
+        bearish_exit: "风控出场",
+        warmup: "预热期",
+      },
+      regimes: {
+        tech_offense: "进攻超配硬科技",
+        dividend_defense: "防守超配红利低波",
+        balanced_barbell: "标准哑铃均衡配置",
+        cash_defense: "系统避险退守现金",
+      },
+      quads: ["领涨象限", "走弱象限", "落后象限", "改善象限"],
+      trigEntry: "已触发【入场】",
+      trigExit: "已触发【出场】",
+      inactive: "未触发",
+      remove: "移除",
+      core: "核心池",
+      asOfPrefix: "基准交易日",
+      eqCapPrefix: "建议权益上限",
+      pct3y: "3年分位",
+      scissorsNote: "最新20日 科技 - 红利 收益差",
+      close: "最新价",
+      stop2atr: "2倍ATR止损",
+      alpha20d: "20日板块超额",
+    },
   };
+
+  function t() {
+    return I18N[currentLang] || I18N.en;
+  }
+
+  function sigText(sig) {
+    return (t().signals && t().signals[sig]) || String(sig || "").replace(/_/g, " ");
+  }
 
   function el(tag, className, text) {
     const node = document.createElement(tag);
@@ -37,27 +187,102 @@
     return "#38bdf8";
   }
 
+  function applyStaticLabels() {
+    const L = t();
+    document.documentElement.lang = currentLang === "zh" ? "zh-CN" : "en";
+    document.getElementById("lang-zh-btn").classList.toggle("active", currentLang === "zh");
+    document.getElementById("lang-en-btn").classList.toggle("active", currentLang === "en");
+
+    document.getElementById("ui-title").textContent = L.title;
+    document.getElementById("ui-subtitle").textContent = L.subtitle;
+    document.getElementById("lbl-scenario").textContent = L.lblScenario;
+    document.getElementById("lbl-asof").textContent = L.lblAsof;
+    document.getElementById("q-latest").textContent = L.latestTag;
+    document.getElementById("q-5d").textContent = L.q5d;
+    document.getElementById("q-20d").textContent = L.q20d;
+    document.getElementById("q-60d").textContent = L.q60d;
+
+    document.getElementById("lbl-alloc-tech").textContent = L.allocTech;
+    document.getElementById("lbl-alloc-div").textContent = L.allocDiv;
+    document.getElementById("lbl-alloc-cash").textContent = L.allocCash;
+
+    document.getElementById("hdr-rrg").textContent = L.hdrRrg;
+    document.getElementById("sub-rrg").textContent = L.subRrg;
+    document.getElementById("hdr-scissors").textContent = L.hdrScissors;
+    document.getElementById("sub-scissors").textContent = L.subScissors;
+    document.getElementById("hdr-div-chk").textContent = L.hdrDivChk;
+    document.getElementById("sub-div-chk").textContent = L.subDivChk;
+    document.getElementById("hdr-sectors").textContent = L.hdrSectors;
+    document.getElementById("sub-sectors").textContent = L.subSectors;
+
+    const headRow = document.getElementById("sector-thead-row");
+    headRow.replaceChildren();
+    L.secHeaders.forEach((h) => headRow.appendChild(el("th", "", h)));
+
+    document.getElementById("hdr-add-sec").textContent = L.hdrAddSec;
+    document.getElementById("inp-sec-sym").placeholder = L.phSecSym;
+    document.getElementById("inp-sec-name").placeholder = L.phSecName;
+    document.getElementById("inp-sec-mem").placeholder = L.phSecMem;
+    document.getElementById("btn-add-sec").textContent = L.btnAddSec;
+
+    document.getElementById("hdr-stocks").textContent = L.hdrStocks;
+    document.getElementById("sub-stocks").textContent = L.subStocks;
+    document.getElementById("hdr-add-stk").textContent = L.hdrAddStk;
+    document.getElementById("inp-stk-sym").placeholder = L.phStkSym;
+    document.getElementById("inp-stk-name").placeholder = L.phStkName;
+    document.getElementById("inp-stk-sec").placeholder = L.phStkSec;
+    document.getElementById("btn-add-stk").textContent = L.btnAddStk;
+    document.getElementById("hdr-matrix").textContent = L.hdrMatrix;
+  }
+
   async function loadScenarios() {
-    const res = await fetch("/api/v1/scenarios");
+    const curVal = document.getElementById("scenario-select").value;
+    const res = await fetch(`/api/v1/scenarios?lang=${currentLang}`);
     const data = await res.json();
     const sel = document.getElementById("scenario-select");
     sel.replaceChildren();
+    const target = curVal || data.active;
     Object.entries(data.scenarios || {}).forEach(([key, desc]) => {
       const opt = el("option", "", `${key} — ${desc}`);
       opt.value = key;
-      if (key === data.active) opt.selected = true;
+      if (key === target) opt.selected = true;
       sel.appendChild(opt);
     });
   }
 
-  async function fetchCockpit() {
+  function populateDateSelect(dates, activeDate) {
+    availableDates = dates || [];
+    selectedAsOf = activeDate || (availableDates[0] || "");
+    const sel = document.getElementById("asof-select");
+    sel.replaceChildren();
+    const L = t();
+    availableDates.forEach((dt, idx) => {
+      const label = idx === 0 ? `${dt} (${L.latestTag})` : dt;
+      const opt = el("option", "", label);
+      opt.value = dt;
+      if (dt === selectedAsOf) opt.selected = true;
+      sel.appendChild(opt);
+    });
+
+    // Highlight matching quick-jump chip
+    const activeIdx = availableDates.indexOf(selectedAsOf);
+    document.querySelectorAll("#date-quick-bar .chip-btn").forEach((btn) => {
+      const off = Number(btn.getAttribute("data-offset"));
+      btn.classList.toggle("active", activeIdx === off);
+    });
+  }
+
+  async function fetchCockpit(overrideAsOf) {
     const scen = document.getElementById("scenario-select").value || "balanced";
-    const asOf = document.getElementById("asof-input").value;
-    const qs = new URLSearchParams({ scenario: scen });
-    if (asOf) qs.set("as_of", asOf);
+    const qs = new URLSearchParams({ scenario: scen, lang: currentLang });
+    const targetDate = overrideAsOf !== undefined ? overrideAsOf : selectedAsOf;
+    if (targetDate && availableDates.length && targetDate !== availableDates[0]) {
+      qs.set("as_of", targetDate);
+    }
     const res = await fetch(`/api/v1/cockpit?${qs.toString()}`);
     if (!res.ok) return;
     currentPayload = await res.json();
+    populateDateSelect(currentPayload.available_dates || [], currentPayload.active_as_of);
     renderAll();
   }
 
@@ -76,10 +301,12 @@
   }
 
   function renderHero(snap) {
+    const L = t();
     const pill = document.getElementById("regime-pill");
-    pill.textContent = String(snap.recommended_regime || "").replace(/_/g, " ").toUpperCase();
+    const regKey = String(snap.recommended_regime || "");
+    pill.textContent = (L.regimes && L.regimes[regKey]) || regKey.replace(/_/g, " ").toUpperCase();
     pill.className = `pill pill-${snap.modules.barbell.state}`;
-    document.getElementById("asof-label").textContent = `As of ${snap.as_of_date} | Equity Cap: ${snap.suggested_equity_cap_pct}%`;
+    document.getElementById("asof-label").textContent = `${L.asOfPrefix}: ${snap.as_of_date} | ${L.eqCapPrefix}: ${snap.suggested_equity_cap_pct}%`;
     document.getElementById("hero-headline").textContent = snap.headline;
     document.getElementById("w-tech").textContent = `${snap.suggested_tech_weight_pct}%`;
     document.getElementById("w-div").textContent = `${snap.suggested_dividend_weight_pct}%`;
@@ -91,22 +318,23 @@
   }
 
   function renderScoreGrid(snap) {
+    const L = t();
     const host = document.getElementById("score-grid");
     host.replaceChildren();
     const cards = [
-      ["Broad Market Odds", snap.broad_score, snap.modules.broad_market],
-      ["Futures & Option Smart Money", snap.smart_money_score, snap.modules.smart_money],
-      ["Hard Tech Offense (AI/Comp/Semi)", snap.tech_offense_score, snap.modules.tech_offense],
-      ["Dividend Low-Vol Defense", snap.dividend_defense_score, snap.modules.dividend_defense],
+      [L.scoreBroad, snap.broad_score, snap.modules.broad_market],
+      [L.scoreSmart, snap.smart_money_score, snap.modules.smart_money],
+      [L.scoreTech, snap.tech_offense_score, snap.modules.tech_offense],
+      [L.scoreDiv, snap.dividend_defense_score, snap.modules.dividend_defense],
     ];
     cards.forEach(([label, sc, mod]) => {
       const box = el("div", "panel");
       const top = el("div", "panel-head");
       top.appendChild(el("h3", "", label));
-      top.appendChild(el("span", `pill pill-${mod.state}`, mod.state.replace(/_/g, " ")));
+      top.appendChild(el("span", `pill pill-${mod.state}`, sigText(mod.state)));
       box.appendChild(top);
 
-      const num = el("div", "ind-val", sc !== null ? `${fmtNum(sc, 1)} / 100` : "WARMUP");
+      const num = el("div", "ind-val", sc !== null ? `${fmtNum(sc, 1)} / 100` : sigText("warmup"));
       box.appendChild(num);
 
       const meter = el("div", "score-meter");
@@ -122,6 +350,7 @@
   }
 
   function renderRRGChart(sectors) {
+    const L = t();
     const host = document.getElementById("rrg-chart");
     host.replaceChildren();
     const W = 580, H = 280, PAD = 38;
@@ -142,15 +371,15 @@
     svg.appendChild(svgEl("line", { x1: PAD, y1: cy, x2: W - PAD, y2: cy, stroke: "#475569", "stroke-dasharray": "4,4" }));
 
     const qLabels = [
-      [W - PAD - 65, PAD + 14, "LEADING", "#10b981"],
-      [W - PAD - 75, H - PAD - 8, "WEAKENING", "#f59e0b"],
-      [PAD + 8, H - PAD - 8, "LAGGING", "#ef4444"],
-      [PAD + 8, PAD + 14, "IMPROVING", "#38bdf8"],
+      [W - PAD - 68, PAD + 14, L.quads[0], "#10b981"],
+      [W - PAD - 75, H - PAD - 8, L.quads[1], "#f59e0b"],
+      [PAD + 8, H - PAD - 8, L.quads[2], "#ef4444"],
+      [PAD + 8, PAD + 14, L.quads[3], "#38bdf8"],
     ];
     qLabels.forEach(([x, y, txt, col]) => {
-      const t = svgEl("text", { x, y, fill: col, "font-size": "10", "font-weight": "700" });
-      t.textContent = txt;
-      svg.appendChild(t);
+      const textNode = svgEl("text", { x, y, fill: col, "font-size": "11", "font-weight": "700" });
+      textNode.textContent = txt;
+      svg.appendChild(textNode);
     });
 
     const colors = ["#38bdf8", "#34d399", "#fbbf24", "#f472b6", "#a78bfa", "#fb7185"];
@@ -171,6 +400,7 @@
   }
 
   function renderScissorsChart(barbellMod) {
+    const L = t();
     const host = document.getElementById("scissors-chart");
     host.replaceChildren();
     const m31 = (barbellMod.readings || []).find((r) => r.indicator_id === "M5.31");
@@ -189,20 +419,21 @@
     svg.appendChild(svgEl("polyline", { points: pts, fill: "none", stroke: "#f59e0b", "stroke-width": "2.2" }));
 
     const note = svgEl("text", { x: PAD + 6, y: PAD + 14, fill: "#f59e0b", "font-size": "11" });
-    note.textContent = `Latest 20D Tech - Dividend Spread: ${fmtNum(vals[vals.length - 1], 2)}% (3Y Pct: ${fmtNum(m31.percentile_3y, 0)}%)`;
+    note.textContent = `${L.scissorsNote}: ${fmtNum(vals[vals.length - 1], 2)}% (${L.pct3y}: ${fmtNum(m31.percentile_3y, 0)}%)`;
     svg.appendChild(note);
     host.appendChild(svg);
   }
 
   function renderDividendChecklist(divMod) {
+    const L = t();
     const host = document.getElementById("dividend-checklist");
     host.replaceChildren();
     (divMod.checklist || []).forEach((item) => {
       const cls = item.triggered ? `check-card triggered-${item.direction}` : "check-card";
       const card = el("div", cls);
       const badge = item.triggered
-        ? (item.direction === "entry" ? "TRIGGERED [ENTRY]" : "TRIGGERED [EXIT]")
-        : "INACTIVE";
+        ? (item.direction === "entry" ? L.trigEntry : L.trigExit)
+        : L.inactive;
       const pillCls = item.triggered
         ? (item.direction === "entry" ? "pill pill-bullish_entry" : "pill pill-bearish_exit")
         : "pill pill-neutral_hold";
@@ -216,6 +447,7 @@
   }
 
   function renderSectors(sectors) {
+    const L = t();
     const tbody = document.querySelector("#sector-table tbody");
     tbody.replaceChildren();
     sectors.forEach((s) => {
@@ -228,17 +460,17 @@
       tr.appendChild(el("td", "", fmtNum(s.right_skewed_rsrs, 2)));
       tr.appendChild(el("td", "", fmtNum(s.score, 1)));
       const tdSig = el("td");
-      tdSig.appendChild(el("span", `pill pill-${s.signal}`, s.signal.replace(/_/g, " ")));
+      tdSig.appendChild(el("span", `pill pill-${s.signal}`, sigText(s.signal)));
       tr.appendChild(tdSig);
 
       const tdAct = el("td");
       if (!s.include_in_barbell) {
-        const delBtn = el("button", "btn-danger-sm", "Remove");
+        const delBtn = el("button", "btn-danger-sm", L.remove);
         delBtn.type = "button";
         delBtn.addEventListener("click", () => deleteAsset(s.symbol));
         tdAct.appendChild(delBtn);
       } else {
-        tdAct.textContent = "Core";
+        tdAct.textContent = L.core;
       }
       tr.appendChild(tdAct);
       tbody.appendChild(tr);
@@ -246,6 +478,7 @@
   }
 
   function renderStocks(stocks) {
+    const L = t();
     const host = document.getElementById("stock-cards");
     host.replaceChildren();
     stocks.forEach((st) => {
@@ -254,7 +487,7 @@
       top.appendChild(el("strong", "", `${st.name} (${st.symbol})`));
       const right = el("div", "controls");
       right.appendChild(el("span", `pill pill-${st.signal}`, st.resonance_state));
-      const delBtn = el("button", "btn-danger-sm", "Remove");
+      const delBtn = el("button", "btn-danger-sm", L.remove);
       delBtn.type = "button";
       delBtn.addEventListener("click", () => deleteAsset(st.symbol));
       right.appendChild(delBtn);
@@ -262,9 +495,9 @@
       card.appendChild(top);
 
       const metrics = el("div", "stock-metrics");
-      metrics.appendChild(el("span", "", `Close: ${fmtNum(st.close, 2)}`));
-      metrics.appendChild(el("span", "", `2xATR Stop: ${fmtNum(st.stop_loss_2atr, 2)}`));
-      metrics.appendChild(el("span", "", `20D Alpha vs Sector: ${fmtNum(st.alpha_vs_sector_20d_pct, 1)}%`));
+      metrics.appendChild(el("span", "", `${L.close}: ${fmtNum(st.close, 2)}`));
+      metrics.appendChild(el("span", "", `${L.stop2atr}: ${fmtNum(st.stop_loss_2atr, 2)}`));
+      metrics.appendChild(el("span", "", `${L.alpha20d}: ${fmtNum(st.alpha_vs_sector_20d_pct, 1)}%`));
       metrics.appendChild(el("span", "", `RSRS: ${fmtNum(st.right_skewed_rsrs, 2)}`));
       metrics.appendChild(el("span", "", `RSI(14): ${fmtNum(st.rsi_14, 1)}`));
       card.appendChild(metrics);
@@ -274,11 +507,12 @@
   }
 
   function renderModuleTabs(modules) {
+    const L = t();
     const bar = document.getElementById("module-tabs");
     bar.replaceChildren();
-    Object.keys(MODULE_LABELS).forEach((key) => {
+    Object.keys(L.modules).forEach((key) => {
       if (!modules[key]) return;
-      const btn = el("button", key === activeModuleKey ? "tab-btn active" : "tab-btn", MODULE_LABELS[key]);
+      const btn = el("button", key === activeModuleKey ? "tab-btn active" : "tab-btn", L.modules[key]);
       btn.type = "button";
       btn.addEventListener("click", () => {
         activeModuleKey = key;
@@ -304,6 +538,7 @@
   }
 
   function renderModuleIndicators(mod) {
+    const L = t();
     const host = document.getElementById("indicator-cards");
     host.replaceChildren();
     if (!mod) return;
@@ -311,12 +546,12 @@
       const card = el("div", "ind-card");
       const head = el("div", "ind-head");
       head.appendChild(el("span", "ind-title", `[${r.indicator_id}] ${r.name}`));
-      head.appendChild(el("span", `pill pill-${r.signal}`, r.signal.replace(/_/g, " ")));
+      head.appendChild(el("span", `pill pill-${r.signal}`, sigText(r.signal)));
       card.appendChild(head);
 
       const valRow = el("div", "ind-val-row");
       valRow.appendChild(el("span", "ind-val", `${fmtNum(r.raw_value, 2)} ${r.unit} ${r.trend_arrow}`));
-      valRow.appendChild(el("span", "muted-meta", `3Y Pct: ${fmtNum(r.percentile_3y, 0)}% | Z: ${fmtNum(r.zscore_3y, 2)}`));
+      valRow.appendChild(el("span", "muted-meta", `${L.pct3y}: ${fmtNum(r.percentile_3y, 0)}% | Z: ${fmtNum(r.zscore_3y, 2)}`));
       card.appendChild(valRow);
 
       const hist = (r.extra && r.extra.history_values) || [];
@@ -326,13 +561,41 @@
     });
   }
 
-  async function deleteAsset(symbol) {
-    await fetch(`/api/v1/universe/${encodeURIComponent(symbol)}`, { method: "DELETE" });
-    await fetchCockpit();
+  async function switchLanguage(lang) {
+    currentLang = lang;
+    localStorage.setItem("stock_monitor_lang", lang);
+    applyStaticLabels();
+    await loadScenarios();
+    await fetchCockpit(selectedAsOf);
   }
 
-  document.getElementById("refresh-btn").addEventListener("click", fetchCockpit);
-  document.getElementById("scenario-select").addEventListener("change", fetchCockpit);
+  async function deleteAsset(symbol) {
+    await fetch(`/api/v1/universe/${encodeURIComponent(symbol)}`, { method: "DELETE" });
+    await fetchCockpit(selectedAsOf);
+  }
+
+  document.getElementById("lang-zh-btn").addEventListener("click", () => switchLanguage("zh"));
+  document.getElementById("lang-en-btn").addEventListener("click", () => switchLanguage("en"));
+
+  document.getElementById("scenario-select").addEventListener("change", () => {
+    selectedAsOf = "";
+    fetchCockpit("");
+  });
+
+  document.getElementById("asof-select").addEventListener("change", (ev) => {
+    selectedAsOf = ev.target.value;
+    fetchCockpit(selectedAsOf);
+  });
+
+  document.querySelectorAll("#date-quick-bar .chip-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const off = Number(btn.getAttribute("data-offset"));
+      if (!availableDates.length) return;
+      const idx = Math.min(off, availableDates.length - 1);
+      selectedAsOf = availableDates[idx];
+      fetchCockpit(selectedAsOf);
+    });
+  });
 
   document.getElementById("add-sector-form").addEventListener("submit", async (ev) => {
     ev.preventDefault();
@@ -349,9 +612,9 @@
       msg.textContent = `Error: ${out.error}`;
       return;
     }
-    msg.textContent = `Added ${out.asset.symbol} successfully.`;
+    msg.textContent = `${out.asset.symbol} OK`;
     ev.target.reset();
-    await fetchCockpit();
+    await fetchCockpit(selectedAsOf);
   });
 
   document.getElementById("add-stock-form").addEventListener("submit", async (ev) => {
@@ -372,10 +635,11 @@
       msg.textContent = `Error: ${out.error}`;
       return;
     }
-    msg.textContent = `Added ${out.asset.symbol} successfully.`;
+    msg.textContent = `${out.asset.symbol} OK`;
     ev.target.reset();
-    await fetchCockpit();
+    await fetchCockpit(selectedAsOf);
   });
 
-  loadScenarios().then(fetchCockpit);
+  applyStaticLabels();
+  loadScenarios().then(() => fetchCockpit(""));
 })();

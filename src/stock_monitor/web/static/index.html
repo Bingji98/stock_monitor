@@ -11,16 +11,27 @@
     <div class="brand">
       <span class="brand-badge">QUANT COCKPIT</span>
       <div>
-        <h1>A-Share Quant Regime &amp; Barbell Cockpit</h1>
-        <p class="subtitle">Broad Internals &bull; CFFEX/Option Smart Money &bull; Hard Tech (AI/Computing/Semi) &bull; Dividend Defense</p>
+        <h1 id="ui-title">A-Share Quant Regime &amp; Barbell Cockpit</h1>
+        <p id="ui-subtitle" class="subtitle">Broad Internals &bull; CFFEX/Option Smart Money &bull; Hard Tech (AI/Computing/Semi) &bull; Dividend Defense</p>
       </div>
     </div>
     <div class="controls">
-      <label for="scenario-select">Market Regime Preset</label>
+      <div class="lang-switch" role="group" aria-label="Language Switch">
+        <button id="lang-zh-btn" type="button" class="lang-btn">中文</button>
+        <button id="lang-en-btn" type="button" class="lang-btn">EN</button>
+      </div>
+
+      <label id="lbl-scenario" for="scenario-select">Market Regime Preset</label>
       <select id="scenario-select" aria-label="Market Regime Preset"></select>
-      <label for="asof-input">As-Of Date</label>
-      <input id="asof-input" type="date" aria-label="As-Of Date" />
-      <button id="refresh-btn" class="btn-primary" type="button">Apply</button>
+
+      <label id="lbl-asof" for="asof-select">As-Of Trading Date</label>
+      <select id="asof-select" aria-label="As-Of Trading Date"></select>
+      <div id="date-quick-bar" class="quick-date-group">
+        <button type="button" class="chip-btn active" data-offset="0" id="q-latest">Latest</button>
+        <button type="button" class="chip-btn" data-offset="5" id="q-5d">-5D</button>
+        <button type="button" class="chip-btn" data-offset="20" id="q-20d">-20D</button>
+        <button type="button" class="chip-btn" data-offset="60" id="q-60d">-60D</button>
+      </div>
     </div>
   </header>
 
@@ -37,15 +48,15 @@
       </div>
       <div class="allocation-strip">
         <div class="alloc-box alloc-tech">
-          <span class="alloc-label">Hard Tech Offense</span>
+          <span id="lbl-alloc-tech" class="alloc-label">Hard Tech Offense</span>
           <strong id="w-tech">--%</strong>
         </div>
         <div class="alloc-box alloc-div">
-          <span class="alloc-label">Dividend Defense</span>
+          <span id="lbl-alloc-div" class="alloc-label">Dividend Defense</span>
           <strong id="w-div">--%</strong>
         </div>
         <div class="alloc-box alloc-cash">
-          <span class="alloc-label">Treasury / Cash Buffer</span>
+          <span id="lbl-alloc-cash" class="alloc-label">Treasury / Cash Buffer</span>
           <strong id="w-cash">--%</strong>
         </div>
       </div>
@@ -58,15 +69,15 @@
     <section class="charts-grid">
       <div class="panel">
         <div class="panel-head">
-          <h3>Sector Relative Rotation Graph (JdK RRG vs CSI 300)</h3>
-          <span class="muted-meta">8-Session Causal Trail</span>
+          <h3 id="hdr-rrg">Sector Relative Rotation Graph (JdK RRG vs CSI 300)</h3>
+          <span id="sub-rrg" class="muted-meta">8-Session Causal Trail</span>
         </div>
         <div id="rrg-chart" class="svg-chart-host"></div>
       </div>
       <div class="panel">
         <div class="panel-head">
-          <h3>Barbell 20D Return Scissors (Hard Tech minus Dividend %)</h3>
-          <span class="muted-meta">Mean-Reversion Pendulum</span>
+          <h3 id="hdr-scissors">Barbell 20D Return Scissors (Hard Tech minus Dividend %)</h3>
+          <span id="sub-scissors" class="muted-meta">Mean-Reversion Pendulum</span>
         </div>
         <div id="scissors-chart" class="svg-chart-host"></div>
       </div>
@@ -75,8 +86,8 @@
     <!-- Dividend Entry / Exit Explicit Checklist -->
     <section class="panel">
       <div class="panel-head">
-        <h3>Dividend Low-Vol Explicit Entry &amp; Exit Decision Checklist</h3>
-        <span class="muted-meta">Spread vs CN10Y/30Y &bull; Huddling Turnover &bull; Coal/Crude Value-Trap Guard</span>
+        <h3 id="hdr-div-chk">Dividend Low-Vol Explicit Entry &amp; Exit Decision Checklist</h3>
+        <span id="sub-div-chk" class="muted-meta">Spread vs CN10Y/30Y &bull; Golden Pit Dip &bull; Huddling &amp; Coal/Crude Guard</span>
       </div>
       <div id="dividend-checklist" class="checklist-grid"></div>
     </section>
@@ -85,13 +96,13 @@
     <section class="split-grid">
       <div class="panel">
         <div class="panel-head">
-          <h3>Tracked Sectors &amp; Thematic Baskets (Module 6A)</h3>
-          <span class="muted-meta">Auto-Synthesized Breadth, Crowding &amp; RRG</span>
+          <h3 id="hdr-sectors">Tracked Sectors &amp; Thematic Baskets (Module 6A)</h3>
+          <span id="sub-sectors" class="muted-meta">Auto-Synthesized Breadth, Crowding &amp; RRG</span>
         </div>
         <div class="table-wrap">
           <table id="sector-table">
             <thead>
-              <tr>
+              <tr id="sector-thead-row">
                 <th>Sector</th>
                 <th>Role</th>
                 <th>RRG Quadrant</th>
@@ -107,12 +118,12 @@
           </table>
         </div>
         <form id="add-sector-form" class="inline-form">
-          <h4>+ Add Custom Sector Basket (Zero Code Changes)</h4>
+          <h4 id="hdr-add-sec">+ Add Custom Sector Basket (Zero Code Changes)</h4>
           <div class="form-row">
-            <input name="symbol" placeholder="Symbol (e.g. SECTOR:ROBOTICS)" required />
-            <input name="name" placeholder="Display Name (e.g. Humanoid Robotics)" required />
-            <input name="members" placeholder="Tickers CSV (e.g. 002050.SZ,603728.SH)" required />
-            <button type="submit" class="btn-primary">Add Sector</button>
+            <input id="inp-sec-sym" name="symbol" placeholder="Symbol (e.g. SECTOR:ROBOTICS)" required />
+            <input id="inp-sec-name" name="name" placeholder="Display Name (e.g. Humanoid Robotics)" required />
+            <input id="inp-sec-mem" name="members" placeholder="Tickers CSV (e.g. 002050.SZ,603728.SH)" required />
+            <button id="btn-add-sec" type="submit" class="btn-primary">Add Sector</button>
           </div>
           <p id="sector-form-msg" class="form-msg"></p>
         </form>
@@ -120,17 +131,17 @@
 
       <div class="panel">
         <div class="panel-head">
-          <h3>Individual Stock Watchlist Diagnostics (Module 6B)</h3>
-          <span class="muted-meta">3-Level Resonance (Broad &times; Sector &times; Stock) + 2&times;ATR Stop</span>
+          <h3 id="hdr-stocks">Individual Stock Watchlist Diagnostics (Module 6B)</h3>
+          <span id="sub-stocks" class="muted-meta">3-Level Resonance (Broad &times; Sector &times; Stock) + 2&times;ATR Stop</span>
         </div>
         <div id="stock-cards" class="stock-list"></div>
         <form id="add-stock-form" class="inline-form">
-          <h4>+ Add Watchlist Stock (Isolated from Core Barbell)</h4>
+          <h4 id="hdr-add-stk">+ Add Watchlist Stock (Isolated from Core Barbell)</h4>
           <div class="form-row">
-            <input name="symbol" placeholder="Ticker (e.g. 603019.SH)" required />
-            <input name="name" placeholder="Company Name (e.g. Sugon Info)" required />
-            <input name="parent_sector" placeholder="Parent Sector (e.g. SECTOR:COMPUTING)" />
-            <button type="submit" class="btn-primary">Add Stock</button>
+            <input id="inp-stk-sym" name="symbol" placeholder="Ticker (e.g. 603019.SH)" required />
+            <input id="inp-stk-name" name="name" placeholder="Company Name (e.g. Sugon Info)" required />
+            <input id="inp-stk-sec" name="parent_sector" placeholder="Parent Sector (e.g. SECTOR:COMPUTING)" />
+            <button id="btn-add-stk" type="submit" class="btn-primary">Add Stock</button>
           </div>
           <p id="stock-form-msg" class="form-msg"></p>
         </form>
@@ -140,7 +151,7 @@
     <!-- Full 40-Indicator Encyclopedia Tabs / Sections (Modules 1-5) -->
     <section class="panel">
       <div class="panel-head">
-        <h3>Full Quantitative Indicator Matrix (Modules 1 &ndash; 5 &bull; 40 Core Indicators)</h3>
+        <h3 id="hdr-matrix">Full Quantitative Indicator Matrix (Modules 1 &ndash; 5 &bull; 40 Core Indicators)</h3>
         <div id="module-tabs" class="tab-bar" role="tablist"></div>
       </div>
       <div id="indicator-cards" class="indicator-grid"></div>

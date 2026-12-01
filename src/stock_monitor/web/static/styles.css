@@ -100,6 +100,50 @@ select, input {
   background: #0369a1;
 }
 
+.lang-switch {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--panel-alt);
+}
+
+.lang-btn {
+  background: transparent;
+  color: var(--muted);
+  border: none;
+  padding: 0.4rem 0.65rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.lang-btn.active {
+  background: #0284c7;
+  color: #fff;
+}
+
+.quick-date-group {
+  display: inline-flex;
+  gap: 0.3rem;
+}
+
+.chip-btn {
+  background: var(--panel-alt);
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 0.36rem 0.55rem;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.chip-btn.active, .chip-btn:hover {
+  border-color: var(--accent);
+  color: var(--text);
+  background: rgba(56, 189, 248, 0.14);
+}
+
 .btn-danger-sm {
   background: transparent;
   color: var(--red);

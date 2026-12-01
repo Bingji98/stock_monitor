@@ -20,6 +20,7 @@ from stock_monitor.domain.enums import AssetClass, BarbellRole, ExchangeCalendar
 from stock_monitor.domain.market_data import infer_board_type
 from stock_monitor.domain.universe import AssetSpec
 from stock_monitor.engine.runner import DashboardEngine
+from stock_monitor.i18n import localize_scenarios, localize_snapshot
 from stock_monitor.web.charts import (
     build_allocation_donut_spec,
     build_barbell_scissors_spec,
@@ -27,8 +28,8 @@ from stock_monitor.web.charts import (
 )
 
 _SYMBOL_RE = re.compile(r"^[A-Z0-9_:.-]{2,32}$")
-_SAFE_NAME_RE = re.compile(r"^[A-Za-z0-9 _&/().,+-]{2,80}$")
-_TAG_RE = re.compile(r"^[a-z0-9_-]{1,24}$")
+_SAFE_NAME_RE = re.compile(r"^[A-Za-z0-9\u4e00-\u9fff _&/().,+-]{1,80}$")
+_TAG_RE = re.compile(r"^[a-z0-9_\u4e00-\u9fff-]{1,24}$")
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _MAX_BODY_BYTES = 65_536
 
@@ -114,11 +115,18 @@ def create_app(
     async def health_api(_request: Request) -> SafeJSONResponse:
         return SafeJSONResponse({"status": "ok", "active_scenario": state_box["active_scenario"]})
 
-    async def scenarios_api(_request: Request) -> SafeJSONResponse:
-        return SafeJSONResponse({"scenarios": scenarios, "active": state_box["active_scenario"]})
+    async def scenarios_api(request: Request) -> SafeJSONResponse:
+        lang = request.query_params.get("lang", "en").lower()
+        return SafeJSONResponse(
+            {
+                "scenarios": localize_scenarios(scenarios, lang=lang),
+                "active": state_box["active_scenario"],
+            }
+        )
 
     async def cockpit_api(request: Request) -> SafeJSONResponse:
         scen = request.query_params.get("scenario", state_box["active_scenario"])
+        lang = request.query_params.get("lang", "en").lower()
         if scen not in scenarios and scen != "live":
             return SafeJSONResponse({"error": f"Unknown scenario '{scen}'"}, status_code=400)
         as_of = request.query_params.get("as_of")
@@ -127,20 +135,34 @@ def create_app(
 
         if scen in scenarios:
             state_box["active_scenario"] = scen
-            if as_of:
-                _ensure_seeded(scen)
-                snap_dict = engine.compute_snapshot(scenario=scen, as_of_date=as_of).to_dict()
-            else:
-                snap_dict = _ensure_seeded(scen)
+            base_snap = _ensure_seeded(scen)
+            snap_dict = (
+                engine.compute_snapshot(scenario=scen, as_of_date=as_of).to_dict()
+                if as_of
+                else base_snap
+            )
         else:
             snap_dict = engine.compute_snapshot(scenario="live", as_of_date=as_of).to_dict()
 
+        sse_dates = [d.strftime("%Y-%m-%d") for d in reversed(engine.provider.get_sse_dates())]
+        active_as_of = snap_dict.get("as_of_date") or (sse_dates[0] if sse_dates else "")
+        localized_snap = localize_snapshot(snap_dict, lang=lang)
+
         charts = {
-            "rrg": build_rrg_quadrant_spec(snap_dict["sector_rankings"]),
-            "allocation": build_allocation_donut_spec(snap_dict),
-            "scissors": build_barbell_scissors_spec(snap_dict["modules"]["barbell"]),
+            "rrg": build_rrg_quadrant_spec(localized_snap["sector_rankings"]),
+            "allocation": build_allocation_donut_spec(localized_snap),
+            "scissors": build_barbell_scissors_spec(localized_snap["modules"]["barbell"]),
         }
-        return SafeJSONResponse({"scenario": scen, "snapshot": snap_dict, "charts": charts})
+        return SafeJSONResponse(
+            {
+                "scenario": scen,
+                "lang": lang,
+                "active_as_of": active_as_of,
+                "available_dates": sse_dates,
+                "snapshot": localized_snap,
+                "charts": charts,
+            }
+        )
 
     async def universe_list_api(_request: Request) -> SafeJSONResponse:
         assets = [a.to_dict() for a in universe.list_assets()]
