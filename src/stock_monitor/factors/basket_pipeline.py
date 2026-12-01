@@ -102,7 +102,9 @@ def evaluate_sector_basket(
     crowd_pct = float(crowding_pct_s.dropna().iloc[-1]) if not crowding_pct_s.dropna().empty else 50.0
     llt_up = float(llt_slope_pct.dropna().iloc[-1]) > 0.0 if not llt_slope_pct.dropna().empty else False
     quad = str(rrg_df["quadrant"].iloc[-1])
+    ret_7d = 100.0 * (float(close.iloc[-1]) / float(close.iloc[-8]) - 1.0) if len(close) >= 8 else 0.0
     ret_20d = 100.0 * (float(close.iloc[-1]) / float(close.iloc[-21]) - 1.0) if len(close) >= 21 else 0.0
+    ret_30d = 100.0 * (float(close.iloc[-1]) / float(close.iloc[-31]) - 1.0) if len(close) >= 31 else 0.0
     ret_60d = 100.0 * (float(close.iloc[-1]) / float(close.iloc[-61]) - 1.0) if len(close) >= 61 else 0.0
 
     # Composite trend-minus-crowding-penalty score (0..100)
@@ -135,7 +137,9 @@ def evaluate_sector_basket(
         "barbell_role": spec.barbell_role.value,
         "include_in_barbell": spec.include_in_barbell,
         "close": round(float(close.iloc[-1]), 3),
+        "ret_7d_pct": round(ret_7d, 2),
         "ret_20d_pct": round(ret_20d, 2),
+        "ret_30d_pct": round(ret_30d, 2),
         "ret_60d_pct": round(ret_60d, 2),
         "turnover_share_pct": round(float(crowding_s.iloc[-1]), 3),
         "crowding_percentile_3y": round(crowd_pct, 1),
@@ -152,8 +156,8 @@ def evaluate_sector_basket(
         "rrg_rs_ratio": round(float(rrg_df["rs_ratio"].dropna().iloc[-1]), 2) if not rrg_df["rs_ratio"].dropna().empty else 100.0,
         "rrg_rs_momentum": round(float(rrg_df["rs_momentum"].dropna().iloc[-1]), 2) if not rrg_df["rs_momentum"].dropna().empty else 100.0,
         "rrg_quadrant": quad,
-        "rrg_trail_ratio": [round(float(v), 2) for v in rrg_df["rs_ratio"].dropna().iloc[-8:].to_numpy()],
-        "rrg_trail_momentum": [round(float(v), 2) for v in rrg_df["rs_momentum"].dropna().iloc[-8:].to_numpy()],
+        "rrg_trail_ratio": [round(float(v), 2) for v in rrg_df["rs_ratio"].dropna().iloc[-60:].to_numpy()],
+        "rrg_trail_momentum": [round(float(v), 2) for v in rrg_df["rs_momentum"].dropna().iloc[-60:].to_numpy()],
         "rs_history_dates": [d.strftime("%Y-%m-%d") for d in pd.to_datetime(rs_s.dropna().iloc[-tail_n:].index)],
         "rs_history_values": [round(float(v), 2) for v in rs_s.dropna().iloc[-tail_n:].to_numpy()],
         "score": score,

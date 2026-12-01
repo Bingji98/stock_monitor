@@ -88,6 +88,9 @@ def evaluate_stock_diagnostics(
     )
 
     cur_close = float(close.iloc[-1])
+    ret_7d = 100.0 * (cur_close / float(close.iloc[-8]) - 1.0) if len(close) >= 8 else 0.0
+    ret_30d = 100.0 * (cur_close / float(close.iloc[-31]) - 1.0) if len(close) >= 31 else 0.0
+    ret_60d = 100.0 * (cur_close / float(close.iloc[-61]) - 1.0) if len(close) >= 61 else 0.0
     cur_atr = float(atr_14.dropna().iloc[-1]) if not atr_14.dropna().empty else cur_close * 0.025
     stop_2atr = round(max(0.01, cur_close - 2.0 * cur_atr), 3)
     ma_bull = bool(
@@ -138,6 +141,9 @@ def evaluate_stock_diagnostics(
         "name": spec.name,
         "parent_sector": parent_sec,
         "close": round(cur_close, 3),
+        "ret_7d_pct": round(ret_7d, 2),
+        "ret_30d_pct": round(ret_30d, 2),
+        "ret_60d_pct": round(ret_60d, 2),
         "stop_loss_2atr": stop_2atr,
         "atr_14": round(cur_atr, 3),
         "ma_bull_aligned": ma_bull,

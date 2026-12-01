@@ -6,6 +6,8 @@
   let selectedAsOf = "";
   let activeModuleKey = "broad_market";
   let currentLang = localStorage.getItem("stock_monitor_lang") || "zh";
+  let lookbackWin = Number(localStorage.getItem("stock_monitor_win") || "30");
+  if (![7, 30, 60].includes(lookbackWin)) lookbackWin = 30;
 
   const I18N = {
     en: {
@@ -13,10 +15,14 @@
       subtitle: "Broad Internals • CFFEX/Option Smart Money • Hard Tech (AI/Computing/Semi) • Dividend Defense",
       lblScenario: "Market Regime Preset",
       lblAsof: "Trading Date",
+      lblWindow: "Trend Window",
       latestTag: "Latest",
-      q5d: "-5D",
-      q20d: "-20D",
+      q7d: "-7D",
+      q30d: "-30D",
       q60d: "-60D",
+      w7d: "Last 7D",
+      w30d: "Last 30D",
+      w60d: "Last 60D",
       allocTech: "Hard Tech Offense",
       allocDiv: "Dividend Defense",
       allocCash: "Treasury / Cash Buffer",
@@ -25,14 +31,14 @@
       scoreTech: "Hard Tech Offense (AI/Comp/Semi)",
       scoreDiv: "Dividend Low-Vol Defense",
       hdrRrg: "Sector Relative Rotation Graph (JdK RRG vs CSI 300)",
-      subRrg: "8-Session Causal Trail",
+      subRrgFmt: (n) => `Last ${n}-Session Causal Trail`,
       hdrScissors: "Barbell 20D Return Scissors (Hard Tech minus Dividend %)",
-      subScissors: "Mean-Reversion Pendulum",
+      subScissorsFmt: (n) => `Last ${n}-Session Curve`,
       hdrDivChk: "Dividend Low-Vol Explicit Entry & Exit Decision Checklist",
       subDivChk: "Spread vs CN10Y/30Y • Golden Pit Dip • Huddling & Coal/Crude Guard",
       hdrSectors: "Tracked Sectors & Thematic Baskets (Module 6A)",
       subSectors: "Auto-Synthesized Breadth, Crowding & RRG",
-      secHeaders: ["Sector", "Role", "RRG Quadrant", "Crowding Pct", "MA20 Breadth", "RSRS", "Score", "Signal", "Action"],
+      secHeadersFmt: (n) => ["Sector", `${n}D Return`, "RRG Quadrant", "Crowding Pct", "MA20 Breadth", "RSRS", "Score", "Signal", "Action"],
       hdrAddSec: "+ Add Custom Sector Basket (Zero Code Changes)",
       phSecSym: "Symbol (e.g. SECTOR:ROBOTICS)",
       phSecName: "Display Name (e.g. Humanoid Robotics)",
@@ -45,7 +51,7 @@
       phStkName: "Company Name (e.g. Sugon Info)",
       phStkSec: "Parent Sector (e.g. SECTOR:COMPUTING)",
       btnAddStk: "Add Stock",
-      hdrMatrix: "Full Quantitative Indicator Matrix (Modules 1 – 5 • 40 Core Indicators)",
+      hdrMatrixFmt: (n) => `Full Quantitative Indicator Matrix (Modules 1 – 5 • 40 Core Indicators • Last ${n}D Sparkline)`,
       modules: {
         broad_market: "1. Broad Market (10)",
         smart_money: "2. Futures & Options (9)",
@@ -75,6 +81,8 @@
       asOfPrefix: "As of",
       eqCapPrefix: "Equity Cap",
       pct3y: "3Y Pct",
+      deltaFmt: (n) => `Δ${n}D`,
+      retFmt: (n) => `${n}D Ret`,
       scissorsNote: "Latest 20D Tech - Dividend Spread",
       close: "Close",
       stop2atr: "2xATR Stop",
@@ -84,11 +92,15 @@
       title: "A股全景量化状态与科技-红利哑铃驾驶舱",
       subtitle: "全A内部宽度 • 期指/国债/期权聪明钱 • 硬科技进攻（AI/算力/半导体）• 红利低波进退雷达",
       lblScenario: "市场状态预设",
-      lblAsof: "看板基准交易日",
+      lblAsof: "基准交易日",
+      lblWindow: "最近区间",
       latestTag: "最新",
-      q5d: "-5日",
-      q20d: "-20日",
+      q7d: "-7日",
+      q30d: "-30日",
       q60d: "-60日",
+      w7d: "近7日",
+      w30d: "近30日",
+      w60d: "近60日",
       allocTech: "硬科技进攻仓位",
       allocDiv: "红利低波防守仓位",
       allocCash: "国债/短融现金垫",
@@ -97,14 +109,14 @@
       scoreTech: "硬科技进攻端（AI/算力/芯片）",
       scoreDiv: "红利低波防守端",
       hdrRrg: "行业相对旋转四象限图（JdK RRG 对标沪深300）",
-      subRrg: "近8个交易日因果旋转轨迹",
+      subRrgFmt: (n) => `最近 ${n} 个交易日因果旋转轨迹`,
       hdrScissors: "科技 - 红利 20日超额收益剪刀差（%）",
-      subScissors: "均值回归高低切监控",
+      subScissorsFmt: (n) => `最近 ${n} 个交易日走势区间`,
       hdrDivChk: "红利低波“入场 vs 出场”五维量化决策清单",
       subDivChk: "股息国债双利差 • 黄金坑低吸 • 放量抱团缩圈 & 煤油期货排雷",
       hdrSectors: "跟踪板块与主题篮子（模块 6A）",
       subSectors: "自动合成宽度、拥挤度与 RRG 象限",
-      secHeaders: ["板块名称", "角色", "RRG象限", "拥挤度分位", "MA20宽度", "右偏RSRS", "得分", "信号", "操作"],
+      secHeadersFmt: (n) => ["板块名称", `近${n}日涨跌`, "RRG象限", "拥挤度分位", "MA20宽度", "右偏RSRS", "得分", "信号", "操作"],
       hdrAddSec: "+ 动态添加新关注板块（零代码改动）",
       phSecSym: "板块代码 (如 SECTOR:ROBOTICS)",
       phSecName: "板块名称 (如 人形机器人)",
@@ -117,7 +129,7 @@
       phStkName: "股票名称 (如 贵州茅台)",
       phStkSec: "所属板块代码 (可选，如 SECTOR:COMPUTING)",
       btnAddStk: "添加个股",
-      hdrMatrix: "全景量化指标矩阵（模块 1 – 5 • 共 40 项核心指标）",
+      hdrMatrixFmt: (n) => `全景量化指标矩阵（模块 1 – 5 • 共 40 项核心指标 • 近 ${n} 日走势）`,
       modules: {
         broad_market: "1. 大盘总量与宽度 (10项)",
         smart_money: "2. 期货与期权聪明钱 (9项)",
@@ -147,6 +159,8 @@
       asOfPrefix: "基准交易日",
       eqCapPrefix: "建议权益上限",
       pct3y: "3年分位",
+      deltaFmt: (n) => `近${n}日变动`,
+      retFmt: (n) => `近${n}日涨跌`,
       scissorsNote: "最新20日 科技 - 红利 收益差",
       close: "最新价",
       stop2atr: "2倍ATR止损",
@@ -180,6 +194,12 @@
     return Number(val).toFixed(digits);
   }
 
+  function fmtSigned(val, digits = 2) {
+    if (val === null || val === undefined || Number.isNaN(Number(val))) return "N/A";
+    const num = Number(val);
+    return `${num >= 0 ? "+" : ""}${num.toFixed(digits)}`;
+  }
+
   function scoreColor(score) {
     if (score === null || score === undefined) return "#64748b";
     if (score >= 65) return "#10b981";
@@ -193,23 +213,31 @@
     document.getElementById("lang-zh-btn").classList.toggle("active", currentLang === "zh");
     document.getElementById("lang-en-btn").classList.toggle("active", currentLang === "en");
 
+    document.querySelectorAll("#window-bar .lang-btn").forEach((b) => {
+      b.classList.toggle("active", Number(b.getAttribute("data-win")) === lookbackWin);
+    });
+
     document.getElementById("ui-title").textContent = L.title;
     document.getElementById("ui-subtitle").textContent = L.subtitle;
     document.getElementById("lbl-scenario").textContent = L.lblScenario;
     document.getElementById("lbl-asof").textContent = L.lblAsof;
+    document.getElementById("lbl-window").textContent = L.lblWindow;
     document.getElementById("q-latest").textContent = L.latestTag;
-    document.getElementById("q-5d").textContent = L.q5d;
-    document.getElementById("q-20d").textContent = L.q20d;
+    document.getElementById("q-7d").textContent = L.q7d;
+    document.getElementById("q-30d").textContent = L.q30d;
     document.getElementById("q-60d").textContent = L.q60d;
+    document.getElementById("win-7d").textContent = L.w7d;
+    document.getElementById("win-30d").textContent = L.w30d;
+    document.getElementById("win-60d").textContent = L.w60d;
 
     document.getElementById("lbl-alloc-tech").textContent = L.allocTech;
     document.getElementById("lbl-alloc-div").textContent = L.allocDiv;
     document.getElementById("lbl-alloc-cash").textContent = L.allocCash;
 
     document.getElementById("hdr-rrg").textContent = L.hdrRrg;
-    document.getElementById("sub-rrg").textContent = L.subRrg;
+    document.getElementById("sub-rrg").textContent = L.subRrgFmt(lookbackWin);
     document.getElementById("hdr-scissors").textContent = L.hdrScissors;
-    document.getElementById("sub-scissors").textContent = L.subScissors;
+    document.getElementById("sub-scissors").textContent = L.subScissorsFmt(lookbackWin);
     document.getElementById("hdr-div-chk").textContent = L.hdrDivChk;
     document.getElementById("sub-div-chk").textContent = L.subDivChk;
     document.getElementById("hdr-sectors").textContent = L.hdrSectors;
@@ -217,7 +245,7 @@
 
     const headRow = document.getElementById("sector-thead-row");
     headRow.replaceChildren();
-    L.secHeaders.forEach((h) => headRow.appendChild(el("th", "", h)));
+    L.secHeadersFmt(lookbackWin).forEach((h) => headRow.appendChild(el("th", "", h)));
 
     document.getElementById("hdr-add-sec").textContent = L.hdrAddSec;
     document.getElementById("inp-sec-sym").placeholder = L.phSecSym;
@@ -232,7 +260,7 @@
     document.getElementById("inp-stk-name").placeholder = L.phStkName;
     document.getElementById("inp-stk-sec").placeholder = L.phStkSec;
     document.getElementById("btn-add-stk").textContent = L.btnAddStk;
-    document.getElementById("hdr-matrix").textContent = L.hdrMatrix;
+    document.getElementById("hdr-matrix").textContent = L.hdrMatrixFmt(lookbackWin);
   }
 
   async function loadScenarios() {
@@ -264,7 +292,6 @@
       sel.appendChild(opt);
     });
 
-    // Highlight matching quick-jump chip
     const activeIdx = availableDates.indexOf(selectedAsOf);
     document.querySelectorAll("#date-quick-bar .chip-btn").forEach((btn) => {
       const off = Number(btn.getAttribute("data-offset"));
@@ -288,6 +315,7 @@
 
   function renderAll() {
     if (!currentPayload) return;
+    applyStaticLabels();
     const snap = currentPayload.snapshot;
     renderHero(snap);
     renderScoreGrid(snap);
@@ -358,8 +386,8 @@
 
     let allX = [90, 110], allY = [90, 110];
     sectors.forEach((s) => {
-      (s.rrg_trail_ratio || []).forEach((x) => allX.push(x));
-      (s.rrg_trail_momentum || []).forEach((y) => allY.push(y));
+      (s.rrg_trail_ratio || []).slice(-lookbackWin).forEach((x) => allX.push(x));
+      (s.rrg_trail_momentum || []).slice(-lookbackWin).forEach((y) => allY.push(y));
     });
     const minX = Math.min(...allX) - 3, maxX = Math.max(...allX) + 3;
     const minY = Math.min(...allY) - 3, maxY = Math.max(...allY) + 3;
@@ -384,8 +412,8 @@
 
     const colors = ["#38bdf8", "#34d399", "#fbbf24", "#f472b6", "#a78bfa", "#fb7185"];
     sectors.forEach((sec, idx) => {
-      const tx = sec.rrg_trail_ratio || [];
-      const ty = sec.rrg_trail_momentum || [];
+      const tx = (sec.rrg_trail_ratio || []).slice(-lookbackWin);
+      const ty = (sec.rrg_trail_momentum || []).slice(-lookbackWin);
       if (!tx.length) return;
       const col = colors[idx % colors.length];
       const pts = tx.map((x, i) => `${sx(x).toFixed(1)},${sy(ty[i]).toFixed(1)}`).join(" ");
@@ -404,7 +432,7 @@
     const host = document.getElementById("scissors-chart");
     host.replaceChildren();
     const m31 = (barbellMod.readings || []).find((r) => r.indicator_id === "M5.31");
-    const vals = (m31 && m31.extra && m31.extra.history_values) || [];
+    const vals = ((m31 && m31.extra && m31.extra.history_values) || []).slice(-lookbackWin);
     if (!vals.length) return;
 
     const W = 580, H = 280, PAD = 38;
@@ -446,6 +474,12 @@
     });
   }
 
+  function getWinRet(item) {
+    if (lookbackWin === 7) return item.ret_7d_pct;
+    if (lookbackWin === 60) return item.ret_60d_pct;
+    return item.ret_30d_pct !== undefined ? item.ret_30d_pct : item.ret_20d_pct;
+  }
+
   function renderSectors(sectors) {
     const L = t();
     const tbody = document.querySelector("#sector-table tbody");
@@ -453,7 +487,10 @@
     sectors.forEach((s) => {
       const tr = el("tr");
       tr.appendChild(el("td", "", `${s.name} (${s.symbol})`));
-      tr.appendChild(el("td", "", s.barbell_role));
+      const winRet = getWinRet(s);
+      const tdRet = el("td", "", `${fmtSigned(winRet, 2)}%`);
+      tdRet.style.color = Number(winRet) >= 0 ? "#10b981" : "#ef4444";
+      tr.appendChild(tdRet);
       tr.appendChild(el("td", "", s.rrg_quadrant));
       tr.appendChild(el("td", "", `${fmtNum(s.crowding_percentile_3y, 0)}%`));
       tr.appendChild(el("td", "", `${fmtNum(s.ma20_breadth_pct, 1)}%`));
@@ -496,10 +533,10 @@
 
       const metrics = el("div", "stock-metrics");
       metrics.appendChild(el("span", "", `${L.close}: ${fmtNum(st.close, 2)}`));
+      metrics.appendChild(el("span", "", `${L.retFmt(lookbackWin)}: ${fmtSigned(getWinRet(st), 1)}%`));
       metrics.appendChild(el("span", "", `${L.stop2atr}: ${fmtNum(st.stop_loss_2atr, 2)}`));
-      metrics.appendChild(el("span", "", `${L.alpha20d}: ${fmtNum(st.alpha_vs_sector_20d_pct, 1)}%`));
+      metrics.appendChild(el("span", "", `${L.alpha20d}: ${fmtSigned(st.alpha_vs_sector_20d_pct, 1)}%`));
       metrics.appendChild(el("span", "", `RSRS: ${fmtNum(st.right_skewed_rsrs, 2)}`));
-      metrics.appendChild(el("span", "", `RSI(14): ${fmtNum(st.rsi_14, 1)}`));
       card.appendChild(metrics);
       card.appendChild(el("p", "ind-interp", st.verdict));
       host.appendChild(card);
@@ -537,6 +574,13 @@
     return svg;
   }
 
+  function getReadingDelta(r) {
+    const ex = r.extra || {};
+    if (lookbackWin === 7) return ex.delta_7d;
+    if (lookbackWin === 60) return ex.delta_60d;
+    return ex.delta_30d !== undefined ? ex.delta_30d : r.delta_20d;
+  }
+
   function renderModuleIndicators(mod) {
     const L = t();
     const host = document.getElementById("indicator-cards");
@@ -549,12 +593,15 @@
       head.appendChild(el("span", `pill pill-${r.signal}`, sigText(r.signal)));
       card.appendChild(head);
 
+      const dVal = getReadingDelta(r);
       const valRow = el("div", "ind-val-row");
       valRow.appendChild(el("span", "ind-val", `${fmtNum(r.raw_value, 2)} ${r.unit} ${r.trend_arrow}`));
-      valRow.appendChild(el("span", "muted-meta", `${L.pct3y}: ${fmtNum(r.percentile_3y, 0)}% | Z: ${fmtNum(r.zscore_3y, 2)}`));
+      valRow.appendChild(
+        el("span", "muted-meta", `${L.deltaFmt(lookbackWin)}: ${fmtSigned(dVal, 2)} | ${L.pct3y}: ${fmtNum(r.percentile_3y, 0)}%`)
+      );
       card.appendChild(valRow);
 
-      const hist = (r.extra && r.extra.history_values) || [];
+      const hist = ((r.extra && r.extra.history_values) || []).slice(-lookbackWin);
       card.appendChild(renderSparkline(hist, r.signal));
       card.appendChild(el("p", "ind-interp", r.interpretation));
       host.appendChild(card);
@@ -576,6 +623,14 @@
 
   document.getElementById("lang-zh-btn").addEventListener("click", () => switchLanguage("zh"));
   document.getElementById("lang-en-btn").addEventListener("click", () => switchLanguage("en"));
+
+  document.querySelectorAll("#window-bar .lang-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      lookbackWin = Number(btn.getAttribute("data-win"));
+      localStorage.setItem("stock_monitor_win", String(lookbackWin));
+      renderAll();
+    });
+  });
 
   document.getElementById("scenario-select").addEventListener("change", () => {
     selectedAsOf = "";

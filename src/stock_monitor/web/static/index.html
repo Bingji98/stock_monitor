@@ -28,9 +28,16 @@
       <select id="asof-select" aria-label="As-Of Trading Date"></select>
       <div id="date-quick-bar" class="quick-date-group">
         <button type="button" class="chip-btn active" data-offset="0" id="q-latest">Latest</button>
-        <button type="button" class="chip-btn" data-offset="5" id="q-5d">-5D</button>
-        <button type="button" class="chip-btn" data-offset="20" id="q-20d">-20D</button>
+        <button type="button" class="chip-btn" data-offset="7" id="q-7d">-7D</button>
+        <button type="button" class="chip-btn" data-offset="30" id="q-30d">-30D</button>
         <button type="button" class="chip-btn" data-offset="60" id="q-60d">-60D</button>
+      </div>
+
+      <label id="lbl-window">Window</label>
+      <div id="window-bar" class="lang-switch" role="group" aria-label="Lookback Window">
+        <button type="button" class="lang-btn" data-win="7" id="win-7d">7D</button>
+        <button type="button" class="lang-btn active" data-win="30" id="win-30d">30D</button>
+        <button type="button" class="lang-btn" data-win="60" id="win-60d">60D</button>
       </div>
     </div>
   </header>

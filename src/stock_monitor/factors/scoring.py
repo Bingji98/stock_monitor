@@ -56,7 +56,10 @@ def build_indicator_reading(
     pct_val = _clean_float(pct_s.iloc[-1]) if not pct_s.empty else None
     z_val = _clean_float(z_s.iloc[-1]) if not z_s.empty else None
     d5 = _clean_float(s.iloc[-1] - s.iloc[-6]) if len(s) >= 6 else None
+    d7 = _clean_float(s.iloc[-1] - s.iloc[-8]) if len(s) >= 8 else None
     d20 = _clean_float(s.iloc[-1] - s.iloc[-21]) if len(s) >= 21 else None
+    d30 = _clean_float(s.iloc[-1] - s.iloc[-31]) if len(s) >= 31 else None
+    d60 = _clean_float(s.iloc[-1] - s.iloc[-61]) if len(s) >= 61 else None
 
     effective_signal = SignalState.WARMUP if (raw is None or pct_val is None) else signal
     effective_interp = (
@@ -65,9 +68,12 @@ def build_indicator_reading(
         else interpretation
     )
 
-    # Embed lightweight sparkline tail (last 60 dates & values) for instant Plotly charting
+    # Embed lightweight sparkline tail (last 90 dates & values) + 7D/30D/60D deltas
     tail_s = s.dropna().iloc[-90:]
     extra_payload = dict(extra or {})
+    extra_payload["delta_7d"] = d7
+    extra_payload["delta_30d"] = d30
+    extra_payload["delta_60d"] = d60
     extra_payload["history_dates"] = [d.strftime("%Y-%m-%d") for d in pd.to_datetime(tail_s.index)]
     extra_payload["history_values"] = [round(float(v), 4) for v in tail_s.to_numpy()]
 
