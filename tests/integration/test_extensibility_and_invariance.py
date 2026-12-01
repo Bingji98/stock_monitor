@@ -61,3 +61,33 @@ def test_adding_custom_sector_and_stock_requires_zero_code_changes_and_preserves
     # Because include_in_barbell=False on watchlist items, core Barbell scores remain unpolluted!
     assert ext_snap.tech_offense_score == base_snap.tech_offense_score
     assert ext_snap.dividend_defense_score == base_snap.dividend_defense_score
+
+
+def test_full_pipeline_truncated_future_invariance_prevents_lookahead(tmp_path: Path) -> None:
+    """Appending future market crash rows after cutoff date T_k must NEVER change T_k snapshot scores."""
+    store_full = SQLiteStore(tmp_path / "full.db")
+    store_full.init_schema()
+    cfg = load_app_config()
+    uni_full = UniverseStore(cfg, store_full)
+    DemoScenarioSource(scenario="balanced", lookback_days=280).ingest_all(store_full, uni_full.list_assets())
+
+    eng_full = DashboardEngine(cfg=cfg, store=store_full, universe=uni_full)
+    cutoff_date = eng_full.provider.get_sse_dates()[-40].strftime("%Y-%m-%d")
+    snap_at_cutoff_from_full = eng_full.compute_snapshot(scenario="balanced", as_of_date=cutoff_date)
+
+    # Mutate future rows (> cutoff_date) with extreme crash values in store_full
+    with store_full._connect() as conn:
+        conn.execute(
+            "UPDATE market_breadth_daily SET ma20_pct = 1.0, trin_ma10 = 9.9, margin_buy_ratio_pct = 25.0 WHERE trade_date > ?",
+            (cutoff_date,),
+        )
+        conn.execute(
+            "UPDATE sw_sector_daily SET amount = total_market_amount * 0.90 WHERE trade_date > ?",
+            (cutoff_date,),
+        )
+
+    snap_at_cutoff_after_future_shock = eng_full.compute_snapshot(scenario="balanced", as_of_date=cutoff_date)
+    assert snap_at_cutoff_from_full.broad_score == snap_at_cutoff_after_future_shock.broad_score
+    assert snap_at_cutoff_from_full.smart_money_score == snap_at_cutoff_after_future_shock.smart_money_score
+    assert snap_at_cutoff_from_full.tech_offense_score == snap_at_cutoff_after_future_shock.tech_offense_score
+    assert snap_at_cutoff_from_full.dividend_defense_score == snap_at_cutoff_after_future_shock.dividend_defense_score

@@ -1,0 +1,327 @@
+"""Module 4: Dividend Defense Radar & Explicit Entry/Exit Checklist Engine (M4.24 - M4.30)."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import numpy as np
+import pandas as pd
+
+from stocks_index.config import AppConfig
+from stocks_index.data.provider import MarketDataProvider
+from stocks_index.domain.enums import SignalState
+from stocks_index.domain.signals import ChecklistRuleResult, ScoreCard
+from stocks_index.factors.scoring import aggregate_weighted_scores, build_indicator_reading
+from stocks_index.operators.microstructure import compute_realized_vol_ann
+from stocks_index.operators.normalization import safe_denom, to_polarity_score_0_100
+from stocks_index.operators.trend import compute_rsi, compute_sma
+
+
+def evaluate_dividend_defense_module(
+    provider: MarketDataProvider,
+    cfg: AppConfig,
+    *,
+    tmt_overcrowded: bool = False,
+    tl_bond_uptrend: bool = False,
+    curve_regime: str = "Neutral",
+) -> tuple[ScoreCard, dict[str, Any]]:
+    """Evaluate all 7 Dividend Defense indicator groups (M4.24 - M4.30) + Entry/Exit Checklist."""
+    win_pct = cfg.windows.get("percentile_lookback", 750)
+    min_p = cfg.windows.get("min_percentile_periods", 60)
+    th = cfg.thresholds["dividend"]
+
+    div_sym = cfg.benchmarks.get("dividend", "000922.CSI")
+    div_bars = provider.get_asset_bars(div_sym, price_mode="adj_bwd")
+    all_a = provider.get_asset_bars(cfg.benchmarks.get("all_a", "000985.CSI"), price_mode="adj_bwd")
+    cn10y = provider.get_macro_aligned("CN10Y", div_bars.index if not div_bars.empty else None)["value"]
+    cn30y = provider.get_macro_aligned("CN30Y", div_bars.index if not div_bars.empty else None)["value"]
+
+    # M4.24: CSI Dividend Yield minus CN10Y & CN30Y Dual Spreads
+    if not div_bars.empty and "div_yield_ttm" in div_bars.columns:
+        dy_s = div_bars["div_yield_ttm"].astype(float)
+        spread_10y = dy_s - cn10y.reindex(div_bars.index).ffill()
+        spread_30y = dy_s - cn30y.reindex(div_bars.index).ffill()
+        cur_s30 = float(spread_30y.dropna().iloc[-1]) if not spread_30y.dropna().empty else 2.5
+        cur_dy = float(dy_s.dropna().iloc[-1]) if not dy_s.dropna().empty else 5.0
+    else:
+        spread_10y = pd.Series(dtype=float)
+        cur_s30 = 2.5
+        cur_dy = 5.0
+
+    r_sp_tmp = build_indicator_reading(
+        indicator_id="M4.24", name="Spread", module="dividend_defense", series=spread_10y, unit="%", pct_window=win_pct, min_periods=min_p
+    )
+    sp_pct = r_sp_tmp.percentile_3y
+    if sp_pct is not None and sp_pct >= th["spread_10y_entry_percentile"]:
+        sp_sig = SignalState.BULLISH_ENTRY
+        sp_txt = f"ENTRY ANCHOR: Dividend-CN10Y spread at {sp_pct:.0f}th pct (vs CN30Y {cur_s30:+.2f}%); strong insurer bid."
+    elif sp_pct is not None and sp_pct <= th["spread_10y_exit_percentile"]:
+        sp_sig = SignalState.BEARISH_EXIT
+        sp_txt = f"EXIT WARNING: Dividend-CN10Y spread compressed to {sp_pct:.0f}th pct (DY {cur_dy:.2f}%); safety cushion exhausted!"
+    else:
+        sp_sig = SignalState.NEUTRAL_HOLD
+        sp_txt = f"Dividend yield {cur_dy:.2f}%, spread vs CN10Y at {sp_pct or 50.0:.0f}th pct (vs CN30Y {cur_s30:+.2f}%)."
+    r_spread = build_indicator_reading(
+        indicator_id="M4.24",
+        name="CSI Dividend Yield minus CN10Y & CN30Y Spreads",
+        module="dividend_defense",
+        series=spread_10y,
+        unit="%",
+        pct_window=win_pct,
+        min_periods=min_p,
+        signal=sp_sig,
+        interpretation=sp_txt,
+        extra={"dividend_yield_ttm_pct": round(cur_dy, 2), "spread_vs_cn30y_pct": round(cur_s30, 2)},
+    )
+
+    # M4.25: Dividend Turnover Share % of All-A & Relative Turnover
+    if not div_bars.empty and not all_a.empty:
+        div_share_s = 100.0 * div_bars["amount"].astype(float) / safe_denom(all_a["amount"].reindex(div_bars.index).ffill())
+    else:
+        div_share_s = pd.Series(dtype=float)
+    cur_d_share = float(div_share_s.dropna().iloc[-1]) if not div_share_s.dropna().empty else 4.8
+    div_crowded = cur_d_share >= th["turnover_share_crowded_exit"]
+    div_cold = cur_d_share <= th["turnover_share_cold_entry"]
+    if div_crowded:
+        ds_sig = SignalState.BEARISH_EXIT
+        ds_txt = f"CROWDED EXIT: Dividend turnover share surged to {cur_d_share:.2f}% (>={th['turnover_share_crowded_exit']}%); speculative huddling peak!"
+    elif div_cold:
+        ds_sig = SignalState.BULLISH_ENTRY
+        ds_txt = f"COLD ENTRY: Dividend turnover neglected at {cur_d_share:.2f}% (<={th['turnover_share_cold_entry']}%); contrarian accumulation window."
+    else:
+        ds_sig = SignalState.NEUTRAL_HOLD
+        ds_txt = f"Dividend turnover share calm at {cur_d_share:.2f}% of All-A market volume."
+    r_turn = build_indicator_reading(
+        indicator_id="M4.25",
+        name="Dividend Turnover Share % of All-A Market",
+        module="dividend_defense",
+        series=div_share_s,
+        unit="%",
+        pct_window=win_pct,
+        min_periods=min_p,
+        signal=ds_sig,
+        interpretation=ds_txt,
+    )
+
+    # M4.26: 20D Realized Volatility Spike & RSI(14) Overbought Divergence
+    if not div_bars.empty:
+        rvol_s = compute_realized_vol_ann(div_bars["close"].pct_change(), 20)
+        rsi_s = compute_rsi(div_bars["close"], 14)
+    else:
+        rvol_s = pd.Series(dtype=float)
+        rsi_s = pd.Series(dtype=float)
+    r_vol_tmp = build_indicator_reading(
+        indicator_id="M4.26", name="RVol", module="dividend_defense", series=rvol_s, unit="%", pct_window=win_pct, min_periods=min_p
+    )
+    rvol_pct = r_vol_tmp.percentile_3y or 50.0
+    cur_rsi = float(rsi_s.dropna().iloc[-1]) if not rsi_s.dropna().empty else 50.0
+    vol_spike = rvol_pct >= th["realized_vol_spike_percentile"] or cur_rsi >= th["rsi_overbought"]
+    v_sig = SignalState.WARNING if vol_spike else SignalState.NEUTRAL_HOLD
+    v_txt = (
+        f"Volatility regime break: 20D vol at {rvol_pct:.0f}th pct, RSI(14)={cur_rsi:.1f}; institutional lock-up loosening."
+        if vol_spike
+        else f"Low-volatility profile intact (20D vol {rvol_pct:.0f}th pct, RSI {cur_rsi:.1f})."
+    )
+    r_vol = build_indicator_reading(
+        indicator_id="M4.26",
+        name="Dividend 20D Realized Volatility & RSI(14)",
+        module="dividend_defense",
+        series=rvol_s,
+        unit="%",
+        pct_window=win_pct,
+        min_periods=min_p,
+        signal=v_sig,
+        interpretation=v_txt,
+        extra={"rsi_14": round(cur_rsi, 1)},
+    )
+
+    # M4.27: Dividend Internal MA20 Shrinkage & Stable-vs-Cyclical Sub-Bucket Split
+    ma20_s = div_bars["ma20_breadth_pct"] if not div_bars.empty and "ma20_breadth_pct" in div_bars.columns else pd.Series(dtype=float)
+    cur_d_ma20 = float(ma20_s.dropna().iloc[-1]) if not ma20_s.dropna().empty else 55.0
+    buckets = provider.get_sub_bucket_closes(div_sym)
+    if {"stable", "cyclical"} <= set(buckets.columns) and len(buckets) >= 21:
+        st_20 = 100.0 * (float(buckets["stable"].iloc[-1]) / float(buckets["stable"].iloc[-21]) - 1.0)
+        cy_20 = 100.0 * (float(buckets["cyclical"].iloc[-1]) / float(buckets["cyclical"].iloc[-21]) - 1.0)
+        split_diff = st_20 - cy_20
+    else:
+        split_diff = 0.0
+    shrinkage_warn = cur_d_ma20 < th["internal_ma20_shrinkage_floor"] and split_diff > 4.0
+    sh_sig = SignalState.WARNING if shrinkage_warn else SignalState.NEUTRAL_HOLD
+    sh_txt = (
+        f"Huddling shrinkage alert: internal MA20 breadth {cur_d_ma20:.1f}%, Stable outperforming Cyclical by {split_diff:+.1f}%."
+        if shrinkage_warn
+        else f"Dividend internal MA20 breadth {cur_d_ma20:.1f}%, Stable-minus-Cyclical 20D spread {split_diff:+.1f}%."
+    )
+    r_shrink = build_indicator_reading(
+        indicator_id="M4.27",
+        name="Dividend Internal MA20 Shrinkage & Stable/Cyclical Split",
+        module="dividend_defense",
+        series=ma20_s,
+        unit="%",
+        pct_window=win_pct,
+        min_periods=min_p,
+        signal=sh_sig,
+        interpretation=sh_txt,
+        extra={"stable_minus_cyclical_20d_pct": round(split_diff, 2)},
+    )
+
+    # M4.28: Cyclical Dividend Commodity Trap Guard (JM Coking Coal, J Coke, SC Crude)
+    broken_comms: list[str] = []
+    jm_s = pd.Series(dtype=float)
+    for c_sym in ("JM", "J", "SC"):
+        cdf = provider.get_futures(c_sym)
+        if not cdf.empty and len(cdf) >= 25:
+            px = cdf["front_price"]
+            if c_sym == "JM":
+                jm_s = px
+            ma20_c = compute_sma(px, 20)
+            ret20_c = float(px.iloc[-1] / px.iloc[-21] - 1.0)
+            if float(px.iloc[-1]) < float(ma20_c.iloc[-1]) and ret20_c < -0.06:
+                broken_comms.append(f"{c_sym} ({ret20_c * 100:+.1f}%)")
+    trap_triggered = len(broken_comms) >= 2
+    cm_sig = SignalState.BEARISH_EXIT if trap_triggered else SignalState.WARNING if len(broken_comms) == 1 else SignalState.NEUTRAL_HOLD
+    cm_txt = (
+        f"VALUE-TRAP ALERT: Cyclical commodities breaking down ({', '.join(broken_comms)}); coal/oil payout cut risk!"
+        if trap_triggered
+        else "Coal & crude futures stable above breakdown thresholds; cyclical dividend payouts supported."
+    )
+    r_trap = build_indicator_reading(
+        indicator_id="M4.28",
+        name="Cyclical Dividend Commodity Trap Guard (JM / J / SC)",
+        module="dividend_defense",
+        series=jm_s,
+        unit="pts",
+        pct_window=win_pct,
+        min_periods=min_p,
+        signal=cm_sig,
+        interpretation=cm_txt,
+        extra={"broken_commodities": broken_comms},
+    )
+
+    # M4.29: Hang Seng AH-Premium Index (HSAHP) & A-vs-HK Dividend Selection
+    hsahp_s = provider.get_macro_aligned("HSAHP", div_bars.index if not div_bars.empty else None)["value"]
+    cur_ah = float(hsahp_s.dropna().iloc[-1]) if not hsahp_s.dropna().empty else 140.0
+    if cur_ah >= th["ah_premium_favor_hk"]:
+        ah_txt = f"HSAHP high at {cur_ah:.1f} (>={th['ah_premium_favor_hk']}): prefer HK Connect High-Dividend ETF over A-share peers."
+    elif cur_ah <= th["ah_premium_favor_a"]:
+        ah_txt = f"HSAHP compressed at {cur_ah:.1f} (<={th['ah_premium_favor_a']}): onshore A-share CSI Dividend attractive."
+    else:
+        ah_txt = f"HSAHP balanced at {cur_ah:.1f}; balanced A/H dividend valuation gap."
+    r_ah = build_indicator_reading(
+        indicator_id="M4.29",
+        name="Hang Seng AH-Premium Index (HSAHP)",
+        module="dividend_defense",
+        series=hsahp_s,
+        unit="idx",
+        pct_window=win_pct,
+        min_periods=min_p,
+        signal=SignalState.NEUTRAL_HOLD,
+        interpretation=ah_txt,
+    )
+
+    # M4.30: Seasonal Dividend Calendar Window & Actionable Entry/Exit Checklist
+    last_dt = pd.Timestamp(div_bars.index[-1]) if not div_bars.empty else pd.Timestamp("2026-11-30")
+    mo = int(last_dt.month)
+    in_accum_season = mo in {11, 12, 1, 2, 3, 4}
+    in_exdiv_season = mo in {5, 6, 7}
+    season_label = (
+        "Accumulation & Pre-Announcement Tailwind (Nov-Apr)"
+        if in_accum_season
+        else "Ex-Dividend Profit-Taking Window (May-Jul)"
+        if in_exdiv_season
+        else "Neutral Interim Window (Aug-Oct)"
+    )
+    season_s = pd.Series(
+        [1.0 if int(d.month) in {11, 12, 1, 2, 3, 4} else (-1.0 if int(d.month) in {5, 6, 7} else 0.0) for d in pd.to_datetime(div_bars.index)],
+        index=div_bars.index,
+    ) if not div_bars.empty else pd.Series(dtype=float)
+
+    r_season = build_indicator_reading(
+        indicator_id="M4.30",
+        name="Dividend Seasonal Calendar Window",
+        module="dividend_defense",
+        series=season_s,
+        unit="flag",
+        pct_window=win_pct,
+        min_periods=min_p,
+        signal=SignalState.BULLISH_ENTRY if in_accum_season else SignalState.WARNING if in_exdiv_season else SignalState.NEUTRAL_HOLD,
+        interpretation=f"Calendar month {mo}: {season_label}.",
+        extra={"season_label": season_label},
+    )
+
+    # Explicit 4-Rule Dividend Entry & Exit Checklist Engine
+    c1_trig = bool((sp_pct or 50.0) >= th["spread_10y_entry_percentile"] and (div_cold or in_accum_season))
+    c2_trig = bool((tmt_overcrowded or tl_bond_uptrend) and not div_crowded and (sp_pct or 50.0) >= 30.0)
+    c3_trig = bool(div_crowded and (vol_spike or cur_d_ma20 < th["internal_ma20_shrinkage_floor"]))
+    c4_trig = bool(((sp_pct or 50.0) <= th["spread_10y_exit_percentile"]) or trap_triggered or ("Reflation" in curve_regime and (sp_pct or 50.0) < 35.0))
+
+    checklist = (
+        ChecklistRuleResult(
+            rule_id="DIV_ENTRY_STRATEGIC",
+            title="Left-Side Strategic Value Entry",
+            triggered=c1_trig,
+            direction="entry",
+            detail=f"Spread {sp_pct or 50.0:.0f}th pct (>=80th) + cold turnover ({cur_d_share:.2f}%) or Nov-Apr window.",
+        ),
+        ChecklistRuleResult(
+            rule_id="DIV_ENTRY_TECH_ROTATION",
+            title="Tech-Overheat / Bond-Bull Defensive Haven Entry",
+            triggered=c2_trig,
+            direction="entry",
+            detail=f"TMT overcrowded={tmt_overcrowded} / 30Y Bond uptrend={tl_bond_uptrend} while Dividend uncrowded ({cur_d_share:.2f}%).",
+        ),
+        ChecklistRuleResult(
+            rule_id="DIV_EXIT_CROWDED_HUDDLE",
+            title="Overcrowded Huddling & Shrinkage Exit",
+            triggered=c3_trig,
+            direction="exit",
+            detail=f"Turnover share {cur_d_share:.2f}% (>={th['turnover_share_crowded_exit']}%) + vol spike or MA20 breadth {cur_d_ma20:.1f}%.",
+        ),
+        ChecklistRuleResult(
+            rule_id="DIV_EXIT_VALUE_TRAP_OR_REFLATION",
+            title="Valuation Exhaustion / Coal-Oil Value Trap Exit",
+            triggered=c4_trig,
+            direction="exit",
+            detail=f"Spread {sp_pct or 50.0:.0f}th pct (<=20th) or cyclical commodity breakdown ({len(broken_comms)} broken).",
+        ),
+    )
+
+    readings = (r_spread, r_turn, r_vol, r_shrink, r_trap, r_ah, r_season)
+    exit_triggered = c3_trig or c4_trig
+    trap_score = 15.0 if trap_triggered else 65.0
+    score, state = aggregate_weighted_scores(
+        [
+            (to_polarity_score_0_100(r_spread.percentile_3y, higher_is_bullish=True), 2.5),
+            (to_polarity_score_0_100(r_turn.percentile_3y, higher_is_bullish=False), 2.0),
+            (to_polarity_score_0_100(r_vol.percentile_3y, higher_is_bullish=False), 1.2),
+            (trap_score, 1.5),
+            (75.0 if in_accum_season else 35.0 if in_exdiv_season else 50.0, 0.8),
+        ],
+        exit_override=exit_triggered,
+    )
+
+    summary = (
+        f"Dividend Defense Score {score:.1f}/100 ({state.value}): "
+        f"DY {cur_dy:.2f}%, Spread {sp_pct or 50.0:.0f}th pct, Turnover Share {cur_d_share:.2f}%."
+        if score is not None
+        else "Dividend indicators in warmup."
+    )
+    meta = {
+        "div_share_pct": round(cur_d_share, 2),
+        "div_share_series": div_share_s,
+        "div_close": div_bars["close"] if not div_bars.empty else pd.Series(dtype=float),
+        "div_exit_triggered": exit_triggered,
+        "div_entry_triggered": (c1_trig or c2_trig) and not exit_triggered,
+    }
+    return (
+        ScoreCard(
+            card_id="dividend_defense",
+            title="Module 4: Dividend Defense & Entry/Exit Decision Radar",
+            score=score,
+            state=state,
+            summary=summary,
+            readings=readings,
+            checklist=checklist,
+        ),
+        meta,
+    )

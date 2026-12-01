@@ -18,16 +18,33 @@ from stocks_index.operators.breadth import compute_pct_above_ma
 class MarketDataProvider:
     """Provides clean canonical panels to indicator modules without exposing upstream scrapers."""
 
-    def __init__(self, store: SQLiteStore, universe: UniverseStore, max_staleness_days: int = 7) -> None:
+    def __init__(
+        self,
+        store: SQLiteStore,
+        universe: UniverseStore,
+        max_staleness_days: int = 7,
+        as_of_date: str | None = None,
+    ) -> None:
         self.store = store
         self.universe = universe
         self.max_staleness_days = max_staleness_days
+        self.as_of_ts: pd.Timestamp | None = pd.Timestamp(as_of_date) if as_of_date else None
+
+    def _clip_index(self, df: pd.DataFrame) -> pd.DataFrame:
+        if self.as_of_ts is None or df.empty:
+            return df
+        return df.loc[df.index <= self.as_of_ts]
+
+    def _clip_col(self, df: pd.DataFrame) -> pd.DataFrame:
+        if self.as_of_ts is None or df.empty:
+            return df
+        return df.loc[df["trade_date"] <= self.as_of_ts]
 
     def get_sse_dates(self) -> pd.DatetimeIndex:
-        mb = self.store.read_market_breadth()
+        mb = self._clip_index(self.store.read_market_breadth())
         if not mb.empty:
             return pd.DatetimeIndex(mb.index)
-        idx_df = self.store.read_index_bars(["000300.SH"])
+        idx_df = self._clip_col(self.store.read_index_bars(["000300.SH"]))
         if not idx_df.empty:
             return pd.DatetimeIndex(idx_df["trade_date"])
         return pd.DatetimeIndex([])
@@ -42,12 +59,12 @@ class MarketDataProvider:
 
         # 1. Check equity_bars first for individual equities
         if spec is None or spec.asset_class == AssetClass.EQUITY:
-            eq = self.store.read_equity_bars([symbol])
+            eq = self._clip_col(self.store.read_equity_bars([symbol]))
             if not eq.empty:
                 return self._format_equity_df(eq, price_mode=price_mode)
 
         # 2. Check index_bars (benchmarks, ETFs, or pre-indexed baskets)
-        idx_df = self.store.read_index_bars([symbol])
+        idx_df = self._clip_col(self.store.read_index_bars([symbol]))
         if not idx_df.empty and (spec is None or spec.asset_class != AssetClass.SECTOR_BASKET or not spec.members):
             return idx_df.set_index("trade_date").sort_index()
 
@@ -82,7 +99,7 @@ class MarketDataProvider:
         spec: AssetSpec,
         price_mode: Literal["adj_bwd", "raw"] = "adj_bwd",
     ) -> pd.DataFrame:
-        eq = self.store.read_equity_bars(spec.members)
+        eq = self._clip_col(self.store.read_equity_bars(spec.members))
         if eq.empty:
             return pd.DataFrame()
 
@@ -157,27 +174,27 @@ class MarketDataProvider:
         return pd.DataFrame(out)
 
     def get_broad_internals(self) -> pd.DataFrame:
-        return self.store.read_market_breadth()
+        return self._clip_index(self.store.read_market_breadth())
 
     def get_sw_sector_table(self) -> pd.DataFrame:
-        return self.store.read_sw_sector_daily()
+        return self._clip_col(self.store.read_sw_sector_daily())
 
     def get_futures(self, symbol: str) -> pd.DataFrame:
-        df = self.store.read_futures_daily([symbol])
+        df = self._clip_col(self.store.read_futures_daily([symbol]))
         if df.empty:
             return df
         return df.set_index("trade_date").sort_index()
 
     def get_industrial_backwardation_pct(self) -> pd.Series:
         ind_syms = ["CU", "AL", "RB", "HC", "FG", "SA", "MA", "TA", "JM", "SI"]
-        df = self.store.read_futures_daily(ind_syms)
+        df = self._clip_col(self.store.read_futures_daily(ind_syms))
         if df.empty:
             return pd.Series(dtype=float)
         piv = df.pivot(index="trade_date", columns="symbol", values="near_higher_than_far").sort_index()
         return 100.0 * piv.mean(axis=1)
 
     def get_options(self, underlying: str) -> pd.DataFrame:
-        df = self.store.read_options_daily([underlying])
+        df = self._clip_col(self.store.read_options_daily([underlying]))
         if df.empty:
             return df
         return df.set_index("trade_date").sort_index()
@@ -187,7 +204,7 @@ class MarketDataProvider:
         series_id: str,
         target_dates: pd.DatetimeIndex | None = None,
     ) -> pd.DataFrame:
-        raw = self.store.read_macro_series([series_id])
+        raw = self._clip_col(self.store.read_macro_series([series_id]))
         tgt = target_dates if target_dates is not None else self.get_sse_dates()
         if raw.empty or len(tgt) == 0:
             return pd.DataFrame({"value": np.nan, "is_stale": True}, index=tgt)
@@ -202,7 +219,7 @@ class MarketDataProvider:
         )
 
     def get_macro_raw(self, series_id: str) -> tuple[pd.Series, ExchangeCalendar]:
-        raw = self.store.read_macro_series([series_id])
+        raw = self._clip_col(self.store.read_macro_series([series_id]))
         if raw.empty:
             return pd.Series(dtype=float), ExchangeCalendar.SSE
         cal = ExchangeCalendar(str(raw["calendar"].iloc[0]))
