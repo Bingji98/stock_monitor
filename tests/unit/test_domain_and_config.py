@@ -110,7 +110,7 @@ def test_price_limit_flags_respect_board_st_ipo_and_raw_rounding() -> None:
 def test_asset_spec_validation_and_immutability() -> None:
     spec = AssetSpec(
         symbol="SECTOR:ROBOTICS",
-        name="人形机器人",
+        name="Humanoid Robotics",
         asset_class=AssetClass.SECTOR_BASKET,
         calendar=ExchangeCalendar.SSE,
         barbell_role=BarbellRole.WATCHLIST,
@@ -127,7 +127,7 @@ def test_asset_spec_validation_and_immutability() -> None:
 def test_warmup_scorecard_and_reading_representation() -> None:
     reading = IndicatorReading(
         indicator_id="M1.01",
-        name="全A股债风险溢价 ERP",
+        name="All-A Equity Risk Premium (ERP)",
         module="broad_market",
         raw_value=3.45,
         unit="%",
@@ -136,17 +136,17 @@ def test_warmup_scorecard_and_reading_representation() -> None:
         delta_5d=0.05,
         delta_20d=0.18,
         signal=SignalState.WARMUP,
-        interpretation="历史样本处于预热期",
+        interpretation="Insufficient lookback window (warmup)",
     )
     assert reading.trend_arrow == "↑"
     assert reading.signal == SignalState.WARMUP
 
     card = ScoreCard(
         card_id="broad",
-        title="大盘系统温度",
+        title="Broad Market Regime",
         score=None,
         state=SignalState.WARMUP,
-        summary="样本不足",
+        summary="Warmup period",
     )
     assert card.is_warmup is True
     assert RegimeAllocation.TECH_OFFENSE.value == "tech_offense"

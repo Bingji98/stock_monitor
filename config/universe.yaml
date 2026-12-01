@@ -8,7 +8,7 @@ benchmarks:
 assets:
   # --- Core Broad Benchmarks & Defensive Cash/Bond ETFs ---
   - symbol: "000985.CSI"
-    name: "中证全指 (全A代表)"
+    name: "CSI All-Share (All-A Proxy)"
     asset_class: "index"
     calendar: "SSE"
     barbell_role: "benchmark"
@@ -16,7 +16,7 @@ assets:
     tags: ["broad", "all_a"]
 
   - symbol: "000300.SH"
-    name: "沪深300"
+    name: "CSI 300"
     asset_class: "index"
     calendar: "SSE"
     barbell_role: "benchmark"
@@ -26,7 +26,7 @@ assets:
     option_underlying: "510300.SH"
 
   - symbol: "000852.SH"
-    name: "中证1000"
+    name: "CSI 1000"
     asset_class: "index"
     calendar: "SSE"
     barbell_role: "benchmark"
@@ -36,7 +36,7 @@ assets:
     option_underlying: "000852.SH"
 
   - symbol: "000688.SH"
-    name: "科创50"
+    name: "STAR 50"
     asset_class: "index"
     calendar: "SSE"
     barbell_role: "benchmark"
@@ -46,7 +46,7 @@ assets:
     option_underlying: "588000.SH"
 
   - symbol: "511090.SH"
-    name: "30年国债ETF"
+    name: "30Y China Treasury ETF"
     asset_class: "etf"
     calendar: "SSE"
     barbell_role: "hedge"
@@ -56,7 +56,7 @@ assets:
 
   # --- Hard Tech Offense Core Trio (AI, Computing Power/Optical, Semiconductor) ---
   - symbol: "SECTOR:SEMICONDUCTOR"
-    name: "半导体与国产算力芯片"
+    name: "Semiconductors & Domestic AI Chips"
     asset_class: "sector_basket"
     calendar: "SSE"
     barbell_role: "offense"
@@ -65,12 +65,12 @@ assets:
     benchmark: "000300.SH"
     etf_proxy: "588200.SH"
     option_underlying: "588000.SH"
-    sw_industry: "电子"
+    sw_industry: "Electronics"
     weighting: "free_float_mv"
     members: ["688981.SH", "688041.SH", "688012.SH", "002371.SZ"]
 
   - symbol: "SECTOR:COMPUTING"
-    name: "算力基础设施与光模块"
+    name: "Computing Infrastructure & Optical Modules"
     asset_class: "sector_basket"
     calendar: "SSE"
     barbell_role: "offense"
@@ -78,12 +78,12 @@ assets:
     tags: ["tmt", "hard_tech", "computing_power", "optical"]
     benchmark: "000300.SH"
     etf_proxy: "515880.SH"
-    sw_industry: "通信"
+    sw_industry: "Communications"
     weighting: "free_float_mv"
     members: ["300308.SZ", "300502.SZ", "603019.SH", "000977.SZ"]
 
   - symbol: "SECTOR:AI"
-    name: "AI大模型与软件应用"
+    name: "AI Foundation Models & Software Apps"
     asset_class: "sector_basket"
     calendar: "SSE"
     barbell_role: "offense"
@@ -91,13 +91,13 @@ assets:
     tags: ["tmt", "hard_tech", "ai", "software"]
     benchmark: "000300.SH"
     etf_proxy: "159819.SZ"
-    sw_industry: "计算机"
+    sw_industry: "Computers"
     weighting: "free_float_mv"
     members: ["002230.SZ", "688111.SH", "300418.SZ", "600588.SH"]
 
   # --- Dividend Defense Core (CSI Dividend & HK High-Dividend Reference) ---
   - symbol: "000922.CSI"
-    name: "中证红利"
+    name: "CSI Dividend Low-Vol"
     asset_class: "sector_basket"
     calendar: "SSE"
     barbell_role: "defense"
@@ -114,7 +114,7 @@ assets:
 
   # --- Sample Individual Watchlist Stocks (Extensible without affecting Barbell Core) ---
   - symbol: "688981.SH"
-    name: "中芯国际"
+    name: "SMIC (Foundry Leader)"
     asset_class: "equity"
     board: "STAR"
     calendar: "SSE"
@@ -125,7 +125,7 @@ assets:
     tags: ["foundry", "semiconductor"]
 
   - symbol: "300308.SZ"
-    name: "中际旭创"
+    name: "InnoLight Technology (Optical)"
     asset_class: "equity"
     board: "CHINEXT"
     calendar: "SSE"
@@ -136,7 +136,7 @@ assets:
     tags: ["optical_module", "computing_power"]
 
   - symbol: "600900.SH"
-    name: "长江电力"
+    name: "China Yangtze Power (Hydropower)"
     asset_class: "equity"
     board: "MAIN"
     calendar: "SSE"

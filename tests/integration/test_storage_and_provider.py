@@ -31,7 +31,7 @@ def test_sqlite_store_idempotent_upserts_and_universe_overrides(tmp_path: Path) 
     # Dynamically add a custom sector AND an individual stock without editing YAML
     robotics = AssetSpec(
         symbol="SECTOR:ROBOTICS",
-        name="人形机器人板块",
+        name="Humanoid Robotics Sector",
         asset_class=AssetClass.SECTOR_BASKET,
         calendar=ExchangeCalendar.SSE,
         barbell_role=BarbellRole.WATCHLIST,
@@ -41,7 +41,7 @@ def test_sqlite_store_idempotent_upserts_and_universe_overrides(tmp_path: Path) 
     )
     moutai = AssetSpec(
         symbol="600519.SH",
-        name="贵州茅台",
+        name="Kweichow Moutai",
         asset_class=AssetClass.EQUITY,
         calendar=ExchangeCalendar.SSE,
         barbell_role=BarbellRole.WATCHLIST,
@@ -70,7 +70,7 @@ def test_demo_source_ingests_and_basket_synthesizer_builds_sector_and_subbuckets
     uni.upsert_asset(
         AssetSpec(
             symbol="SECTOR:BIOTECH",
-            name="创新药板块",
+            name="Biotech & Innovative Pharma",
             asset_class=AssetClass.SECTOR_BASKET,
             barbell_role=BarbellRole.WATCHLIST,
             include_in_barbell=False,

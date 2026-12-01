@@ -57,9 +57,9 @@ def test_staleness_flag_triggers_beyond_max_gap() -> None:
 
 
 def test_cross_market_returns_accumulate_holiday_move_without_zero_padding() -> None:
-    # CN closes during a 3-day holiday (May 4-6) while US trades continuously
-    us_dates = pd.bdate_range("2026-05-01", "2026-05-08")
-    us_prices = pd.Series([100.0, 102.0, 105.0, 108.0, 110.0, 111.0], index=us_dates)
+    # CN closes during a 3-day holiday (May 4-6) while US trades continuously (with Apr 30 prior close)
+    us_dates = pd.bdate_range("2026-04-30", "2026-05-08")
+    us_prices = pd.Series([100.0, 101.0, 103.0, 106.0, 109.0, 111.0, 112.0], index=us_dates)
     cn_dates = pd.to_datetime(["2026-05-01", "2026-05-07", "2026-05-08"])
     cn_prices = pd.Series([3000.0, 3060.0, 3090.0], index=cn_dates)
 
