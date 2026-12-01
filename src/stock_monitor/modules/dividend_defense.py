@@ -14,6 +14,7 @@ from stock_monitor.domain.signals import ChecklistRuleResult, ScoreCard
 from stock_monitor.factors.scoring import aggregate_weighted_scores, build_indicator_reading
 from stock_monitor.operators.microstructure import compute_realized_vol_ann
 from stock_monitor.operators.normalization import (
+    rolling_percentile_causal,
     safe_denom,
     score_crowding_regime_0_100,
     to_polarity_score_0_100,
@@ -40,25 +41,33 @@ def evaluate_dividend_defense_module(
     cn10y = provider.get_macro_aligned("CN10Y", div_bars.index if not div_bars.empty else None)["value"]
     cn30y = provider.get_macro_aligned("CN30Y", div_bars.index if not div_bars.empty else None)["value"]
 
-    # M4.24: CSI Dividend Yield minus CN10Y & CN30Y Dual Spreads
+    # M4.24: CSI Dividend Yield minus CN10Y & CN30Y Dual Spreads + Absolute Yield Floor Gate
+    dy_pct: float | None = None
     if not div_bars.empty and "div_yield_ttm" in div_bars.columns:
         dy_s = div_bars["div_yield_ttm"].astype(float)
         spread_10y = dy_s - cn10y.reindex(div_bars.index).ffill()
         spread_30y = dy_s - cn30y.reindex(div_bars.index).ffill()
         cur_s30 = float(spread_30y.dropna().iloc[-1]) if not spread_30y.dropna().empty else 2.5
         cur_dy = float(dy_s.dropna().iloc[-1]) if not dy_s.dropna().empty else 5.0
+        dy_pct_s = rolling_percentile_causal(dy_s, window=win_pct, min_periods=min_p)
+        if not dy_pct_s.dropna().empty:
+            dy_pct = float(dy_pct_s.dropna().iloc[-1])
     else:
         spread_10y = pd.Series(dtype=float)
         cur_s30 = 2.5
         cur_dy = 5.0
 
+    dy_floor = float(th.get("div_yield_abs_entry_floor", 4.5))
     r_sp_tmp = build_indicator_reading(
         indicator_id="M4.24", name="Spread", module="dividend_defense", series=spread_10y, unit="%", pct_window=win_pct, min_periods=min_p
     )
     sp_pct = r_sp_tmp.percentile_3y
-    if sp_pct is not None and sp_pct >= th["spread_10y_entry_percentile"]:
+    if sp_pct is not None and sp_pct >= th["spread_10y_entry_percentile"] and cur_dy >= dy_floor:
         sp_sig = SignalState.BULLISH_ENTRY
-        sp_txt = f"ENTRY ANCHOR: Dividend-CN10Y spread at {sp_pct:.0f}th pct (vs CN30Y {cur_s30:+.2f}%); strong insurer bid."
+        sp_txt = f"ENTRY ANCHOR: Dividend-CN10Y spread at {sp_pct:.0f}th pct & DY {cur_dy:.2f}% (>={dy_floor:.1f}%, vs CN30Y {cur_s30:+.2f}%); strong insurer bid."
+    elif sp_pct is not None and sp_pct >= th["spread_10y_entry_percentile"] and cur_dy < dy_floor:
+        sp_sig = SignalState.NEUTRAL_HOLD
+        sp_txt = f"Spread wide ({sp_pct:.0f}th pct) on low bond yields, but absolute DY {cur_dy:.2f}% (<{dy_floor:.1f}% floor) is compressed; hold without chasing."
     elif sp_pct is not None and sp_pct <= th["spread_10y_exit_percentile"]:
         sp_sig = SignalState.BEARISH_EXIT
         sp_txt = f"EXIT WARNING: Dividend-CN10Y spread compressed to {sp_pct:.0f}th pct (DY {cur_dy:.2f}%); safety cushion exhausted!"
@@ -75,7 +84,11 @@ def evaluate_dividend_defense_module(
         min_periods=min_p,
         signal=sp_sig,
         interpretation=sp_txt,
-        extra={"dividend_yield_ttm_pct": round(cur_dy, 2), "spread_vs_cn30y_pct": round(cur_s30, 2)},
+        extra={
+            "dividend_yield_ttm_pct": round(cur_dy, 2),
+            "dividend_yield_pct_3y": round(dy_pct, 1) if dy_pct is not None else None,
+            "spread_vs_cn30y_pct": round(cur_s30, 2),
+        },
     )
 
     # M4.25: Dividend Turnover Share % of All-A & Relative Turnover
@@ -301,7 +314,11 @@ def evaluate_dividend_defense_module(
     )
 
     # Explicit 5-Rule Dividend Entry & Exit Checklist Engine
-    c1_trig = bool((sp_pct or 50.0) >= th["spread_10y_entry_percentile"] and (div_cold or in_accum_season))
+    c1_trig = bool(
+        (sp_pct or 50.0) >= th["spread_10y_entry_percentile"]
+        and cur_dy >= dy_floor
+        and (div_cold or in_accum_season)
+    )
     c2_trig = bool((tmt_overcrowded or tl_bond_uptrend) and not div_crowded and (sp_pct or 50.0) >= 30.0)
     c_dip_trig = golden_pit
     c3_trig = bool(div_crowded and (vol_spike or cur_d_ma20 < th["internal_ma20_shrinkage_floor"]))
@@ -352,9 +369,16 @@ def evaluate_dividend_defense_module(
     exit_triggered = c3_trig or c4_trig
     trap_score = 15.0 if trap_triggered else 65.0
     div_trend_up = not div_bars.empty and len(div_bars) >= 60 and float(div_bars["close"].iloc[-1]) >= float(div_bars["close"].iloc[-60:].mean())
+    sp_score = to_polarity_score_0_100(r_spread.percentile_3y, higher_is_bullish=True)
+    dy_score = to_polarity_score_0_100(dy_pct, higher_is_bullish=True)
+    yield_blend = (
+        0.65 * sp_score + 0.35 * dy_score
+        if (sp_score is not None and dy_score is not None)
+        else sp_score
+    )
     score, state = aggregate_weighted_scores(
         [
-            (to_polarity_score_0_100(r_spread.percentile_3y, higher_is_bullish=True), 2.5),
+            (yield_blend, 2.5),
             (score_crowding_regime_0_100(r_turn.percentile_3y, trend_up=div_trend_up), 2.0),
             (to_polarity_score_0_100(r_vol.percentile_3y, higher_is_bullish=False), 1.2),
             (trap_score, 1.5),

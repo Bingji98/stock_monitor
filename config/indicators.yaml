@@ -18,6 +18,8 @@ thresholds:
   broad:
     erp_bullish_pct: 80.0
     erp_bearish_pct: 20.0
+    pe_bullish_max_pct: 45.0
+    pe_bearish_min_pct: 75.0
     ma20_breadth_ice: 15.0
     ma20_breadth_overheat: 82.0
     trin_ma10_oversold: 1.35
@@ -50,6 +52,7 @@ thresholds:
   dividend:
     spread_10y_entry_percentile: 80.0
     spread_10y_exit_percentile: 20.0
+    div_yield_abs_entry_floor: 4.5
     turnover_share_cold_entry: 3.5
     turnover_share_crowded_exit: 7.8
     realized_vol_spike_percentile: 90.0

@@ -132,6 +132,8 @@ def build_template_params(cfg: AppConfig) -> dict[str, Any]:
         # Broad thresholds
         "erp_bullish_pct": th["broad"]["erp_bullish_pct"],
         "erp_bearish_pct": th["broad"]["erp_bearish_pct"],
+        "pe_bullish_max_pct": th["broad"].get("pe_bullish_max_pct", 45.0),
+        "pe_bearish_min_pct": th["broad"].get("pe_bearish_min_pct", 75.0),
         "ma20_breadth_ice": th["broad"]["ma20_breadth_ice"],
         "ma20_breadth_overheat": th["broad"]["ma20_breadth_overheat"],
         "trin_ma10_oversold": th["broad"]["trin_ma10_oversold"],
@@ -161,6 +163,7 @@ def build_template_params(cfg: AppConfig) -> dict[str, Any]:
         # Dividend thresholds
         "spread_10y_entry_percentile": th["dividend"]["spread_10y_entry_percentile"],
         "spread_10y_exit_percentile": th["dividend"]["spread_10y_exit_percentile"],
+        "div_yield_abs_entry_floor": th["dividend"].get("div_yield_abs_entry_floor", 4.5),
         "turnover_share_cold_entry": th["dividend"]["turnover_share_cold_entry"],
         "turnover_share_crowded_exit": th["dividend"]["turnover_share_crowded_exit"],
         "realized_vol_spike_percentile": th["dividend"]["realized_vol_spike_percentile"],

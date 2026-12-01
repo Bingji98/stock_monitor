@@ -123,6 +123,11 @@ def _fmt_zh_reading(r: dict[str, Any]) -> str:
     pct_str = f"近3年分位 {pct:.0f}%" if isinstance(pct, (int, float)) else "预热期"
     val_str = f"{raw:.2f}{unit}" if isinstance(raw, (int, float)) else "N/A"
 
+    if iid == "M1.01":
+        pe_v = ex.get("pe_ttm")
+        pe_p = ex.get("pe_percentile_3y")
+        pe_part = f"，中证全指官方PE_TTM={pe_v}倍（近3年分位 {pe_p:.0f}%）" if isinstance(pe_v, (int, float)) and isinstance(pe_p, (int, float)) else ""
+        return f"全A股债利差 ERP={val_str}（{pct_str}）{pe_part}，状态判定：{hint}。"
     if iid == "M1.03":
         return f"全A站上MA20={val_str}，MA60={ex.get('ma60_pct', '--')}%，MA200={ex.get('ma200_pct', '--')}%（{pct_str}，{hint}）。"
     if iid == "M2.09":
@@ -136,7 +141,9 @@ def _fmt_zh_reading(r: dict[str, Any]) -> str:
         subs = ex.get("sub_sector_shares_pct") or {}
         return f"TMT四行业成交额占全A {val_str}（{pct_str}，{hint}；细分占比：{subs}）。"
     if iid == "M4.24":
-        return f"股息率 {ex.get('dividend_yield_ttm_pct', '--')}%，减10Y国债利差 {val_str}（{pct_str}），减30Y国债利差 {ex.get('spread_vs_cn30y_pct', '--')}%（{hint}）。"
+        dy_p = ex.get("dividend_yield_pct_3y")
+        dy_p_str = f"（自身3Y分位 {dy_p:.0f}%）" if isinstance(dy_p, (int, float)) else ""
+        return f"实现滚动股息率 {ex.get('dividend_yield_ttm_pct', '--')}%{dy_p_str}，减10Y国债利差 {val_str}（{pct_str}），减30Y国债利差 {ex.get('spread_vs_cn30y_pct', '--')}%（{hint}）。"
     if iid == "M5.35":
         return (
             f"等风险预算基准配比为 {ex.get('risk_parity_tech_pct', '--')}% 科技 / {ex.get('risk_parity_dividend_pct', '--')}% 红利"

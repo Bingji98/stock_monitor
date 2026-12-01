@@ -58,7 +58,7 @@ class DashboardEngine:
         *,
         fast_incremental: bool = False,
     ) -> tuple[BarbellCockpitSnapshot, dict[str, Any]]:
-        days = int(self.cfg.ingest.get("default_lookback_days", 420))
+        days = int(self.cfg.ingest.get("default_lookback_days", 850))
         live_src = LiveMarketSource(lookback_bars=days)
         telemetry = live_src.sync_all(
             self.store,

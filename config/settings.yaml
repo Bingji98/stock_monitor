@@ -5,7 +5,7 @@ storage:
 ingest:
   default_source: "live"          # live | demo
   max_staleness_days: 7
-  default_lookback_days: 420
+  default_lookback_days: 850      # ~3.5 trading years covering 2023-2024 bear bottoms for full 750D percentiles
 
 server:
   host: "127.0.0.1"

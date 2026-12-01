@@ -490,35 +490,34 @@ ENTRIES_M3_M6: tuple[IndicatorDocSpec, ...] = (
             en="Core pricing anchor for Chinese insurance/pension OCI allocations: excess dividend yield over 10Y and 30Y sovereign bonds.",
         ),
         data_source=BiText(
-            zh="中证红利指数(000922.CSI)近12个月股息率(TTM) - 中债10年期(CN10Y)与30年期(CN30Y)国债收益率",
-            en="CSI Dividend (000922.CSI) TTM Dividend Yield minus China 10Y (CN10Y) and 30Y (CN30Y) Treasury Yields",
+            zh="中证指数官网直连：中证红利全收益(H00922) ÷ 价格指数(000922) 精确解算近244日实现股息率(TTM) - 中债10Y/30Y国债收益率",
+            en="CSIndex Exact Realized TTM Dividend Yield from Total-Return (H00922) vs Price (000922) minus CN10Y & CN30Y Yields",
         ),
         meaning=BiText(
             zh=(
-                "国内“资产荒”与利率中枢下行背景下，手握数万亿资金的保险、年金与银行理财把稳定高股息股票当作“类超长期高息固收资产”。"
-                "因此不能单看绝对股息率（4.5%还是5.5%），而必须看 **（股息率 - 10Y/30Y国债收益率）利差**：\n"
-                "• 利差处于近3年 **≥ {spread_10y_entry_percentile}%** 高分位时，红利相对长债性价比极高，险资逢低必买；\n"
-                "• 若红利股价被爆炒推高导致股息率暴跌、利差压缩至 **≤ {spread_10y_exit_percentile}%** 低分位时，红利失去类债保护垫，透支见顶。"
+                "本系统直接拉取中证指数公司官方发布的 **中证红利全收益指数(H00922)** 与 **价格指数(000922)**，利用除权缺口精确还原每日真实 12 个月现金股息率（废除粗略 PE 倒推）。"
+                "同时为防止超低国债利率虚增利差，引入**「利差分位 ≥ {spread_10y_entry_percentile}% + 绝对股息率 ≥ {div_yield_abs_entry_floor}%」双门槛保护**："
+                "只有当相对长债利差够厚、且中证红利自身绝对股息率不低于 {div_yield_abs_entry_floor}% 时才发出战略低吸信号。"
             ),
             en=(
-                "Under falling domestic interest rates, trillion-RMB insurance and pension funds price high-dividend stocks directly against 10Y/30Y government bonds. "
-                "A wide yield spread (≥{spread_10y_entry_percentile}th pct) attracts relentless institutional inflows; a compressed spread (≤{spread_10y_exit_percentile}th pct) warns that dividend stocks are overbid."
+                "Extracts exact daily realized trailing-12M cash dividend yield from CSIndex official Total-Return (H00922) vs Price (000922) series, "
+                "paired with a Dual Gate requiring BOTH Spread ≥ {spread_10y_entry_percentile}th pct AND absolute Dividend Yield ≥ {div_yield_abs_entry_floor}%."
             ),
         ),
         formula=BiText(
             zh=(
-                "Spread_10Y_t (%) = DivYield_TTM(000922.CSI)_t - Yield_CN10Y_t\n"
-                "Spread_30Y_t (%) = DivYield_TTM(000922.CSI)_t - Yield_CN30Y_t"
+                "Daily_Div_Pts_t = max(0, P_{t-1} × [ TR_t / TR_{t-1} - P_t / P_{t-1} ]),   DivYield_TTM_t (%) = 100 × Sum_{244D}(Daily_Div_Pts) / P_t\n"
+                "Spread_10Y_t (%) = DivYield_TTM_t - Yield_CN10Y_t,   Dual_Entry = (Spread_Pct3Y ≥ {spread_10y_entry_percentile}%) AND (DivYield_TTM_t ≥ {div_yield_abs_entry_floor}%)"
             ),
             en=(
-                "Spread_10Y_t (%) = DivYield_TTM(000922.CSI)_t - Yield_CN10Y_t\n"
-                "Spread_30Y_t (%) = DivYield_TTM(000922.CSI)_t - Yield_CN30Y_t"
+                "Daily_Div_Pts_t = max(0, P_{t-1} × [ TR_t / TR_{t-1} - P_t / P_{t-1} ]),   DivYield_TTM_t (%) = 100 × Sum_{244D}(Daily_Div_Pts) / P_t\n"
+                "Spread_10Y_t (%) = DivYield_TTM_t - Yield_CN10Y_t,   Dual_Entry = (Spread_Pct3Y ≥ {spread_10y_entry_percentile}%) AND (DivYield_TTM_t ≥ {div_yield_abs_entry_floor}%)"
             ),
         ),
         signals=SignalPlaybook(
             bullish=BiText(
-                zh="股息减10Y国债利差近3年分位 ≥ {spread_10y_entry_percentile}%（通常利差 > 3.2%~3.8%）：中长线极高安全边际配置区。",
-                en="10Y Yield Spread 3Y percentile ≥ {spread_10y_entry_percentile}%: Deep value cushion for long-term defensive allocation.",
+                zh="双门槛同时达标：股息减10Y国债利差分位 ≥ {spread_10y_entry_percentile}% **且** 中证红利绝对股息率 ≥ {div_yield_abs_entry_floor}%：险资高赔率配置区。",
+                en="Dual Gate Met: 10Y Spread 3Y Pct ≥ {spread_10y_entry_percentile}% AND Absolute Dividend Yield ≥ {div_yield_abs_entry_floor}%.",
             ),
             neutral=BiText(
                 zh="利差分位介于 {spread_10y_exit_percentile}% ~ {spread_10y_entry_percentile}%：底仓稳健持有收息。",
@@ -948,8 +947,8 @@ ENTRIES_M3_M6: tuple[IndicatorDocSpec, ...] = (
             en="Designed for core strategic accumulation: demands top-quintile yield compensation alongside uncrowded sentiment or seasonal tailwinds.",
         ),
         formula=BiText(
-            zh="Triggered = (Spread_10Y_Pct3Y ≥ {spread_10y_entry_percentile}%) AND [ (Div_Turnover_Share ≤ {turnover_share_cold_entry}%) OR (Month ∈ {11,12,1,2,3,4}) ]",
-            en="Triggered = (Spread_10Y_Pct3Y ≥ {spread_10y_entry_percentile}%) AND [ (Div_Turnover_Share ≤ {turnover_share_cold_entry}%) OR (Month ∈ {11,12,1,2,3,4}) ]",
+            zh="Triggered = (Spread_10Y_Pct3Y ≥ {spread_10y_entry_percentile}%) AND (DivYield_TTM ≥ {div_yield_abs_entry_floor}%) AND [ (Div_Turnover_Share ≤ {turnover_share_cold_entry}%) OR (Month ∈ {11,12,1,2,3,4}) ]",
+            en="Triggered = (Spread_10Y_Pct3Y ≥ {spread_10y_entry_percentile}%) AND (DivYield_TTM ≥ {div_yield_abs_entry_floor}%) AND [ (Div_Turnover_Share ≤ {turnover_share_cold_entry}%) OR (Month ∈ {11,12,1,2,3,4}) ]",
         ),
         signals=SignalPlaybook(
             bullish=BiText(zh="【已触发】：建立或加厚红利核心底仓。", en="[TRIGGERED]: Accumulate core Dividend Low-Vol position."),

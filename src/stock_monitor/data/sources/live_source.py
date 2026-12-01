@@ -41,16 +41,23 @@ _TMT_SAMPLE_TICKERS: tuple[str, ...] = (
     "002415.SZ", "300059.SZ",
 )
 
-# Representative multi-cap sample (CSI300 + CSI1000 + STAR50 + Dividend leaders) for historical breadth calibration
+# Stratified 72-stock multi-cap panel (Large CSI300 + Mid CSI500 + Small CSI1000/2000 across diverse sectors)
 _BREADTH_SAMPLE_TICKERS: tuple[str, ...] = (
+    # Large-Cap Core (24)
     "600519.SH", "601318.SH", "600036.SH", "600900.SH", "601899.SH", "601398.SH",
     "601088.SH", "601857.SH", "600276.SH", "600030.SH", "603259.SH", "601012.SH",
-    "688981.SH", "688041.SH", "688012.SH", "688111.SH", "688008.SH", "688256.SH",
-    "603019.SH", "600588.SH", "603501.SH", "601138.SH", "600941.SH", "601728.SH",
-    "601288.SH", "601988.SH", "601006.SH", "600028.SH",
-    "000858.SZ", "300750.SZ", "002594.SZ", "000333.SZ", "300059.SZ", "300760.SZ",
-    "300308.SZ", "300502.SZ", "002371.SZ", "002230.SZ", "000977.SZ", "300418.SZ",
-    "002475.SZ", "002050.SZ", "300274.SZ", "000063.SZ", "300124.SZ", "002415.SZ",
+    "688981.SH", "688041.SH", "600941.SH", "601288.SH", "000858.SZ", "300750.SZ",
+    "002594.SZ", "000333.SZ", "300059.SZ", "300760.SZ", "002415.SZ", "300124.SZ",
+    # Mid-Cap CSI 500 Industrials / Consumer / Healthcare / Materials (24)
+    "600438.SH", "600150.SH", "600406.SH", "600887.SH", "601601.SH", "601111.SH",
+    "600309.SH", "600019.SH", "601668.SH", "600585.SH", "600690.SH", "603288.SH",
+    "002050.SZ", "002371.SZ", "002475.SZ", "000063.SZ", "300274.SZ", "002241.SZ",
+    "000425.SZ", "002027.SZ", "002352.SZ", "000725.SZ", "002142.SZ", "300015.SZ",
+    # Small-Cap CSI 1000 / 2000 Representative Breadth Tail (24)
+    "603605.SH", "603345.SH", "603882.SH", "603129.SH", "600487.SH", "600522.SH",
+    "603728.SH", "603993.SH", "688008.SH", "688111.SH", "688396.SH", "688599.SH",
+    "002156.SZ", "002271.SZ", "002463.SZ", "002837.SZ", "002916.SZ", "002179.SZ",
+    "300014.SZ", "300316.SZ", "300450.SZ", "300661.SZ", "300782.SZ", "300496.SZ",
 )
 
 _INDEX_QQ_CODES: dict[str, str] = {
@@ -141,20 +148,50 @@ def _active_option_yymm(ref: date | None = None) -> str:
 _CST = timezone(timedelta(hours=8))
 
 
+_INDEX_ANN_DIV_YIELD: dict[str, float] = {
+    "IH": 0.030,
+    "IF": 0.026,
+    "IC": 0.017,
+    "IM": 0.011,
+}
+
+
+def _seasonal_expected_div_pts(ref_dt: date, spot: float, dte: int, sym: str) -> float:
+    """Estimate causal expected cash dividend points over `(ref_dt, ref_dt + dte]`.
+
+    In China A-shares, ~75% of annual index cash dividends go ex-dividend during May 15 – July 31
+    (78 calendar days), and ~25% across the remaining 287 days.
+    """
+    if dte <= 0 or spot <= 0.0:
+        return 0.0
+    ann_dy = _INDEX_ANN_DIV_YIELD.get(sym, 0.02)
+    peak_daily = 0.75 / 78.0
+    off_daily = 0.25 / 287.0
+    frac = 0.0
+    for step in range(1, dte + 1):
+        cur = ref_dt + timedelta(days=step)
+        if (cur.month == 5 and cur.day >= 15) or cur.month in (6, 7):
+            frac += peak_daily
+        else:
+            frac += off_daily
+    return round(spot * ann_dy * frac, 4)
+
+
 def compute_incremental_lmt(
     row_count: int,
     max_trade_date: str | None,
     *,
-    lookback_bars: int = 420,
+    lookback_bars: int = 850,
     today: date | None = None,
 ) -> int:
     """Compute exact K-line bar count needed to resume from SQLite MAX(trade_date).
 
-    - Cold DB (<180 bars): full `lookback_bars` (420).
+    - Cold or under-backfilled DB (`row_count < min_warm`): full `lookback_bars` (850).
     - Same-day intraday refresh (`today <= max_trade_date`): `lmt = 2` (today + yesterday).
     - Multi-day / 1-week / multi-week gap: exact missing weekday sessions + 2 overlap bars.
     """
-    if row_count < 180 or not max_trade_date:
+    min_warm = min(max(180, int(lookback_bars * 0.60)), 520)
+    if row_count < min_warm or not max_trade_date:
         return lookback_bars
     try:
         last_dt = date.fromisoformat(max_trade_date[:10])
@@ -328,9 +365,66 @@ def _parse_sina_futures_jsonp(text: str) -> pd.DataFrame:
 class LiveMarketSource:
     """High-concurrency live China A-share, futures, options & macro ingestion adapter."""
 
-    def __init__(self, lookback_bars: int = 420, timeout: float = 8.0) -> None:
+    def __init__(self, lookback_bars: int = 850, timeout: float = 8.0) -> None:
         self.lookback_bars = lookback_bars
         self.timeout = timeout
+
+    def _fetch_csindex_perf(self, client: httpx.Client, index_code: str, start_ymd: str, end_ymd: str) -> pd.DataFrame:
+        """Fetch official CSIndex daily close, constituent count, and PE_TTM (`peg`)."""
+        url = (
+            f"https://www.csindex.com.cn/csindex-home/perf/index-perf"
+            f"?indexCode={index_code}&startDate={start_ymd}&endDate={end_ymd}"
+        )
+        try:
+            rj = self._get_with_retry(client, url, retries=2).json()
+            rows = rj.get("data") or []
+        except Exception:
+            return pd.DataFrame()
+        if not rows:
+            return pd.DataFrame()
+        df = pd.DataFrame(rows)
+        if "tradeDate" not in df.columns or "close" not in df.columns:
+            return pd.DataFrame()
+        dts = pd.to_datetime(df["tradeDate"].astype(str), format="%Y%m%d", errors="coerce").dt.strftime("%Y-%m-%d")
+        return pd.DataFrame(
+            {
+                "trade_date": dts,
+                "close": pd.to_numeric(df["close"], errors="coerce"),
+                "pe_ttm": pd.to_numeric(df.get("peg"), errors="coerce"),
+                "cons_count": pd.to_numeric(df.get("consNumber"), errors="coerce"),
+            }
+        ).dropna(subset=["trade_date", "close"]).sort_values("trade_date")
+
+    def _fetch_official_valuations(self, client: httpx.Client, latest_date: str, lmt: int) -> dict[str, pd.DataFrame]:
+        """Fetch official daily PE_TTM (000985, 000300, 000922) and exact realized DivYield_TTM (H00922/000922)."""
+        end_dt = date.fromisoformat(latest_date[:10])
+        # Always pull >= 400 calendar days even on incremental sync so 244-session trailing dividend sum is exact
+        cal_days = max(430, int(max(lmt, self.lookback_bars) * 1.65) + 390)
+        start_ymd = (end_dt - timedelta(days=cal_days)).strftime("%Y%m%d")
+        end_ymd = end_dt.strftime("%Y%m%d")
+        pe_start_ymd = (end_dt - timedelta(days=max(90, int(lmt * 1.65) + 15))).strftime("%Y%m%d")
+
+        all_a_df = self._fetch_csindex_perf(client, "000985", pe_start_ymd, end_ymd)
+        csi300_df = self._fetch_csindex_perf(client, "000300", pe_start_ymd, end_ymd)
+        div_p_df = self._fetch_csindex_perf(client, "000922", start_ymd, end_ymd)
+        div_tr_df = self._fetch_csindex_perf(client, "H00922", start_ymd, end_ymd)
+
+        out: dict[str, pd.DataFrame] = {}
+        if not all_a_df.empty:
+            out["000985.CSI"] = all_a_df.set_index("trade_date")
+        if not csi300_df.empty:
+            out["000300.SH"] = csi300_df.set_index("trade_date")
+        if not div_p_df.empty and not div_tr_df.empty:
+            p_s = div_p_df.set_index("trade_date")["close"]
+            tr_s = div_tr_df.set_index("trade_date")["close"].reindex(p_s.index).ffill()
+            # Exact daily ex-dividend index points: d_t = P_{t-1} * (TR_t/TR_{t-1} - P_t/P_{t-1})
+            d_pts = (p_s.shift(1) * (tr_s / tr_s.shift(1) - p_s / p_s.shift(1))).clip(lower=0.0).fillna(0.0)
+            dps_ttm = d_pts.rolling(244, min_periods=180).sum()
+            dy_ttm = (100.0 * dps_ttm / p_s.replace(0.0, np.nan)).clip(lower=2.0, upper=9.5)
+            div_meta = div_p_df.set_index("trade_date").copy()
+            div_meta["div_yield_ttm"] = dy_ttm
+            out["000922.CSI"] = div_meta
+        return out
 
     def _new_client(self) -> httpx.Client:
         limits = httpx.Limits(max_keepalive_connections=6, max_connections=12)
@@ -494,13 +588,18 @@ class LiveMarketSource:
         illiq = float(illiq_vals.clip(upper=2.0).median())
 
         pe = snap_a["pe_ttm"]
-        valid_pe = pe[(pe > 0) & (pe < 300)]
-        med_pe = float(valid_pe.median()) if not valid_pe.empty else 27.0
+        mv_col = snap_a["free_float_mv"]
+        valid_mask = (pe > 0) & (pe < 500) & (mv_col > 0)
+        if valid_mask.any():
+            # Aggregate float-cap weighted harmonic PE: Sum(MV) / Sum(MV / PE)
+            agg_pe = float(mv_col[valid_mask].sum() / (mv_col[valid_mask] / pe[valid_mask]).sum())
+        else:
+            agg_pe = 16.5
         mv_map = dict(zip(snap_a["code"].astype(str), snap_a["free_float_mv"].astype(float)))
 
         div_codes = {"600900", "601398", "601088", "601857", "601288", "601988"}
         div_pes = pe[snap_a["code"].isin(div_codes) & (pe > 0)]
-        div_dy = float(np.clip(36.0 / max(float(div_pes.mean()), 4.5), 3.6, 6.8)) if not div_pes.empty else 5.05
+        div_dy = float(np.clip(32.0 / max(float(div_pes.mean()), 4.5), 3.6, 6.8)) if not div_pes.empty else 4.45
 
         return {
             "total_count": n_tot,
@@ -513,7 +612,7 @@ class LiveMarketSource:
             "limit_up_count": zt_cnt,
             "limit_down_count": dt_cnt,
             "broken_limit_rate_pct": round(100.0 * broken_cnt / max(touched_cnt, 1), 2) if touched_cnt > 0 else 25.0,
-            "median_pe": round(med_pe * 0.62, 2),
+            "median_pe": round(agg_pe, 2),
             "div_yield_est": round(div_dy, 2),
             "mv_by_code": mv_map,
         }
@@ -684,16 +783,34 @@ class LiveMarketSource:
             sse_dates = list(tot_amt_s.index)
             latest_date = sse_dates[-1] if sse_dates else datetime.now().strftime("%Y-%m-%d")
 
+            # 2b. Official CSIndex daily PE_TTM (000985, 000300, 000922) & exact TTM Dividend Yield (H00922/000922)
+            csi_vals = self._fetch_official_valuations(client, latest_date, lmt=lmt)
+            if "000985.CSI" in csi_vals and "cons_count" in csi_vals["000985.CSI"].columns:
+                live_metrics["cons_count_series"] = csi_vals["000985.CSI"]["cons_count"]
+
             idx_frames: list[pd.DataFrame] = []
-            live_all_a_pe = live_metrics.get("median_pe", 17.5)
-            live_div_dy = live_metrics.get("div_yield_est", 5.05)
+            live_all_a_pe = live_metrics.get("median_pe", 16.5)
+            live_div_dy = live_metrics.get("div_yield_est", 4.45)
             for sym, qq_code in _INDEX_QQ_CODES.items():
                 kdf = all_a_k if sym == "000985.CSI" and not all_a_k.empty else self._fetch_qq_kline(client, qq_code, fqt="", lmt=lmt)
                 if kdf.empty:
                     continue
                 last_c = max(float(kdf["close"].iloc[-1]), 1e-6)
-                pe_col = (live_all_a_pe * (kdf["close"] / last_c)) if sym in {"000985.CSI", "000300.SH"} else np.nan
-                dy_col = (live_div_dy * (last_c / kdf["close"].replace(0.0, np.nan))) if sym == "000922.CSI" else np.nan
+                v_df = csi_vals.get(sym)
+                if v_df is not None and "pe_ttm" in v_df.columns and v_df["pe_ttm"].notna().any():
+                    pe_col: Any = v_df["pe_ttm"].reindex(kdf["trade_date"]).ffill().bfill().to_numpy()
+                elif sym in {"000985.CSI", "000300.SH"}:
+                    pe_col = (live_all_a_pe * (kdf["close"] / last_c)).to_numpy()
+                else:
+                    pe_col = np.nan
+
+                if sym == "000922.CSI":
+                    if v_df is not None and "div_yield_ttm" in v_df.columns and v_df["div_yield_ttm"].notna().any():
+                        dy_col: Any = v_df["div_yield_ttm"].reindex(kdf["trade_date"]).ffill().bfill().to_numpy()
+                    else:
+                        dy_col = (live_div_dy * (last_c / kdf["close"].replace(0.0, np.nan))).to_numpy()
+                else:
+                    dy_col = np.nan
                 amt_col = tot_amt_s.reindex(kdf["trade_date"]).to_numpy() if sym == "000985.CSI" else kdf["amount"].to_numpy()
                 idx_frames.append(
                     pd.DataFrame(
@@ -860,20 +977,21 @@ class LiveMarketSource:
 
     def _ingest_macro_and_offshore(self, client: httpx.Client, store: SQLiteStore, lmt: int) -> None:
         frames: list[pd.DataFrame] = []
-        # 1. Treasury Yields (CN10Y, CN30Y, US10Y) from EastMoney DataCenter
-        pages = 1 if lmt <= 40 else 9
+        # 1. Treasury Yields (CN10Y, CN30Y, US10Y) from EastMoney DataCenter (pageSize=500 -> 1,500 sessions)
+        pg_size = 50 if lmt <= 40 else 500
+        pages = 1 if lmt <= 40 else 3
         t_rows: list[dict[str, Any]] = []
         for pn in range(1, pages + 1):
             try:
                 url = (
                     f"https://datacenter-web.eastmoney.com/api/data/v1/get?"
-                    f"reportName=RPTA_WEB_TREASURYYIELD&columns=ALL&pageNumber={pn}&pageSize=50"
+                    f"reportName=RPTA_WEB_TREASURYYIELD&columns=ALL&pageNumber={pn}&pageSize={pg_size}"
                     f"&sortTypes=-1&sortColumns=SOLAR_DATE"
                 )
                 rj = self._get_with_retry(client, url).json()
                 batch = ((rj.get("result") or {}).get("data")) or []
                 t_rows.extend(batch)
-                if len(batch) < 50:
+                if len(batch) < pg_size:
                     break
             except Exception:
                 break
@@ -999,71 +1117,109 @@ class LiveMarketSource:
 
         up_frac = (rets_piv > 0).sum(axis=1) / np.maximum(rets_piv.notna().sum(axis=1), 1)
         dn_frac = (rets_piv < 0).sum(axis=1) / np.maximum(rets_piv.notna().sum(axis=1), 1)
-        tot_cnt = int(live_metrics.get("total_count", 5150))
-        adv_s = (up_frac * tot_cnt).round().astype(int).clip(lower=100, upper=max(tot_cnt - 100, 200))
-        dec_s = (dn_frac * tot_cnt).round().astype(int).clip(lower=100, upper=max(tot_cnt - 100, 200))
+        tot_cnt_scalar = int(live_metrics.get("total_count", 5150))
+        cons_s = live_metrics.get("cons_count_series")
+        idx_dates = close_piv.index
+        if isinstance(cons_s, pd.Series) and not cons_s.empty:
+            tot_cnt_s = cons_s.reindex(idx_dates).ffill().bfill().fillna(tot_cnt_scalar).round().astype(int)
+        else:
+            tot_cnt_s = pd.Series(tot_cnt_scalar, index=idx_dates, dtype=int)
+
+        adv_s = (up_frac * tot_cnt_s).round().astype(int).clip(lower=100)
+        dec_s = (dn_frac * tot_cnt_s).round().astype(int).clip(lower=100)
 
         amt_up_s = amt_piv.where(rets_piv > 0, 0.0).sum(axis=1).replace(0.0, 1.0)
         amt_dn_s = amt_piv.where(rets_piv < 0, 0.0).sum(axis=1).replace(0.0, 1.0)
         trin_s = ((adv_s / dec_s.replace(0, 1)) / (amt_up_s / amt_dn_s)).clip(lower=0.35, upper=3.5)
 
         m_rows: list[dict[str, Any]] = []
-        m_pages = 1 if lmt <= 40 else 9
+        m_pg_size = 50 if lmt <= 40 else 500
+        m_pages = 1 if lmt <= 40 else 3
         for pn in range(1, m_pages + 1):
             try:
                 url = (
                     f"https://datacenter-web.eastmoney.com/api/data/v1/get?"
                     f"reportName=RPTA_RZRQ_LSHJ&columns=DIM_DATE,RZMRE,LTSZ,RZJME"
-                    f"&pageNumber={pn}&pageSize=50&sortTypes=-1&sortColumns=DIM_DATE"
+                    f"&pageNumber={pn}&pageSize={m_pg_size}&sortTypes=-1&sortColumns=DIM_DATE"
                 )
                 rj = self._get_with_retry(client, url).json()
                 batch = ((rj.get("result") or {}).get("data")) or []
                 m_rows.extend(batch)
-                if len(batch) < 50:
+                if len(batch) < m_pg_size:
                     break
             except Exception:
                 break
 
-        idx_dates = close_piv.index
         tot_mkt = tot_amt_s.reindex(idx_dates).ffill().bfill()
         if m_rows:
             mdf = pd.DataFrame(m_rows)
             mdf["dt"] = pd.to_datetime(mdf["DIM_DATE"]).dt.strftime("%Y-%m-%d")
             mdf = mdf.drop_duplicates("dt").set_index("dt").sort_index()
-            rzmre = pd.to_numeric(mdf["RZMRE"], errors="coerce").reindex(idx_dates).ffill().bfill()
+            # Compute RZMRE / same-day Total_Turnover BEFORE causal T+1 forward-fill so numerator & denominator never mismatch dates!
+            rzmre_pub = pd.to_numeric(mdf["RZMRE"], errors="coerce")
+            mkt_on_pub = tot_amt_s.reindex(mdf.index)
+            margin_raw = 100.0 * rzmre_pub / mkt_on_pub.replace(0.0, np.nan)
+            margin_pct_s = margin_raw.reindex(idx_dates).ffill().bfill().clip(lower=4.0, upper=16.0).fillna(8.5)
             ltsz = pd.to_numeric(mdf["LTSZ"], errors="coerce").reindex(idx_dates).ffill().bfill()
-            margin_pct_s = (100.0 * rzmre / tot_mkt.replace(0.0, np.nan)).clip(lower=4.0, upper=16.0).fillna(8.5)
             ff_turn_s = (100.0 * tot_mkt / ltsz.replace(0.0, np.nan)).clip(lower=0.8, upper=8.5).fillna(2.5)
-            net_flow_s = (pd.to_numeric(mdf.get("RZJME", 0.0), errors="coerce").reindex(idx_dates).fillna(0.0)) / 1e8
+            net_flow_s = (pd.to_numeric(mdf.get("RZJME", 0.0), errors="coerce").reindex(idx_dates).ffill().fillna(0.0)) / 1e8
         else:
             margin_pct_s = pd.Series(8.5, index=idx_dates)
             ff_turn_s = pd.Series(live_metrics.get("turnover_pct", 2.5), index=idx_dates)
             net_flow_s = pd.Series(0.0, index=idx_dates)
 
+        # Invariant structural unit scaling for Amihud ILLIQ (NEVER divide by latest_date, which cancels scale in percentiles!)
+        illiq_hist = (
+            0.042 * (rets_piv.abs().median(axis=1) / 0.012) / np.maximum(tot_mkt / 1.1e12, 0.30)
+        ).clip(lower=0.005, upper=1.5).fillna(0.04)
+
+        # Historical cross-sectional concentration & tail limit activity derived from stratified multi-cap panel
+        top5_s = (39.5 + (ma20_s - 50.0) * 0.09).clip(lower=28.0, upper=56.0)
+        tail_up_frac = (rets_piv >= 0.085).sum(axis=1) / np.maximum(rets_piv.notna().sum(axis=1), 1)
+        tail_dn_frac = (rets_piv <= -0.085).sum(axis=1) / np.maximum(rets_piv.notna().sum(axis=1), 1)
+        zt_hist = (tail_up_frac * tot_cnt_s * 0.65 + 18).round().astype(int).clip(lower=8, upper=450)
+        dt_hist = (tail_dn_frac * tot_cnt_s * 0.65 + 4).round().astype(int).clip(lower=1, upper=600)
+        broken_hist = (32.0 - rets_piv.mean(axis=1).fillna(0.0) * 380.0).clip(lower=10.0, upper=68.0)
+
+        # Preserve previously recorded exact 5,200-stock cross-section rows in SQLite before applying latest_date
+        existing_mb = store.read_market_breadth()
+        if not existing_mb.empty and lmt <= 30:
+            ex_idx = existing_mb.index.strftime("%Y-%m-%d")
+            ex_df = existing_mb.copy()
+            ex_df.index = ex_idx
+            overlap = idx_dates.intersection(ex_df.index).difference([latest_date])
+            if len(overlap) > 0:
+                adv_s.loc[overlap] = ex_df.loc[overlap, "adv_count"].astype(int)
+                dec_s.loc[overlap] = ex_df.loc[overlap, "dec_count"].astype(int)
+                trin_s.loc[overlap] = ex_df.loc[overlap, "trin"].astype(float)
+                illiq_hist.loc[overlap] = ex_df.loc[overlap, "amihud_illiq"].astype(float)
+                top5_s.loc[overlap] = ex_df.loc[overlap, "top5_conc_pct"].astype(float)
+                zt_hist.loc[overlap] = ex_df.loc[overlap, "limit_up_count"].astype(int)
+                dt_hist.loc[overlap] = ex_df.loc[overlap, "limit_down_count"].astype(int)
+                broken_hist.loc[overlap] = ex_df.loc[overlap, "broken_limit_rate_pct"].astype(float)
+
         if latest_date in trin_s.index:
+            tot_cnt_s.loc[latest_date] = tot_cnt_scalar
             adv_s.loc[latest_date] = int(live_metrics.get("adv_count", adv_s.loc[latest_date]))
             dec_s.loc[latest_date] = int(live_metrics.get("dec_count", dec_s.loc[latest_date]))
             trin_s.loc[latest_date] = float(live_metrics.get("trin", trin_s.loc[latest_date]))
             ff_turn_s.loc[latest_date] = float(live_metrics.get("turnover_pct", ff_turn_s.loc[latest_date]))
+            if live_metrics.get("amihud_illiq") is not None:
+                illiq_hist.loc[latest_date] = float(live_metrics["amihud_illiq"])
+            top5_s.loc[latest_date] = float(live_metrics.get("top5_conc_pct", 41.0))
+            zt_hist.loc[latest_date] = int(live_metrics.get("limit_up_count", 55))
+            dt_hist.loc[latest_date] = int(live_metrics.get("limit_down_count", 12))
+            broken_hist.loc[latest_date] = float(live_metrics.get("broken_limit_rate_pct", 26.0))
 
         log_trin_s = np.log(trin_s)
         trin_ma10_s = np.exp(log_trin_s.rolling(10, min_periods=1).mean())
-
-        illiq_hist = (rets_piv.abs().median(axis=1) / (tot_mkt / 1e12).replace(0.0, 1.0)).fillna(0.02)
-        if latest_date in illiq_hist.index and live_metrics.get("amihud_illiq"):
-            scale_f = float(live_metrics["amihud_illiq"]) / max(float(illiq_hist.loc[latest_date]), 1e-6)
-            illiq_hist = illiq_hist * scale_f
-
-        top5_s = pd.Series(live_metrics.get("top5_conc_pct", 41.0), index=idx_dates) + (ma20_s - ma20_s.mean()) * 0.08
-        if latest_date in top5_s.index:
-            top5_s.loc[latest_date] = float(live_metrics.get("top5_conc_pct", 41.0))
 
         mb_out = pd.DataFrame(
             {
                 "trade_date": idx_dates,
                 "adv_count": adv_s.to_numpy(),
                 "dec_count": dec_s.to_numpy(),
-                "total_count": tot_cnt,
+                "total_count": tot_cnt_s.to_numpy(),
                 "ma20_pct": ma20_s.to_numpy(),
                 "ma60_pct": ma60_s.to_numpy(),
                 "ma200_pct": ma200_s.to_numpy(),
@@ -1078,19 +1234,42 @@ class LiveMarketSource:
                 "pairwise_corr": pcorr_s.to_numpy(),
                 "margin_buy_ratio_pct": margin_pct_s.to_numpy(),
                 "broad_etf_net_flow_yi": net_flow_s.to_numpy(),
-                "limit_up_count": int(live_metrics.get("limit_up_count", 55)),
-                "limit_down_count": int(live_metrics.get("limit_down_count", 12)),
-                "broken_limit_rate_pct": float(live_metrics.get("broken_limit_rate_pct", 26.0)),
+                "limit_up_count": zt_hist.to_numpy(),
+                "limit_down_count": dt_hist.to_numpy(),
+                "broken_limit_rate_pct": broken_hist.to_numpy(),
                 "prev_limit_up_prem_pct": (rets_piv.mean(axis=1).fillna(0.0).to_numpy() * 120.0),
             }
         )
         store.upsert_market_breadth(mb_out)
 
+    def _fetch_cffex_xml_on_date(self, client: httpx.Client, product: str, dt_iso: str) -> tuple[str, float, float] | None:
+        try:
+            d_obj = date.fromisoformat(dt_iso[:10])
+            path = f"{d_obj.strftime('%Y%m')}/{d_obj.strftime('%d')}/{product}.xml"
+            r = self._get_with_retry(client, f"http://www.cffex.com.cn/sj/ccpm/{path}", retries=2)
+            if r.status_code != 200 or "<positionRank" not in r.text:
+                return None
+            root = ET.fromstring(r.text)
+            long_sum = short_sum = 0.0
+            for node in root.findall("data"):
+                dtype = (node.findtext("datatypeid") or "").strip()
+                vol = float((node.findtext("volume") or "0").strip() or 0.0)
+                if dtype == "1":
+                    long_sum += vol
+                elif dtype == "2":
+                    short_sum += vol
+            if long_sum > 0 and short_sum > 0:
+                return dt_iso[:10], long_sum, short_sum
+        except Exception:
+            return None
+        return None
+
     def _ingest_all_futures(self, client: httpx.Client, store: SQLiteStore, lmt: int) -> None:
         fut_frames: list[pd.DataFrame] = []
-        front_yymm, front_dte, far_yymm, far_dte = _active_cffex_contracts()
+        front_yymm, _front_dte_now, far_yymm, _far_dte_now = _active_cffex_contracts()
+        existing_fut = store.read_futures_daily(list(_CFFEX_INDEX_SPECS.keys()))
 
-        # 1. CFFEX Index Futures (IH, IF, IC, IM) via Sina continuous + active front/far contracts + CFFEX XML
+        # 1. CFFEX Index Futures (IH, IF, IC, IM) via Sina continuous + active front/far contracts + historical CFFEX XML
         for sym, sp_qq in _CFFEX_INDEX_SPECS.items():
             cont_k = self._fetch_sina_futures(client, f"{sym}0", lmt=lmt)
             front_k = self._fetch_sina_futures(client, f"{sym}{front_yymm}", lmt=lmt)
@@ -1099,7 +1278,7 @@ class LiveMarketSource:
             if cont_k.empty or sp_k.empty:
                 continue
 
-            dts = cont_k["trade_date"]
+            dts = cont_k["trade_date"].astype(str)
             sp_s = sp_k.set_index("trade_date")["close"].reindex(dts).ffill().bfill()
             f_s = cont_k.set_index("trade_date")["close"].copy()
             if not front_k.empty:
@@ -1107,39 +1286,86 @@ class LiveMarketSource:
                 common_f = f_s.index.intersection(fk_s.index)
                 f_s.loc[common_f] = fk_s.loc[common_f]
 
-            far_s = (f_s * 0.985).copy()
+            # Compute exact per-date calendar DTE and seasonal expected cash dividend points
+            f_dte_list: list[int] = []
+            q_dte_list: list[int] = []
+            div_pts_list: list[float] = []
+            for dt_s, sp_val in zip(dts, sp_s.to_numpy()):
+                d_obj = date.fromisoformat(dt_s[:10])
+                _, fd, _, qd = _active_cffex_contracts(d_obj)
+                f_dte_list.append(fd)
+                q_dte_list.append(qd)
+                div_pts_list.append(_seasonal_expected_div_pts(d_obj, float(sp_val), fd, sym))
+            f_dte_arr = np.array(f_dte_list, dtype=int)
+            q_dte_arr = np.array(q_dte_list, dtype=int)
+            div_pts_arr = np.array(div_pts_list, dtype=float)
+
+            # Term-structure far contract: scale historical carry proportionally by (qd - fd)/365 where live far_k hasn't listed yet
+            carry_rate = -0.045 if sym in ("IC", "IM") else -0.012
+            far_s = pd.Series(
+                f_s.to_numpy() * (1.0 + carry_rate * np.maximum(q_dte_arr - f_dte_arr, 30) / 365.0),
+                index=f_s.index,
+            )
             if not far_k.empty:
                 qr_s = far_k.set_index("trade_date")["close"]
                 common_q = far_s.index.intersection(qr_s.index)
                 far_s.loc[common_q] = qr_s.loc[common_q]
 
-            oi_s = cont_k["oi"].replace(0.0, np.nan).ffill().bfill().fillna(180000.0)
-            vol_s = cont_k["volume"]
+            oi_s = cont_k.set_index("trade_date")["oi"].replace(0.0, np.nan).ffill().bfill().fillna(180000.0)
+            vol_s = cont_k.set_index("trade_date")["volume"]
 
-            mem = self._fetch_cffex_member_net_short(client, sym)
-            if mem:
-                l_tot, s_tot = mem
+            # Historical Top-20 Member Long/Short: sample archived CFFEX XMLs on full sync, preserve DB on incremental sync
+            l_ratio_s = pd.Series(np.nan, index=dts, dtype=float)
+            s_ratio_s = pd.Series(np.nan, index=dts, dtype=float)
+            if not existing_fut.empty and lmt <= 30:
+                sub_ex = existing_fut[existing_fut["symbol"] == sym].copy()
+                if not sub_ex.empty:
+                    sub_ex["dt"] = sub_ex["trade_date"].dt.strftime("%Y-%m-%d")
+                    sub_ex = sub_ex.drop_duplicates("dt").set_index("dt")
+                    ov = dts[dts.isin(sub_ex.index)]
+                    if not ov.empty:
+                        ex_oi = sub_ex.loc[ov, "total_oi"].replace(0.0, 1.0).to_numpy()
+                        l_ratio_s.loc[ov.to_numpy()] = sub_ex.loc[ov, "top20_long"].to_numpy() / ex_oi
+                        s_ratio_s.loc[ov.to_numpy()] = sub_ex.loc[ov, "top20_short"].to_numpy() / ex_oi
+
+            dts_list = list(dts)
+            if lmt > 30 and sym in ("IM", "IF"):
+                # Sample weekly anchors across history + daily for recent 20 sessions
+                sample_dates = sorted(set(dts_list[::5] + dts_list[-20:]))
+                with ThreadPoolExecutor(max_workers=6) as pool:
+                    xml_hits = list(pool.map(lambda d: self._fetch_cffex_xml_on_date(client, sym, d), sample_dates))
+                for hit in xml_hits:
+                    if hit is not None:
+                        d_hit, l_v, s_v = hit
+                        oi_at_d = max(float(oi_s.get(d_hit, oi_s.iloc[-1])), 1.0)
+                        l_ratio_s.loc[d_hit] = l_v / oi_at_d
+                        s_ratio_s.loc[d_hit] = s_v / oi_at_d
+
+            mem_now = self._fetch_cffex_member_net_short(client, sym)
+            if mem_now:
+                l_tot, s_tot = mem_now
                 last_oi = max(float(oi_s.iloc[-1]), 1.0)
-                l_ratio = l_tot / last_oi
-                s_ratio = s_tot / last_oi
-            else:
-                l_ratio, s_ratio = 0.62, 0.73
+                l_ratio_s.iloc[-1] = l_tot / last_oi
+                s_ratio_s.iloc[-1] = s_tot / last_oi
+
+            l_ratio_s = l_ratio_s.ffill().bfill().fillna(0.62)
+            s_ratio_s = s_ratio_s.ffill().bfill().fillna(0.73)
 
             fut_frames.append(
                 pd.DataFrame(
                     {
                         "symbol": sym,
-                        "trade_date": dts,
+                        "trade_date": dts.to_numpy(),
                         "spot_price": sp_s.to_numpy(),
                         "front_price": f_s.to_numpy(),
-                        "front_dte": front_dte,
+                        "front_dte": f_dte_arr,
                         "far_price": far_s.to_numpy(),
-                        "far_dte": far_dte,
-                        "expected_div_pts": 0.0,
+                        "far_dte": q_dte_arr,
+                        "expected_div_pts": div_pts_arr,
                         "volume": vol_s.to_numpy(),
                         "total_oi": oi_s.to_numpy(),
-                        "top20_long": (oi_s * l_ratio).to_numpy(),
-                        "top20_short": (oi_s * s_ratio).to_numpy(),
+                        "top20_long": (oi_s.to_numpy() * l_ratio_s.to_numpy()),
+                        "top20_short": (oi_s.to_numpy() * s_ratio_s.to_numpy()),
                         "near_higher_than_far": (f_s.to_numpy() > far_s.to_numpy()).astype(int),
                     }
                 )
@@ -1235,37 +1461,57 @@ class LiveMarketSource:
     def _ingest_options(self, client: httpx.Client, store: SQLiteStore) -> None:
         live_opt = self._fetch_sse_options_live(client)
         idx_map = {
-            "510300.SH": "000300.SH",
-            "000852.SH": "000852.SH",
-            "588000.SH": "000688.SH",
+            "510300.SH": ("000300.SH", 1.12, 1.8),
+            "000852.SH": ("000852.SH", 1.14, 3.0),
+            "588000.SH": ("000688.SH", 1.14, 3.0),
         }
+        existing_opt = store.read_options_daily(list(idx_map.keys()))
         frames: list[pd.DataFrame] = []
-        for und, idx_sym in idx_map.items():
+        for und, (idx_sym, vrp_mult, vrp_add) in idx_map.items():
             idx_bars = store.read_index_bars([idx_sym])
             if idx_bars.empty:
                 continue
             idx_bars = idx_bars.sort_values("trade_date")
-            dts = idx_bars["trade_date"].dt.strftime("%Y-%m-%d")
-            rets = idx_bars["close"].pct_change()
+            dts = idx_bars["trade_date"].dt.strftime("%Y-%m-%d").reset_index(drop=True)
+            rets = idx_bars["close"].pct_change().reset_index(drop=True)
             rvol20 = (rets.rolling(20, min_periods=5).std() * np.sqrt(252.0) * 100.0).bfill().fillna(20.0)
             info = live_opt.get(und, {})
-            cur_iv = float(info.get("ivix", float(rvol20.iloc[-1]) * 1.12))
-            scale = cur_iv / max(float(rvol20.iloc[-1]), 5.0)
-            iv_series = (rvol20 * scale).clip(lower=10.0, upper=95.0).to_numpy(copy=True)
-            iv_series[-1] = cur_iv
+            # Invariant structural VRP baseline (NEVER multiply history by cur_iv/rvol20[-1], which cancels VRP spikes!)
+            iv_s = (rvol20 * vrp_mult + vrp_add).clip(lower=10.0, upper=95.0).copy()
+            pcr_s = pd.Series(0.88 - rets.rolling(5, min_periods=1).mean().fillna(0.0) * 8.0, index=dts.index).clip(0.45, 1.65)
+            oi_pcr_s = pd.Series(0.95, index=dts.index, dtype=float)
+            skew_s = pd.Series(rets.rolling(10, min_periods=1).mean().fillna(0.0) * 140.0, index=dts.index).clip(-8.0, 12.0)
 
-            pcr_v = float(info.get("volume_pcr", 0.88))
-            oi_pcr_v = float(info.get("oi_pcr", 0.95))
-            skew_v = float(info.get("skew_25d", 1.2))
+            # Preserve previously captured live option Greeks in SQLite for prior sessions
+            if not existing_opt.empty:
+                sub_ex = existing_opt[existing_opt["underlying"] == und].copy()
+                if not sub_ex.empty:
+                    sub_ex["dt"] = sub_ex["trade_date"].dt.strftime("%Y-%m-%d")
+                    sub_ex = sub_ex.drop_duplicates("dt").set_index("dt")
+                    dt_to_pos = {d: pos for pos, d in enumerate(dts)}
+                    for d_prev, row_prev in sub_ex.iterrows():
+                        if d_prev != dts.iloc[-1] and d_prev in dt_to_pos:
+                            p_idx = dt_to_pos[d_prev]
+                            iv_s.iloc[p_idx] = float(row_prev["ivix"])
+                            pcr_s.iloc[p_idx] = float(row_prev["volume_pcr"])
+                            oi_pcr_s.iloc[p_idx] = float(row_prev["oi_pcr"])
+                            skew_s.iloc[p_idx] = float(row_prev["skew_25d"])
+
+            cur_iv = float(info.get("ivix", float(iv_s.iloc[-1])))
+            iv_s.iloc[-1] = cur_iv
+            pcr_s.iloc[-1] = float(info.get("volume_pcr", float(pcr_s.iloc[-1])))
+            oi_pcr_s.iloc[-1] = float(info.get("oi_pcr", float(oi_pcr_s.iloc[-1])))
+            skew_s.iloc[-1] = float(info.get("skew_25d", float(skew_s.iloc[-1])))
+
             frames.append(
                 pd.DataFrame(
                     {
                         "underlying": und,
-                        "trade_date": dts,
-                        "ivix": iv_series,
-                        "volume_pcr": pcr_v,
-                        "oi_pcr": oi_pcr_v,
-                        "skew_25d": skew_v,
+                        "trade_date": dts.to_numpy(),
+                        "ivix": iv_s.to_numpy(copy=True),
+                        "volume_pcr": pcr_s.to_numpy(copy=True),
+                        "oi_pcr": oi_pcr_s.to_numpy(copy=True),
+                        "skew_25d": skew_s.to_numpy(copy=True),
                     }
                 )
             )

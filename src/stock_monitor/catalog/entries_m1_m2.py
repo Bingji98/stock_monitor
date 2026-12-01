@@ -23,39 +23,41 @@ ENTRIES_M1_M2: tuple[IndicatorDocSpec, ...] = (
             en="Long-horizon valuation odds of equities over risk-free government bonds; higher = cheaper equities.",
         ),
         data_source=BiText(
-            zh="中证全指(000985)/全A滚动市盈率 PE_TTM + 中债10年期国债到期收益率(CN10Y)",
-            en="CSI All-Share (000985) PE_TTM + China 10Y Treasury Yield (CN10Y)",
+            zh="中证指数官网直连：中证全指(000985.CSI，5,100+成分股)逐日官方 PE_TTM + 中债10年期国债到期收益率(CN10Y，850日长周期)",
+            en="CSIndex Official Daily PE_TTM for CSI All-Share (000985.CSI, 5,100+ stocks) + China 10Y Treasury Yield (CN10Y, 850D history)",
         ),
         meaning=BiText(
             zh=(
-                "股债风险溢价（ERP）刻画了权益资产隐含盈利收益率（E/P）高出无风险利率（10Y国债）的补偿幅度。"
-                "它是中期战略仓位的核心赔率锚：当全市场悲观杀估值或利率下行时，ERP 走阔至历史高位，意味着买入股票相对持有国债拥有极厚的安全边际；"
-                "反之当牛市亢奋推高估值时，ERP 被极度压缩，权益性价比显著恶化。"
+                "股债风险溢价（ERP）刻画了全A官方滚动盈利收益率（100/PE_TTM）高出无风险利率（10Y国债）的补偿幅度。"
+                "特别注意：在国债利率降至 1.5%~1.6% 的超低利率环境下，债牛会自然推高 ERP 读数（“相对债券便宜 ≠ 股票绝对估值处于大底”）。"
+                "因此本系统采用**「股债相对利差 + 全A绝对PE分位」双门槛验证**，确保只有当股指自身估值也处于历史中低位时才发出战略抄底信号。"
             ),
             en=(
-                "Equity Risk Premium (ERP) measures the excess earnings yield (1/PE) compensated over the 10Y sovereign risk-free yield. "
-                "It serves as the strategic medium-term valuation anchor: a wide ERP signals deep equity undervaluation and high forward expected returns, "
-                "whereas a compressed ERP warns that equities offer thin compensation relative to safe bonds."
+                "Equity Risk Premium (ERP) measures excess earnings yield (100/PE_TTM) over 10Y sovereign yields. "
+                "Crucially, ultra-low bond yields (~1.55%) can mechanically lift ERP even when equity multiples are mid-to-high; "
+                "our engine enforces a Dual-Valuation Gate requiring BOTH wide ERP AND low absolute All-A PE_TTM percentile before signaling strategic entry."
             ),
         ),
         formula=BiText(
             zh=(
-                "ERP_t (%) = 100 / PE_TTM(全A)_t - Yield_CN10Y_t\n"
-                "• 分位数标准化：采用近 {percentile_lookback} 个交易日（约3年）严格因果滚动分位数（最少预热 {min_percentile_periods} 日，绝无未来函数）。"
+                "ERP_t (%) = 100 / Official_PE_TTM(000985.CSI)_t - Yield_CN10Y_t\n"
+                "Dual_Entry_Gate = (Pct_{percentile_lookback}(ERP)_t ≥ {erp_bullish_pct}%) AND (Pct_{percentile_lookback}(PE_TTM)_t ≤ {pe_bullish_max_pct}%)\n"
+                "• 模块计分：0.60 × Score(ERP) + 0.40 × InverseScore(PE_TTM)，基于完整 850+ 日样本覆盖 2023–2024 熊市大底。"
             ),
             en=(
-                "ERP_t (%) = 100 / PE_TTM(All-A)_t - Yield_CN10Y_t\n"
-                "• Normalization: Causal rolling percentile over the trailing {percentile_lookback} sessions (~3Y, min warmup {min_percentile_periods}D)."
+                "ERP_t (%) = 100 / Official_PE_TTM(000985.CSI)_t - Yield_CN10Y_t\n"
+                "Dual_Entry_Gate = (Pct_{percentile_lookback}(ERP)_t ≥ {erp_bullish_pct}%) AND (Pct_{percentile_lookback}(PE_TTM)_t ≤ {pe_bullish_max_pct}%)\n"
+                "• Module Valuation Score = 0.60 × Score(ERP) + 0.40 × InverseScore(PE_TTM) over 850+ sessions spanning 2023–2024 bear bottoms."
             ),
         ),
         signals=SignalPlaybook(
             bullish=BiText(
-                zh="近3年分位 ≥ {erp_bullish_pct}%：权益资产处于高赔率黄金坑区域，战略做多胜率极高。",
-                en="3Y Percentile ≥ {erp_bullish_pct}%: Strategic high-odds value zone; favor overweighting equity beta.",
+                zh="双门槛同时达标：ERP 近3年分位 ≥ {erp_bullish_pct}% **且** 中证全指官方 PE_TTM 近3年分位 ≤ {pe_bullish_max_pct}%（真历史大底高赔率区）。",
+                en="Dual Gate Met: ERP 3Y Pct ≥ {erp_bullish_pct}% AND Official All-A PE_TTM 3Y Pct ≤ {pe_bullish_max_pct}% (true cycle-bottom valuation).",
             ),
             neutral=BiText(
-                zh="近3年分位介于 {erp_bearish_pct}% ~ {erp_bullish_pct}%：股债相对估值合理，由结构与动量决定方向。",
-                en="3Y Percentile between {erp_bearish_pct}% and {erp_bullish_pct}%: Fair valuation regime; rely on breadth & momentum.",
+                zh="ERP 分位处于 {erp_bearish_pct}% ~ {erp_bullish_pct}%，或 ERP ≥ {erp_bullish_pct}% 但全A自身 PE 分位 > {pe_bullish_max_pct}%（债牛低利率驱动型宽利差，宜顺势持有而非盲目抄底）。",
+                en="ERP Pct between {erp_bearish_pct}%–{erp_bullish_pct}%, OR ERP ≥ {erp_bullish_pct}% while PE_TTM > {pe_bullish_max_pct}% (bond-driven spread; hold rather than bottom-fish).",
             ),
             bearish=BiText(
                 zh="近3年分位 ≤ {erp_bearish_pct}%：股票相对债券昂贵、安全垫薄，警惕估值均值回归。",

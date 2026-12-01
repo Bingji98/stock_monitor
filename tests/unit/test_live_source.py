@@ -15,6 +15,7 @@ from stock_monitor.data.sources.live_source import (
     _active_cffex_contracts,
     _parse_qq_kline_payload,
     _parse_sina_futures_jsonp,
+    _seasonal_expected_div_pts,
     _ticker_to_qq_code,
     compute_incremental_lmt,
     evaluate_live_cache_policy,
@@ -158,6 +159,23 @@ class _FakeLiveHTTPClient:
             ]
             return _FakeResp(text=f"var _X=({json.dumps(items)});")
 
+        if "www.csindex.com.cn/csindex-home/perf/index-perf" in url:
+            long_dts = [d.strftime("%Y%m%d") for d in pd.bdate_range("2025-05-01", periods=320)]
+            is_tr = "indexCode=H00922" in url
+            rows = []
+            for i, d_ymd in enumerate(long_dts):
+                p_close = 5000.0 * (1.0 + 0.0004 * i)
+                tr_mult = 1.0 + 0.048 * (i / 244.0) if is_tr else 1.0
+                rows.append(
+                    {
+                        "tradeDate": d_ymd,
+                        "close": round(p_close * tr_mult, 2),
+                        "peg": round(14.5 + 0.008 * i, 2),
+                        "consNumber": 5050 + (i % 50),
+                    }
+                )
+            return _FakeResp(json_data={"code": "200", "data": rows})
+
         if "www.cffex.com.cn/sj/ccpm/" in url:
             xml_txt = """<?xml version="1.0" encoding="GBK"?>
             <positionRank>
@@ -178,6 +196,9 @@ def test_live_source_helpers_and_full_mocked_sync(tmp_path: Path, monkeypatch) -
 
     f_ym, f_dte, q_ym, q_dte = _active_cffex_contracts(date(2026, 12, 1))
     assert f_ym == "2612" and f_dte >= 15 and q_ym == "2703" and q_dte > f_dte
+    assert _seasonal_expected_div_pts(date(2026, 5, 20), 4000.0, 30, "IF") > _seasonal_expected_div_pts(
+        date(2026, 11, 20), 4000.0, 30, "IF"
+    )
 
     store = SQLiteStore(tmp_path / "live_unit.db")
     store.init_schema()

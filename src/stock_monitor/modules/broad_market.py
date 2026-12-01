@@ -16,6 +16,7 @@ from stock_monitor.operators.breadth import (
 )
 from stock_monitor.operators.microstructure import compute_bull_bear_vol_turnover_ratio
 from stock_monitor.operators.normalization import (
+    rolling_percentile_causal,
     safe_denom,
     score_crowding_regime_0_100,
     to_polarity_score_0_100,
@@ -32,10 +33,17 @@ def evaluate_broad_market_module(provider: MarketDataProvider, cfg: AppConfig) -
     min_p = cfg.windows.get("min_percentile_periods", 60)
     th = cfg.thresholds["broad"]
 
-    # M1.01: Equity Risk Premium (ERP = 100 / PE_TTM - CN10Y)
+    # M1.01: Equity Risk Premium (ERP = 100 / PE_TTM - CN10Y) with Dual Absolute PE_TTM Gate
+    pe_pct: float | None = None
+    cur_pe: float | None = None
     if not all_a.empty and "pe_ttm" in all_a.columns:
-        pe_s = all_a["pe_ttm"].reindex(mb.index).ffill()
+        pe_s = all_a["pe_ttm"].astype(float).reindex(mb.index).ffill()
         erp_s = (100.0 / safe_denom(pe_s)) - cn10y.reindex(mb.index).ffill()
+        if not pe_s.dropna().empty:
+            cur_pe = float(pe_s.dropna().iloc[-1])
+            pe_pct_s = rolling_percentile_causal(pe_s, window=win_pct, min_periods=min_p)
+            if not pe_pct_s.dropna().empty:
+                pe_pct = float(pe_pct_s.dropna().iloc[-1])
     else:
         erp_s = pd.Series(dtype=float)
 
@@ -49,16 +57,27 @@ def evaluate_broad_market_module(provider: MarketDataProvider, cfg: AppConfig) -
         min_periods=min_p,
     )
     erp_pct = r_erp.percentile_3y
+    pe_max_bull = float(th.get("pe_bullish_max_pct", 45.0))
     if erp_pct is not None:
-        if erp_pct >= th["erp_bullish_pct"]:
+        if erp_pct >= th["erp_bullish_pct"] and (pe_pct is None or pe_pct <= pe_max_bull):
             erp_sig = SignalState.BULLISH_ENTRY
-            erp_txt = f"Equities deeply cheap vs 10Y bonds ({erp_pct:.0f}th pct); high strategic equity anchor."
+            erp_txt = (
+                f"Dual valuation cheap: ERP at {erp_pct:.0f}th pct & All-A PE {cur_pe or 0.0:.2f}x "
+                f"({pe_pct if pe_pct is not None else 0.0:.0f}th pct <= {pe_max_bull:.0f}%); high strategic odds."
+            )
+        elif erp_pct >= th["erp_bullish_pct"] and pe_pct is not None and pe_pct > pe_max_bull:
+            erp_sig = SignalState.NEUTRAL_HOLD
+            erp_txt = (
+                f"ERP wide ({erp_pct:.0f}th pct) on low CN10Y yields, but All-A PE {cur_pe or 0.0:.2f}x sits at "
+                f"{pe_pct:.0f}th pct (>{pe_max_bull:.0f}%); hold rather than bottom-fish."
+            )
         elif erp_pct <= th["erp_bearish_pct"]:
             erp_sig = SignalState.BEARISH_EXIT
-            erp_txt = f"ERP compressed ({erp_pct:.0f}th pct); poor equity risk-reward vs bonds."
+            erp_txt = f"ERP compressed ({erp_pct:.0f}th pct, PE {cur_pe or 0.0:.2f}x); poor equity risk-reward vs bonds."
         else:
             erp_sig = SignalState.NEUTRAL_HOLD
-            erp_txt = f"ERP at {erp_pct:.0f}th 3Y percentile; neutral medium-term valuation anchor."
+            pe_note = f", All-A PE {cur_pe:.2f}x ({pe_pct:.0f}th pct)" if (cur_pe is not None and pe_pct is not None) else ""
+            erp_txt = f"ERP at {erp_pct:.0f}th 3Y percentile{pe_note}; balanced medium-term valuation anchor."
         r_erp = build_indicator_reading(
             indicator_id="M1.01",
             name="All-A Equity Risk Premium (ERP)",
@@ -69,6 +88,10 @@ def evaluate_broad_market_module(provider: MarketDataProvider, cfg: AppConfig) -
             min_periods=min_p,
             signal=erp_sig,
             interpretation=erp_txt,
+            extra={
+                "pe_ttm": round(cur_pe, 2) if cur_pe is not None else None,
+                "pe_percentile_3y": round(pe_pct, 1) if pe_pct is not None else None,
+            },
         )
 
     # M1.02: A-Share Adjusted Log-TRIN & 10D TRIN MA (Contrarian Capitulation Gauge)
@@ -329,9 +352,16 @@ def evaluate_broad_market_module(provider: MarketDataProvider, cfg: AppConfig) -
 
     readings = (r_erp, r_trin, r_breadth, r_mcc, r_nh, r_liq, r_conc, r_mrg, r_bb, r_zbt)
     bull_trend = cur_ma200 >= 50.0
+    erp_score = to_polarity_score_0_100(r_erp.percentile_3y, higher_is_bullish=True)
+    inv_pe_score = to_polarity_score_0_100(pe_pct, higher_is_bullish=False)
+    val_blend = (
+        0.60 * erp_score + 0.40 * inv_pe_score
+        if (erp_score is not None and inv_pe_score is not None)
+        else erp_score
+    )
     score, state = aggregate_weighted_scores(
         [
-            (to_polarity_score_0_100(r_erp.percentile_3y, higher_is_bullish=True), 2.2),
+            (val_blend, 2.2),
             (to_polarity_score_0_100(r_trin.percentile_3y, higher_is_bullish=True), 1.3),
             (score_crowding_regime_0_100(r_breadth.percentile_3y, trend_up=bull_trend), 1.5),
             (to_polarity_score_0_100(r_mcc.percentile_3y, higher_is_bullish=True), 1.0),
