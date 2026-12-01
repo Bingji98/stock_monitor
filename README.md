@@ -57,21 +57,28 @@ stock_monitor/
 │   │       ├── live_source.py     # 多源并发实盘同步 + 智能 TTL/休市策略 + 动态断点续传
 │   │       └── demo_source.py     # 离线极端行情压力测试生成器（CLI 演练用）
 │   ├── modules/                   # 模块 1–5 独立量化评估器
+│   ├── catalog/                   # ★ 指标解释与计算公式单一事实源百科引擎（动态插值 YAML 阈值）
+│   │   ├── schema.py              # 双语指标规格、信号剧本与配置参数渲染器
+│   │   ├── entries_m1_m2.py       # 模块 1–2（大盘宽度与聪明钱）双语详解与公式
+│   │   └── entries_m3_m6.py       # 模块 3–6（硬科技、红利5条规则、哑铃与合成流水线）详解
 │   ├── engine/runner.py           # 全局快照编排引擎 DashboardEngine
-│   ├── i18n.py                    # 后端指标名称、解读与清单双语本地化引擎
+│   ├── i18n.py                    # 后端指标名称（自动派生自 catalog）、解读与清单本地化
 │   └── web/
-│       ├── app.py                 # Starlette REST API 服务（含安全校验与缓存路由）
+│       ├── app.py                 # Starlette REST API 服务（含 /guide 与 /api/v1/catalog）
 │       └── static/
-│           ├── index.html         # 响应式驾驶舱页面骨架
+│           ├── index.html         # 实盘量化驾驶舱主页（支持卡片级 #锚点 跳转指标原理）
+│           ├── guide.html         # ★ 中英双语指标解释与计算公式百科专页（/guide）
 │           ├── styles.css         # 深色量化终端视觉样式与悬浮卡片动画
 │           └── js/                # ★ 前端 ES Module 模组化架构
 │               ├── dom.js         # 安全 DOM/SVG 构造与日期/数值格式化工具
-│               ├── i18n.js        # 前端中英双语词典
+│               ├── lang.js        # 跨页面/跨标签页共享中英双语状态同步总线
+│               ├── i18n.js        # 前端驾驶舱与百科页中英双语词典
 │               ├── chart_engine.js        # ★ 核心两阶段交互图表引擎（Draw + Interact）
 │               ├── charts/
 │               │   ├── rrg_chart.js       # 2D 多轨迹交互旋转图（JdK RRG）
 │               │   ├── time_series_chart.js # 通用 1D 时序/剪刀差交互走势图
 │               │   └── sparkline_chart.js # 40 项指标卡片交互式迷你走势图
+│               ├── guide.js       # 指标解释百科页搜索、极性筛选与锚点高亮控制器
 │               └── main.js        # 状态协调、API 通信与面板渲染主入口
 └── tests/                         # 单元与端到端集成测试（语句覆盖率 > 92%）
 ```
@@ -87,7 +94,7 @@ stock_monitor/
 ```bash
 .venv/bin/stock_monitor serve --host 127.0.0.1 --port 8050
 ```
-浏览器打开 **http://127.0.0.1:8050** 即可查看实时量化驾驶舱。
+浏览器打开 **http://127.0.0.1:8050** 即可查看实时量化驾驶舱；点击右上角 **「📖 指标解释」**（或任意指标卡片上的 **「指标原理 ↗」**，直达 **http://127.0.0.1:8050/guide**）可查阅全部 47 项指标/规则的中英双语计算公式、经济含义、实盘信号阈值与防踩坑指南。
 
 ### 2. 命令行同步与状态查看
 ```bash

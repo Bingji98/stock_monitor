@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>指标解释与计算公式百科 | A-Share Quant Cockpit</title>
+  <link rel="stylesheet" href="/static/styles.css?v=mod3" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-badge">FORMULA &amp; GUIDE</span>
+      <div>
+        <h1 id="guide-title">全景量化指标解释与计算公式百科</h1>
+        <p id="guide-subtitle" class="subtitle">覆盖 6 大模块 • 40 项核心指标 + 5 条红利进退规则 + 2 套板块/个股合成模型</p>
+      </div>
+    </div>
+    <div class="controls">
+      <span id="guide-asof-badge" class="sync-badge">●</span>
+      <a id="back-cockpit-link" href="/" class="btn-nav-guide">← 返回实盘看板</a>
+      <div class="lang-switch" role="group" aria-label="Language Switch">
+        <button id="lang-zh-btn" type="button" class="lang-btn">中文</button>
+        <button id="lang-en-btn" type="button" class="lang-btn">EN</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Three Engineering Pillars Banner -->
+    <section class="panel">
+      <div class="panel-head">
+        <h3 id="hdr-methodology">系统底层三大工程与防未来函数准则</h3>
+      </div>
+      <div id="methodology-grid" class="method-grid"></div>
+    </section>
+
+    <!-- Sticky Search, Module & Polarity Filter Bar -->
+    <section class="panel guide-filter-bar">
+      <div class="guide-search-row">
+        <input
+          id="guide-search-input"
+          type="search"
+          class="guide-search-input"
+          placeholder="搜索指标编号、名称、公式或研判关键词..."
+          aria-label="Search Indicators"
+        />
+        <select id="guide-polarity-select" aria-label="Polarity Filter"></select>
+        <span id="guide-count-badge" class="muted-meta"></span>
+      </div>
+      <div id="guide-module-tabs" class="tab-bar" role="tablist"></div>
+    </section>
+
+    <!-- Module Sections & Indicator Deep-Dive Cards -->
+    <div id="guide-catalog-root" class="guide-sections"></div>
+  </main>
+
+  <script type="module" src="/static/js/guide.js?v=mod3"></script>
+</body>
+</html>

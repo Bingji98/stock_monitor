@@ -15,6 +15,7 @@ from starlette.responses import HTMLResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
+from stock_monitor.catalog import render_catalog
 from stock_monitor.config import AppConfig, load_app_config
 from stock_monitor.data.sources.live_source import evaluate_live_cache_policy
 from stock_monitor.data.sqlite_store import SQLiteStore, sanitize_for_json
@@ -161,6 +162,19 @@ def create_app(
     async def index_page(_request: Request) -> HTMLResponse:
         html = (static_dir / "index.html").read_text(encoding="utf-8")
         return HTMLResponse(html)
+
+    async def guide_page(_request: Request) -> HTMLResponse:
+        html = (static_dir / "guide.html").read_text(encoding="utf-8")
+        return HTMLResponse(html)
+
+    async def catalog_api(request: Request) -> SafeJSONResponse:
+        lang = request.query_params.get("lang", "zh").strip().lower()
+        lang_norm = "zh" if lang.startswith("zh") else "en"
+        scen = state_box["active_scenario"]
+        raw_snap = store.load_latest_cockpit_snapshot(scenario=scen) or store.load_latest_cockpit_snapshot()
+        loc_snap = localize_snapshot(raw_snap, lang_norm) if raw_snap is not None else None
+        payload = render_catalog(cfg, lang=lang_norm, snapshot_dict=loc_snap)
+        return SafeJSONResponse(payload)
 
     async def health_api(_request: Request) -> SafeJSONResponse:
         return SafeJSONResponse(
@@ -348,7 +362,9 @@ def create_app(
 
     routes = [
         Route("/", endpoint=index_page, methods=["GET"]),
+        Route("/guide", endpoint=guide_page, methods=["GET"]),
         Route("/api/v1/health", endpoint=health_api, methods=["GET"]),
+        Route("/api/v1/catalog", endpoint=catalog_api, methods=["GET"]),
         Route("/api/v1/scenarios", endpoint=scenarios_api, methods=["GET"]),
         Route("/api/v1/sync", endpoint=sync_live_api, methods=["POST"]),
         Route("/api/v1/cockpit", endpoint=cockpit_api, methods=["GET"]),

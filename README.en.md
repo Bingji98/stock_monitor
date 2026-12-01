@@ -55,21 +55,28 @@ stock_monitor/
 │   │       ├── live_source.py     # Concurrent live ingestion + Smart TTL/off-hours cache + MAX(trade_date) resume
 │   │       └── demo_source.py     # Offline stress-test scenario generator for CLI verification
 │   ├── modules/                   # Evaluators for Modules 1–5
+│   ├── catalog/                   # ★ Single-source-of-truth Bilingual Indicator Encyclopedia
+│   │   ├── schema.py              # Typed doc specs, signal playbooks & live YAML threshold interpolation
+│   │   ├── entries_m1_m2.py       # Bilingual formulas & intuition for Modules 1–2
+│   │   └── entries_m3_m6.py       # Bilingual formulas & intuition for Modules 3–6 & Checklist rules
 │   ├── engine/runner.py           # DashboardEngine snapshot orchestrator
-│   ├── i18n.py                    # Backend EN/ZH localization engine
+│   ├── i18n.py                    # Backend EN/ZH localization engine (derived from catalog)
 │   └── web/
-│       ├── app.py                 # Starlette ASGI REST API & smart cache controller
+│       ├── app.py                 # Starlette ASGI REST API (/guide & /api/v1/catalog)
 │       └── static/
-│           ├── index.html         # Responsive Quant Cockpit SPA shell
+│           ├── index.html         # Responsive Quant Cockpit shell with #anchor deep-links
+│           ├── guide.html         # ★ Bilingual Indicator Encyclopedia & Formula Guide (/guide)
 │           ├── styles.css         # Dark terminal styling & GPU-composited tooltip classes
 │           └── js/                # ★ Modular ES-Module Frontend
 │               ├── dom.js         # XSS-safe DOM/SVG builders & session-date resolvers
-│               ├── i18n.js        # Bilingual UI & chart dictionary
+│               ├── lang.js        # Shared cross-page / cross-tab ZH|EN language state bus
+│               ├── i18n.js        # Bilingual UI, chart & encyclopedia dictionary
 │               ├── chart_engine.js        # ★ Two-stage interactive SVG framework (Draw + Interact)
 │               ├── charts/
 │               │   ├── rrg_chart.js       # 2D multi-trajectory JdK RRG module
 │               │   ├── time_series_chart.js # Reusable 1D time-series & Barbell Scissors module
 │               │   └── sparkline_chart.js # Interactive mini-sparkline module for all 40 indicators
+│               ├── guide.js       # Encyclopedia search, polarity filter & hash highlight controller
 │               └── main.js        # State coordinator, API client & panel renderers
 └── tests/                         # Unit & end-to-end integration tests (>92% statement coverage)
 ```
@@ -84,7 +91,7 @@ stock_monitor/
 ```bash
 .venv/bin/stock_monitor serve --host 127.0.0.1 --port 8050
 ```
-Open **http://127.0.0.1:8050** in your browser.
+Open **http://127.0.0.1:8050** in your browser, or click **📖 Indicator Guide** (**http://127.0.0.1:8050/guide**, also deep-linked from every indicator card) to browse the bilingual formula & threshold encyclopedia across all 47 indicators, checklist rules, and synthesis models.
 
 ### 2. Sync & Inspect via CLI
 ```bash

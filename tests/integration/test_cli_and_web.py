@@ -49,6 +49,23 @@ def test_starlette_web_api_cockpit_scenarios_and_dynamic_universe_crud(tmp_path:
         assert "A-Share Quant Regime" in r_html.text and "Barbell Cockpit" in r_html.text
         assert 'id="scenario-select"' not in r_html.text
         assert 'id="sync-live-btn"' in r_html.text
+        assert 'href="/guide"' in r_html.text
+
+        # 1b. Bilingual Indicator Encyclopedia page & Catalog API
+        r_guide = client.get("/guide")
+        assert r_guide.status_code == 200
+        assert 'id="guide-catalog-root"' in r_guide.text
+
+        r_cat_zh = client.get("/api/v1/catalog?lang=zh")
+        assert r_cat_zh.status_code == 200
+        cat_zh = r_cat_zh.json()
+        assert cat_zh["lang"] == "zh"
+        assert cat_zh["total_items"] == 47
+        assert len(cat_zh["modules"]) == 6
+
+        r_cat_en = client.get("/api/v1/catalog?lang=en")
+        assert r_cat_en.status_code == 200
+        assert r_cat_en.json()["lang"] == "en"
 
         # 2. Health & Scenarios
         r_health = client.get("/api/v1/health")

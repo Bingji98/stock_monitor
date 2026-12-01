@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>A-Share Quant Regime &amp; Barbell Cockpit</title>
-  <link rel="stylesheet" href="/static/styles.css?v=mod1" />
+  <link rel="stylesheet" href="/static/styles.css?v=mod3" />
 </head>
 <body>
   <header class="topbar">
@@ -33,6 +33,8 @@
         <button id="lang-zh-btn" type="button" class="lang-btn">中文</button>
         <button id="lang-en-btn" type="button" class="lang-btn">EN</button>
       </div>
+
+      <a id="nav-guide-link" href="/guide" class="btn-nav-guide">📖 指标解释</a>
     </div>
   </header>
 
@@ -71,14 +73,20 @@
       <div class="panel">
         <div class="panel-head">
           <h3 id="hdr-rrg">Sector Relative Rotation Graph (JdK RRG vs CSI 300)</h3>
-          <span id="sub-rrg" class="muted-meta">Last 30-Session Causal Trail</span>
+          <div class="head-meta-group">
+            <span id="sub-rrg" class="muted-meta">Last 30-Session Causal Trail</span>
+            <a href="/guide#M6.A" class="ind-doc-link" data-doc-link>指标原理 ↗</a>
+          </div>
         </div>
         <div id="rrg-chart" class="svg-chart-host"></div>
       </div>
       <div class="panel">
         <div class="panel-head">
           <h3 id="hdr-scissors">Barbell 20D Return Scissors (Hard Tech minus Dividend %)</h3>
-          <span id="sub-scissors" class="muted-meta">Mean-Reversion Pendulum</span>
+          <div class="head-meta-group">
+            <span id="sub-scissors" class="muted-meta">Mean-Reversion Pendulum</span>
+            <a href="/guide#M5.31" class="ind-doc-link" data-doc-link>指标原理 ↗</a>
+          </div>
         </div>
         <div id="scissors-chart" class="svg-chart-host"></div>
       </div>
@@ -98,7 +106,10 @@
       <div class="panel">
         <div class="panel-head">
           <h3 id="hdr-sectors">Tracked Sectors &amp; Thematic Baskets (Module 6A)</h3>
-          <span id="sub-sectors" class="muted-meta">Auto-Synthesized Breadth, Crowding &amp; RRG</span>
+          <div class="head-meta-group">
+            <span id="sub-sectors" class="muted-meta">Auto-Synthesized Breadth, Crowding &amp; RRG</span>
+            <a href="/guide#M6.A" class="ind-doc-link" data-doc-link>指标原理 ↗</a>
+          </div>
         </div>
         <div class="table-wrap">
           <table id="sector-table">
@@ -133,7 +144,10 @@
       <div class="panel">
         <div class="panel-head">
           <h3 id="hdr-stocks">Individual Stock Watchlist Diagnostics (Module 6B)</h3>
-          <span id="sub-stocks" class="muted-meta">3-Level Resonance (Broad &times; Sector &times; Stock) + 2&times;ATR Stop</span>
+          <div class="head-meta-group">
+            <span id="sub-stocks" class="muted-meta">3-Level Resonance (Broad &times; Sector &times; Stock) + 2&times;ATR Stop</span>
+            <a href="/guide#M6.B" class="ind-doc-link" data-doc-link>指标原理 ↗</a>
+          </div>
         </div>
         <div id="stock-cards" class="stock-list"></div>
         <form id="add-stock-form" class="inline-form">
@@ -159,6 +173,6 @@
     </section>
   </main>
 
-  <script type="module" src="/static/js/main.js?v=mod2"></script>
+  <script type="module" src="/static/js/main.js?v=mod3"></script>
 </body>
 </html>

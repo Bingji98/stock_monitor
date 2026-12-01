@@ -7,13 +7,14 @@ import { renderRRGChart } from "./charts/rrg_chart.js";
 import { renderInteractiveSparkline } from "./charts/sparkline_chart.js";
 import { renderScissorsChart } from "./charts/time_series_chart.js";
 import { el, fmtNum, fmtSigned, scoreColor } from "./dom.js";
-import { I18N } from "./i18n.js?v=mod2";
+import { I18N } from "./i18n.js?v=mod3";
+import { applyDocumentLang, bindLangSwitcher, getLang } from "./lang.js?v=mod3";
 
 let currentPayload = null;
 let availableDates = [];
 let selectedAsOf = "";
 let activeModuleKey = "broad_market";
-let currentLang = localStorage.getItem("stock_monitor_lang") || "zh";
+let currentLang = getLang();
 let lookbackWin = Number(localStorage.getItem("stock_monitor_win") || "30");
 if (![7, 30, 60].includes(lookbackWin)) lookbackWin = 30;
 
@@ -58,9 +59,13 @@ function setSyncingState(isSyncing) {
 
 function applyStaticLabels() {
   const L = t();
-  document.documentElement.lang = currentLang === "zh" ? "zh-CN" : "en";
-  document.getElementById("lang-zh-btn").classList.toggle("active", currentLang === "zh");
-  document.getElementById("lang-en-btn").classList.toggle("active", currentLang === "en");
+  applyDocumentLang(currentLang);
+
+  const navGuide = document.getElementById("nav-guide-link");
+  if (navGuide) navGuide.textContent = L.navGuide;
+  document.querySelectorAll("[data-doc-link]").forEach((a) => {
+    a.textContent = L.cardDocLink;
+  });
 
   document.querySelectorAll("#window-bar .lang-btn").forEach((b) => {
     b.classList.toggle("active", Number(b.getAttribute("data-win")) === lookbackWin);
@@ -193,7 +198,12 @@ function renderDividendChecklist(divMod) {
       : "pill pill-neutral_hold";
     const top = el("div", "ind-head");
     top.appendChild(el("strong", "ind-title", item.title));
-    top.appendChild(el("span", pillCls, badge));
+    const rightMeta = el("div", "head-meta-group");
+    const docLink = el("a", "ind-doc-link", L.cardDocLink);
+    docLink.href = `/guide#${encodeURIComponent(item.rule_id)}`;
+    rightMeta.appendChild(docLink);
+    rightMeta.appendChild(el("span", pillCls, badge));
+    top.appendChild(rightMeta);
     card.appendChild(top);
     card.appendChild(el("p", "ind-interp", item.detail));
     host.appendChild(card);
@@ -290,7 +300,12 @@ function renderModuleIndicators(mod) {
     const card = el("div", "ind-card");
     const head = el("div", "ind-head");
     head.appendChild(el("span", "ind-title", `[${r.indicator_id}] ${r.name}`));
-    head.appendChild(el("span", `pill pill-${r.signal}`, sigText(r.signal)));
+    const rightMeta = el("div", "head-meta-group");
+    const docLink = el("a", "ind-doc-link", L.cardDocLink);
+    docLink.href = `/guide#${encodeURIComponent(r.indicator_id)}`;
+    rightMeta.appendChild(docLink);
+    rightMeta.appendChild(el("span", `pill pill-${r.signal}`, sigText(r.signal)));
+    head.appendChild(rightMeta);
     card.appendChild(head);
 
     const dVal = getReadingDelta(r);
@@ -359,7 +374,6 @@ async function triggerManualLiveSync() {
 
 async function switchLanguage(lang) {
   currentLang = lang;
-  localStorage.setItem("stock_monitor_lang", lang);
   applyStaticLabels();
   await fetchCockpit(selectedAsOf, false);
 }
@@ -371,8 +385,7 @@ async function deleteAsset(symbol) {
 
 // --- Event Bindings ---
 document.getElementById("sync-live-btn").addEventListener("click", triggerManualLiveSync);
-document.getElementById("lang-zh-btn").addEventListener("click", () => switchLanguage("zh"));
-document.getElementById("lang-en-btn").addEventListener("click", () => switchLanguage("en"));
+bindLangSwitcher(switchLanguage);
 
 document.querySelectorAll("#window-bar .lang-btn").forEach((btn) => {
   btn.addEventListener("click", () => {

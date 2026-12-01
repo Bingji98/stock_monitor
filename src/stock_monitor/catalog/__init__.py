@@ -1,0 +1,277 @@
+"""Single-source-of-truth Bilingual Indicator & Methodology Catalog (`stock_monitor.catalog`)."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from stock_monitor.catalog.entries_m1_m2 import ENTRIES_M1_M2
+from stock_monitor.catalog.entries_m3_m6 import ENTRIES_M3_M6
+from stock_monitor.catalog.schema import (
+    BiText,
+    IndicatorDocSpec,
+    ModuleDocSpec,
+    PolarityKind,
+    SignalPlaybook,
+    build_template_params,
+)
+from stock_monitor.config import AppConfig
+
+INDICATORS_CATALOG: tuple[IndicatorDocSpec, ...] = ENTRIES_M1_M2 + ENTRIES_M3_M6
+INDICATORS_BY_ID: dict[str, IndicatorDocSpec] = {item.indicator_id: item for item in INDICATORS_CATALOG}
+
+MODULES_CATALOG: tuple[ModuleDocSpec, ...] = (
+    ModuleDocSpec(
+        module_id="broad_market",
+        order=1,
+        title=BiText(
+            zh="模块一：大盘总量内部结构与估值赔率锚（10项）",
+            en="Module 1: Broad Market Internals & Valuation Odds (10 Indicators)",
+        ),
+        summary=BiText(
+            zh="回答“当前全市场整体水位是便宜还是昂贵、多数股票在真涨还是假涨、微观流动性有无挤兑风险”。",
+            en="Evaluates broad equity valuation odds (ERP), true equal-weighted participation breadth, and microstructural liquidity health.",
+        ),
+        scoring_formula=BiText(
+            zh="综合得分 = 加权合成(ERP赔率 ×2.0 + 均线宽度 ×2.0 + 修正TRIN逆向 ×1.2 + 麦克连动量 ×1.2 + 新高新低 ×1.2 + 换手流动性 ×1.0 + 集中度逆向 ×1.0 + 两融热度 ×0.8 + 华泰牛熊逆向 ×1.2 + ZBT冲量 ×1.2)",
+            en="Weighted 0–100 synthesis across ERP (2.0), MA Breadth (2.0), Inverse TRIN (1.2), McClellan (1.2), NH-NL (1.2), Turnover/Amihud (1.0), Concentration (1.0), Margin (0.8), Bull-Bear Ratio (1.2), and ZBT (1.2).",
+        ),
+    ),
+    ModuleDocSpec(
+        module_id="smart_money",
+        order=2,
+        title=BiText(
+            zh="模块二：股指/国债/商品期货与期权聪明钱雷达（9项）",
+            en="Module 2: Index/Bond/Commodity Futures & Option Smart Money (9 Indicators)",
+        ),
+        summary=BiText(
+            zh="穿透现货表象，从机构对冲盘、期权波动率偏度、大宗商品现货库存与离岸汇率利差捕捉先行信号，并严防“股债双杀”。",
+            en="Extracts institutional hedging signals from CFFEX basis/OI, SSE ETF option Greeks, physical commodity curves, and offshore FX/yield anchors.",
+        ),
+        scoring_formula=BiText(
+            zh="综合得分 = 加权合成(分红修正基差 ×1.8 + 跨期斜率 ×1.2 + 持仓价格三维共振 ×1.8 + 前20净空单逆向 ×1.2 + 股债相关性防双杀 ×2.0 + 商品景气 ×1.2 + 300期权隐波偏度 ×1.3 + 离岸先行 ×1.2 + 中美利差 ×1.0)",
+            en="Weighted 0–100 synthesis prioritizing Stock-Bond Double-Kill guard (2.0), Dividend-adjusted Basis (1.8), OI×Price×Basis 3D Resonance (1.8), Options (1.3), and Offshore/Macro leads.",
+        ),
+    ),
+    ModuleDocSpec(
+        module_id="tech_offense",
+        order=3,
+        title=BiText(
+            zh="模块三：硬科技进攻雷达 —— 算力基建 / 国产替代 / 半导体周期（8项）",
+            en="Module 3: Hard Tech Offense — Computing Infra / Domestic Sub / Semi Cycle (8 Indicators)",
+        ),
+        summary=BiText(
+            zh="聚焦哑铃进攻端三大零重叠赛道：一面用右偏 RSRS、LLT 与 JdK RRG 捕捉最强主升分支，一面用 TMT 38.5% 拥挤红灯与科创期权偏度防高位踩踏。",
+            en="Drives the offensive Barbell leg across 3 zero-overlap baskets using RSRS/LLT/RRG trend selection while enforcing strict TMT >{tmt_crowding_red_pct}% crowding circuit breakers.",
+        ),
+        scoring_formula=BiText(
+            zh="综合得分 = 加权合成(TMT非线性拥挤度 ×2.2 + 内部MA20宽度 ×1.6 + 对标沪深300超额RS ×1.6 + 右偏RSRS与LLT ×2.0 + 子赛道RRG夏普 ×1.6 + 科创50期权 ×1.0 + 全球SOX映射 ×1.0 + 量价相关性 ×1.0)",
+            en="Weighted 0–100 synthesis led by Non-Linear TMT Crowding (2.2) and Right-Skewed RSRS/LLT (2.0), plus Breadth (1.6), Excess RS (1.6), RRG Sharpe (1.6), STAR Options, SOX & VPC.",
+        ),
+    ),
+    ModuleDocSpec(
+        module_id="dividend_defense",
+        order=4,
+        title=BiText(
+            zh="模块四：红利低波防守雷达与 5 条进退决策清单（8项指标 + 5条规则）",
+            en="Module 4: Dividend Low-Vol Defense & 5-Rule Entry/Exit Checklist (8 Indicators + 5 Rules)",
+        ),
+        summary=BiText(
+            zh="聚焦哑铃防守端压舱石：锚定股息减国债双利差与黄金坑回撤低吸，同时严防抱团放量缩圈与煤炭原油周期价值陷阱。",
+            en="Governs the defensive Barbell anchor via yield spreads over 10Y/30Y bonds, Golden Pit dip-buying, crowded-huddling exits, and coal/crude value-trap guards.",
+        ),
+        scoring_formula=BiText(
+            zh="综合得分 = 加权合成(股息国债利差 ×2.5 + 红利成交占比非线性分 ×2.0 + 波动率逆向分 ×1.2 + 周期商品排雷 ×1.5 + 季节性与回撤黄金坑加成)，若触发出场规则4/5则强制封顶预警。",
+            en="Weighted 0–100 synthesis anchored on Sovereign Yield Spread (2.5), Non-Linear Turnover Crowding (2.0), Commodity Trap Guard (1.5), and Inverse Volatility (1.2), capped when exit rules fire.",
+        ),
+    ),
+    ModuleDocSpec(
+        module_id="barbell",
+        order=5,
+        title=BiText(
+            zh="模块五：哑铃剪刀差、逆波动率风险平价与总控大脑（5项）",
+            en="Module 5: Barbell Scissors, Inverse-Vol Risk-Parity & Master Cockpit (5 Indicators)",
+        ),
+        summary=BiText(
+            zh="把进攻端与防守端合二为一：监控科技-红利超额剪刀差极值回归、校正波动率不对称带来的隐性风险偏离，并输出最终建议仓位。",
+            en="Unifies Offense and Defense: tracks mean-reverting return/crowding scissors, calibrates inverse-volatility Risk-Parity budgets, and outputs target regime weights.",
+        ),
+        scoring_formula=BiText(
+            zh="总控按四层优先级判定：【系统避险态 5/20/75】→【防守倾斜态 15/55/30】→【进攻倾斜态 55/25/20】→【标准均衡态 37.5/37.5/25】。",
+            en="Hierarchical regime allocation: Cash Defense (5/20/75) → Dividend Tilt (15/55/30) → Tech Tilt (55/25/20) → Balanced Barbell (37.5/37.5/25).",
+        ),
+    ),
+    ModuleDocSpec(
+        module_id="custom_universe",
+        order=6,
+        title=BiText(
+            zh="模块六：自定义板块 RRG 合成引擎与自选股三级共振（2项核心模型）",
+            en="Module 6: Extensible Sector RRG Synthesizer & Stock 3-Level Resonance (2 Pipeline Models)",
+        ),
+        summary=BiText(
+            zh="支持零改代码动态扩展任意行业篮子与自选个股，自动完成流通市值加权合成、JdK RRG 四象限映射与 2倍ATR 动态止损计算。",
+            en="Zero-code extensibility pipelines for custom thematic sector baskets (JdK RRG synthesis) and individual watchlist stocks (Macro×Sector×Stock + 2×ATR stop).",
+        ),
+        scoring_formula=BiText(
+            zh="板块得分由 RRG 象限、右偏 RSRS、内部 MA20 宽度与非线性拥挤度合成；个股诊断由大盘否决门、父板块超额 Alpha 与 2×ATR 吊灯止损联合输出。",
+            en="Sector score synthesizes RRG quadrant, Right-Skewed RSRS, MA20 breadth & crowding; Stock pipeline enforces Macro gate × Sector Alpha × 2×ATR trailing stop.",
+        ),
+    ),
+)
+
+METHODOLOGY_PILLARS: tuple[dict[str, BiText], ...] = (
+    {
+        "id": "causal_pct",
+        "title": BiText(
+            zh="① {percentile_lookback}日（约3年）严格因果滚动标准化",
+            en="1. Causal {percentile_lookback}-Session (~3Y) Rolling Normalization",
+        ),
+        "body": BiText(
+            zh="所有分位数（Percentile）与标准分（Z-Score）在任意历史日期 t 仅使用 [t-{percentile_lookback}, t] 的已发生样本并经 5×MAD 极值缩尾处理，100% 杜绝全样本前视偏差（Look-ahead Bias）。",
+            en="Every percentile and Z-score at date t uses strictly historical [t-{percentile_lookback}, t] observations with 5×MAD winsorization—zero look-ahead bias.",
+        ),
+    },
+    {
+        "id": "utc_alignment",
+        "title": BiText(
+            zh="② 跨市场与 T+1 数据严格 UTC 时间戳因果对齐",
+            en="2. Strict UTC Timestamp Causal Alignment Across Global Markets",
+        ),
+        "body": BiText(
+            zh="美股费城半导体（SOX）、美债10Y收益率及 T+1 披露的两融数据均按真实发布时间戳对齐至 A 股 15:00 收盘截面，绝不将隔夜才发生的美股行情错误归入当日白天。",
+            en="US SOX, US10Y yields, and T+1 margin disclosures are aligned by exact UTC publication timestamps prior to 15:00 CST close—preventing overnight data leakage.",
+        ),
+    },
+    {
+        "id": "polarity_scoring",
+        "title": BiText(
+            zh="③ 五维指标极性分类与非线性拥挤度熔断",
+            en="3. Five-Class Indicator Polarity & Non-Linear Crowding Circuit Breakers",
+        ),
+        "body": BiText(
+            zh="不同指标方向含义截然不同：本系统明确区分【顺势动量型】、【逆向赔率型】、【风险反向型】、【拥挤舒适区型（低位逆向潜伏+中位顺势持有+高位红灯熔断）】与【风格罗盘型】。",
+            en="Indicators are explicitly typed into Momentum-Up, Contrarian-Value, Inverse-Risk, Sweet-Spot Crowding (rewarding ice-bottoms & healthy trends while penalizing >90th pct mania), and Regime Compass.",
+        ),
+    },
+)
+
+POLARITY_META: dict[PolarityKind, BiText] = {
+    "momentum_up": BiText(zh="顺势动量型（越高越强）", en="Momentum / Trend (Higher = Stronger)"),
+    "contrarian_value": BiText(zh="逆向赔率型（越高越便宜/见底）", en="Contrarian Value / Washout (Higher = Better Odds)"),
+    "inverse_risk": BiText(zh="风险反向型（越低越安全，飙升预警）", en="Inverse Risk Gauge (Lower = Safer, Spike = Warning)"),
+    "sweet_spot": BiText(zh="双向极值/舒适区型（适中最佳，过热熔断/冰点抄底）", en="Sweet-Spot / Crowding Band (Moderate Ideal, Extremes Mean-Revert)"),
+    "regime_compass": BiText(zh="风格与状态罗盘（决定仓位倾斜方向）", en="Style & Regime Compass (Guides Tilt Direction)"),
+}
+
+
+def get_indicator_names_zh(cfg: AppConfig | None = None) -> dict[str, str]:
+    """Return `{indicator_id: zh_name}` map for core indicators so `i18n.py` stays DRY."""
+    params = build_template_params(cfg) if cfg is not None else {}
+    out: dict[str, str] = {}
+    for spec in INDICATORS_CATALOG:
+        if spec.category == "core_indicator":
+            out[spec.indicator_id] = spec.name.render("zh", params)
+    return out
+
+
+def _extract_live_map(snapshot_dict: dict[str, Any] | None) -> dict[str, dict[str, Any]]:
+    if not snapshot_dict:
+        return {}
+    live_map: dict[str, dict[str, Any]] = {}
+    for mod in (snapshot_dict.get("modules") or {}).values():
+        for r in mod.get("readings") or []:
+            iid = r.get("indicator_id")
+            if iid:
+                live_map[iid] = {
+                    "raw_value": r.get("raw_value"),
+                    "unit": r.get("unit", ""),
+                    "percentile_3y": r.get("percentile_3y"),
+                    "signal": r.get("signal", "neutral_hold"),
+                    "delta_5d": r.get("delta_5d"),
+                    "delta_20d": r.get("delta_20d"),
+                }
+        for chk in mod.get("checklist") or []:
+            rid = chk.get("rule_id")
+            if rid:
+                trig = bool(chk.get("triggered"))
+                direction = chk.get("direction", "entry")
+                sig = (
+                    ("bullish_entry" if direction == "entry" else "bearish_exit")
+                    if trig
+                    else "neutral_hold"
+                )
+                live_map[rid] = {
+                    "raw_value": 1.0 if trig else 0.0,
+                    "unit": "triggered" if trig else "inactive",
+                    "percentile_3y": None,
+                    "signal": sig,
+                    "triggered": trig,
+                    "direction": direction,
+                }
+    secs = snapshot_dict.get("sector_rankings") or []
+    if secs:
+        top_sec = secs[0]
+        live_map["M6.A"] = {
+            "raw_value": top_sec.get("score"),
+            "unit": f"pts ({top_sec.get('name', '')})",
+            "percentile_3y": top_sec.get("crowding_percentile_3y"),
+            "signal": top_sec.get("signal", "neutral_hold"),
+        }
+    stks = snapshot_dict.get("stock_diagnostics") or []
+    if stks:
+        top_stk = stks[0]
+        live_map["M6.B"] = {
+            "raw_value": top_stk.get("stop_loss_2atr"),
+            "unit": f"stop ({top_stk.get('name', '')})",
+            "percentile_3y": None,
+            "signal": top_stk.get("signal", "neutral_hold"),
+        }
+    return live_map
+
+
+def render_catalog(
+    cfg: AppConfig,
+    lang: str = "zh",
+    snapshot_dict: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Render full localized catalog payload with interpolated YAML parameters and optional live readings."""
+    lang_norm = "zh" if str(lang).lower().startswith("zh") else "en"
+    params = build_template_params(cfg)
+    live_map = _extract_live_map(snapshot_dict)
+
+    return {
+        "lang": lang_norm,
+        "as_of_date": snapshot_dict.get("as_of_date") if snapshot_dict else None,
+        "total_items": len(INDICATORS_CATALOG),
+        "core_indicator_count": sum(1 for x in INDICATORS_CATALOG if x.category == "core_indicator"),
+        "polarities": {k: v.render(lang_norm, params) for k, v in POLARITY_META.items()},
+        "methodology": [
+            {
+                "id": p["id"],
+                "title": p["title"].render(lang_norm, params),
+                "body": p["body"].render(lang_norm, params),
+            }
+            for p in METHODOLOGY_PILLARS
+        ],
+        "modules": [m.render(lang_norm, params) for m in MODULES_CATALOG],
+        "indicators": [
+            item.render(lang_norm, params, live_reading=live_map.get(item.indicator_id))
+            for item in INDICATORS_CATALOG
+        ],
+    }
+
+
+__all__ = [
+    "BiText",
+    "INDICATORS_BY_ID",
+    "INDICATORS_CATALOG",
+    "METHODOLOGY_PILLARS",
+    "MODULES_CATALOG",
+    "IndicatorDocSpec",
+    "ModuleDocSpec",
+    "POLARITY_META",
+    "PolarityKind",
+    "SignalPlaybook",
+    "build_template_params",
+    "get_indicator_names_zh",
+    "render_catalog",
+]
