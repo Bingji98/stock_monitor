@@ -283,7 +283,94 @@ select, input {
 
 .svg-chart-host {
   width: 100%;
-  min-height: 280px;
+  min-height: 310px;
+  position: relative;
+}
+
+.rrg-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin-bottom: 0.6rem;
+}
+
+.rrg-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.38rem;
+  padding: 0.24rem 0.6rem;
+  border-radius: 999px;
+  background: var(--panel-alt);
+  border: 1px solid var(--border);
+  font-size: 0.76rem;
+  color: var(--text);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, opacity 0.15s ease;
+  user-select: none;
+}
+
+.rrg-legend-item:hover,
+.rrg-legend-item.active {
+  border-color: var(--accent);
+  background: rgba(56, 189, 248, 0.14);
+}
+
+.rrg-legend-item.dimmed {
+  opacity: 0.38;
+}
+
+.rrg-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.rrg-guide-note {
+  margin-top: 0.35rem;
+  font-size: 0.74rem;
+  color: var(--muted);
+}
+
+.chart-tooltip {
+  position: absolute;
+  z-index: 30;
+  pointer-events: none;
+  min-width: 235px;
+  max-width: 295px;
+  background: rgba(9, 14, 26, 0.96);
+  border: 1px solid #3b82f6;
+  border-radius: 8px;
+  padding: 0.65rem 0.8rem;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.55);
+  font-size: 0.78rem;
+  line-height: 1.45;
+  color: var(--text);
+}
+
+.chart-tooltip-title {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-weight: 700;
+  font-size: 0.84rem;
+  margin-bottom: 0.3rem;
+}
+
+.chart-tooltip-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  color: #cbd5e1;
+}
+
+.chart-tooltip-action {
+  margin-top: 0.35rem;
+  padding-top: 0.3rem;
+  border-top: 1px dashed var(--border);
+  font-weight: 600;
+  color: #f8fafc;
 }
 
 .pill {

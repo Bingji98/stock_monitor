@@ -76,7 +76,26 @@
         balanced_barbell: "BALANCED BARBELL",
         cash_defense: "SYSTEMIC CASH DEFENSE",
       },
-      quads: ["LEADING", "WEAKENING", "LAGGING", "IMPROVING"],
+      quads: [
+        "↗ LEADING · Main Uptrend (Hold)",
+        "↘ WEAKENING · Slowing Down (Trim)",
+        "↙ LAGGING · Underperforming (Avoid)",
+        "↖ IMPROVING · Early Turn (Accumulate)",
+      ],
+      rrgAxisX: "← Lagging CSI 300   |   Relative Strength (100 = Equal)   |   Beating CSI 300 →",
+      rrgAxisY: "← Losing Momentum | Acceleration | Gaining →",
+      rrgCenter: "CSI 300 (100,100)",
+      rrgHint: "Tip: Hover any line, dot, or top legend tag to inspect exact sector, date & quadrant.",
+      rrgTipDate: "Session",
+      rrgTipLatest: "Latest",
+      rrgTipStart: "Trail Start",
+      rrgTipRs: "Relative Strength (X)",
+      rrgTipMom: "Momentum Accel (Y)",
+      rrgTipBeat: "Beating CSI 300",
+      rrgTipLag: "Behind CSI 300",
+      rrgTipUp: "Accelerating ↑",
+      rrgTipDn: "Decelerating ↓",
+      rrgTipScore: "Sector Score",
       trigEntry: "TRIGGERED [ENTRY]",
       trigExit: "TRIGGERED [EXIT]",
       inactive: "INACTIVE",
@@ -158,7 +177,26 @@
         balanced_barbell: "标准哑铃均衡配置",
         cash_defense: "系统避险退守现金",
       },
-      quads: ["领涨象限", "走弱象限", "落后象限", "改善象限"],
+      quads: [
+        "↗ 领涨区 · 主升浪（顺势持有）",
+        "↘ 转弱区 · 高位降速（分批止盈）",
+        "↙ 落后区 · 弱势磨底（观望回避）",
+        "↖ 转强区 · 底部启动（潜伏加仓）",
+      ],
+      rrgAxisX: "← 跑输沪深300   ｜   横轴：相对大盘强弱（100 = 持平大盘）   ｜   跑赢沪深300 →",
+      rrgAxisY: "← 动能衰减 ｜ 纵轴：超额加速度 ｜ 动能加速 →",
+      rrgCenter: "沪深300基准 (100,100)",
+      rrgHint: "提示：鼠标移到任意线条、圆点或上方图例标签，即可高亮该板块并查看具体日期与操作阶段（○=起点，◉=今日位置，顺时针轮动）。",
+      rrgTipDate: "轨迹日期",
+      rrgTipLatest: "最新位置",
+      rrgTipStart: "轨迹起点",
+      rrgTipRs: "相对大盘强弱 (X)",
+      rrgTipMom: "超额加速度 (Y)",
+      rrgTipBeat: "跑赢沪深300",
+      rrgTipLag: "跑输沪深300",
+      rrgTipUp: "动能加速 ↑",
+      rrgTipDn: "动能减速 ↓",
+      rrgTipScore: "综合得分",
       trigEntry: "已触发【入场】",
       trigExit: "已触发【出场】",
       inactive: "未触发",
@@ -395,54 +433,302 @@
     });
   }
 
+  function classifyPointQuadrant(rx, ry, L) {
+    if (rx >= 100 && ry >= 100) return { label: L.quads[0], color: "#10b981" };
+    if (rx >= 100 && ry < 100) return { label: L.quads[1], color: "#f59e0b" };
+    if (rx < 100 && ry < 100) return { label: L.quads[2], color: "#ef4444" };
+    return { label: L.quads[3], color: "#38bdf8" };
+  }
+
+  function resolveTrailDate(ptIndex, totalPts) {
+    if (!availableDates || !availableDates.length) return "";
+    const baseIdx = Math.max(0, availableDates.indexOf(selectedAsOf));
+    const offsetBack = (totalPts - 1) - ptIndex;
+    const targetIdx = baseIdx + offsetBack;
+    return availableDates[targetIdx] || "";
+  }
+
   function renderRRGChart(sectors) {
     const L = t();
     const host = document.getElementById("rrg-chart");
     host.replaceChildren();
-    const W = 580, H = 280, PAD = 38;
-    const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, width: "100%", height: "280" });
 
-    let allX = [90, 110], allY = [90, 110];
+    const colors = ["#38bdf8", "#10b981", "#f59e0b", "#f472b6", "#a78bfa", "#fb7185", "#22d3ee"];
+    const legendBar = el("div", "rrg-legend");
+    host.appendChild(legendBar);
+
+    const W = 620, H = 315, PAD_L = 44, PAD_R = 26, PAD_T = 26, PAD_B = 38;
+    const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, width: "100%", height: "315" });
+
+    let allX = [94, 106], allY = [94, 106];
     sectors.forEach((s) => {
       (s.rrg_trail_ratio || []).slice(-lookbackWin).forEach((x) => allX.push(x));
       (s.rrg_trail_momentum || []).slice(-lookbackWin).forEach((y) => allY.push(y));
     });
-    const minX = Math.min(...allX) - 3, maxX = Math.max(...allX) + 3;
-    const minY = Math.min(...allY) - 3, maxY = Math.max(...allY) + 3;
-    const sx = (v) => PAD + ((v - minX) / Math.max(1e-6, maxX - minX)) * (W - 2 * PAD);
-    const sy = (v) => H - PAD - ((v - minY) / Math.max(1e-6, maxY - minY)) * (H - 2 * PAD);
+    const minX = Math.min(...allX) - 2.8, maxX = Math.max(...allX) + 2.8;
+    const minY = Math.min(...allY) - 2.8, maxY = Math.max(...allY) + 2.8;
+    const plotW = W - PAD_L - PAD_R;
+    const plotH = H - PAD_T - PAD_B;
+    const sx = (v) => PAD_L + ((v - minX) / Math.max(1e-6, maxX - minX)) * plotW;
+    const sy = (v) => H - PAD_B - ((v - minY) / Math.max(1e-6, maxY - minY)) * plotH;
 
-    const cx = sx(100), cy = sy(100);
-    svg.appendChild(svgEl("line", { x1: cx, y1: PAD, x2: cx, y2: H - PAD, stroke: "#475569", "stroke-dasharray": "4,4" }));
-    svg.appendChild(svgEl("line", { x1: PAD, y1: cy, x2: W - PAD, y2: cy, stroke: "#475569", "stroke-dasharray": "4,4" }));
+    const cx = Math.max(PAD_L, Math.min(W - PAD_R, sx(100)));
+    const cy = Math.max(PAD_T, Math.min(H - PAD_B, sy(100)));
 
+    // 1. Subtle 4-quadrant background shading so regions are unmistakable
+    svg.appendChild(svgEl("rect", { x: cx, y: PAD_T, width: Math.max(0, W - PAD_R - cx), height: Math.max(0, cy - PAD_T), fill: "rgba(16, 185, 129, 0.06)" }));
+    svg.appendChild(svgEl("rect", { x: cx, y: cy, width: Math.max(0, W - PAD_R - cx), height: Math.max(0, H - PAD_B - cy), fill: "rgba(245, 158, 11, 0.06)" }));
+    svg.appendChild(svgEl("rect", { x: PAD_L, y: cy, width: Math.max(0, cx - PAD_L), height: Math.max(0, H - PAD_B - cy), fill: "rgba(239, 68, 68, 0.06)" }));
+    svg.appendChild(svgEl("rect", { x: PAD_L, y: PAD_T, width: Math.max(0, cx - PAD_L), height: Math.max(0, cy - PAD_T), fill: "rgba(56, 189, 248, 0.07)" }));
+    svg.appendChild(svgEl("rect", { x: PAD_L, y: PAD_T, width: plotW, height: plotH, fill: "none", stroke: "#26334d", "stroke-width": "1" }));
+
+    // 2. Benchmark (100, 100) crosshair & center tag
+    svg.appendChild(svgEl("line", { x1: cx, y1: PAD_T, x2: cx, y2: H - PAD_B, stroke: "#64748b", "stroke-width": "1.2", "stroke-dasharray": "4,4" }));
+    svg.appendChild(svgEl("line", { x1: PAD_L, y1: cy, x2: W - PAD_R, y2: cy, stroke: "#64748b", "stroke-width": "1.2", "stroke-dasharray": "4,4" }));
+    const centerLbl = svgEl("text", { x: cx + 5, y: cy - 5, fill: "#94a3b8", "font-size": "9.5" });
+    centerLbl.textContent = L.rrgCenter;
+    svg.appendChild(centerLbl);
+
+    // 3. Plain-language 4-corner quadrant action badges + X/Y axis captions
     const qLabels = [
-      [W - PAD - 68, PAD + 14, L.quads[0], "#10b981"],
-      [W - PAD - 75, H - PAD - 8, L.quads[1], "#f59e0b"],
-      [PAD + 8, H - PAD - 8, L.quads[2], "#ef4444"],
-      [PAD + 8, PAD + 14, L.quads[3], "#38bdf8"],
+      [W - PAD_R - 8, PAD_T + 15, L.quads[0], "#10b981", "end"],
+      [W - PAD_R - 8, H - PAD_B - 8, L.quads[1], "#f59e0b", "end"],
+      [PAD_L + 8, H - PAD_B - 8, L.quads[2], "#ef4444", "start"],
+      [PAD_L + 8, PAD_T + 15, L.quads[3], "#38bdf8", "start"],
     ];
-    qLabels.forEach(([x, y, txt, col]) => {
-      const textNode = svgEl("text", { x, y, fill: col, "font-size": "11", "font-weight": "700" });
+    qLabels.forEach(([x, y, txt, col, anchor]) => {
+      const textNode = svgEl("text", { x, y, fill: col, "font-size": "11", "font-weight": "700", "text-anchor": anchor });
       textNode.textContent = txt;
       svg.appendChild(textNode);
     });
 
-    const colors = ["#38bdf8", "#34d399", "#fbbf24", "#f472b6", "#a78bfa", "#fb7185"];
+    const xAxisLbl = svgEl("text", { x: PAD_L + plotW / 2, y: H - 10, fill: "#94a3b8", "font-size": "10.5", "text-anchor": "middle" });
+    xAxisLbl.textContent = L.rrgAxisX;
+    svg.appendChild(xAxisLbl);
+
+    const yAxisLbl = svgEl("text", {
+      x: 14,
+      y: PAD_T + plotH / 2,
+      fill: "#94a3b8",
+      "font-size": "10.5",
+      "text-anchor": "middle",
+      transform: `rotate(-90 14 ${PAD_T + plotH / 2})`,
+    });
+    yAxisLbl.textContent = L.rrgAxisY;
+    svg.appendChild(yAxisLbl);
+
+    // Floating tooltip & active snap marker
+    const tooltip = el("div", "chart-tooltip");
+    tooltip.style.display = "none";
+    const snapRing = svgEl("circle", { cx: 0, cy: 0, r: "8", fill: "none", stroke: "#ffffff", "stroke-width": "2", style: "display:none; pointer-events:none;" });
+
+    const sectorEntries = [];
+
+    function highlightSector(activeIdx) {
+      sectorEntries.forEach((entry, i) => {
+        if (activeIdx === null) {
+          entry.group.style.opacity = "1";
+          entry.line.setAttribute("stroke-width", "2.4");
+          entry.chip.classList.remove("active", "dimmed");
+        } else if (i === activeIdx) {
+          entry.group.style.opacity = "1";
+          entry.line.setAttribute("stroke-width", "4.0");
+          entry.chip.classList.add("active");
+          entry.chip.classList.remove("dimmed");
+          // Raise hovered group on top of other lines
+          svg.insertBefore(entry.group, snapRing);
+        } else {
+          entry.group.style.opacity = "0.16";
+          entry.line.setAttribute("stroke-width", "2.0");
+          entry.chip.classList.remove("active");
+          entry.chip.classList.add("dimmed");
+        }
+      });
+    }
+
+    function showTooltipForPoint(entry, ptIdx, clientX, clientY) {
+      const { sec, col, tx, ty, pxPts } = entry;
+      const rx = tx[ptIdx];
+      const ry = ty[ptIdx];
+      const [px, py] = pxPts[ptIdx];
+      snapRing.setAttribute("cx", px.toFixed(1));
+      snapRing.setAttribute("cy", py.toFixed(1));
+      snapRing.setAttribute("stroke", col);
+      snapRing.style.display = "";
+
+      const qInfo = classifyPointQuadrant(rx, ry, L);
+      const dtStr = resolveTrailDate(ptIdx, tx.length);
+      const posTag = ptIdx === tx.length - 1 ? ` (${L.rrgTipLatest})` : (ptIdx === 0 ? ` (${L.rrgTipStart})` : "");
+      const winRet = getWinRet(sec);
+
+      tooltip.replaceChildren();
+      tooltip.style.borderColor = col;
+
+      const titleRow = el("div", "chart-tooltip-title");
+      const dot = el("span", "rrg-dot");
+      dot.style.background = col;
+      titleRow.appendChild(dot);
+      titleRow.appendChild(el("span", "", `${sec.name} (${sec.symbol})`));
+      tooltip.appendChild(titleRow);
+
+      if (dtStr) {
+        const rDate = el("div", "chart-tooltip-row");
+        rDate.appendChild(el("span", "", L.rrgTipDate));
+        rDate.appendChild(el("strong", "", `${dtStr}${posTag}`));
+        tooltip.appendChild(rDate);
+      }
+
+      const rRs = el("div", "chart-tooltip-row");
+      rRs.appendChild(el("span", "", L.rrgTipRs));
+      rRs.appendChild(el("strong", "", `${fmtNum(rx, 2)} · ${rx >= 100 ? L.rrgTipBeat : L.rrgTipLag}`));
+      tooltip.appendChild(rRs);
+
+      const rMom = el("div", "chart-tooltip-row");
+      rMom.appendChild(el("span", "", L.rrgTipMom));
+      rMom.appendChild(el("strong", "", `${fmtNum(ry, 2)} · ${ry >= 100 ? L.rrgTipUp : L.rrgTipDn}`));
+      tooltip.appendChild(rMom);
+
+      const rScore = el("div", "chart-tooltip-row");
+      rScore.appendChild(el("span", "", `${L.retFmt(lookbackWin)} / ${L.rrgTipScore}`));
+      rScore.appendChild(el("strong", "", `${fmtSigned(winRet, 2)}%  |  ${fmtNum(sec.score, 1)}`));
+      tooltip.appendChild(rScore);
+
+      const actDiv = el("div", "chart-tooltip-action", qInfo.label);
+      actDiv.style.color = qInfo.color;
+      tooltip.appendChild(actDiv);
+
+      tooltip.style.display = "block";
+      const hostRect = host.getBoundingClientRect();
+      let leftPx = (clientX !== null ? clientX - hostRect.left + 14 : (px / W) * hostRect.width + 14);
+      let topPx = (clientY !== null ? clientY - hostRect.top - 18 : (py / H) * hostRect.height + 24);
+      if (leftPx + 270 > hostRect.width) leftPx = Math.max(8, leftPx - 285);
+      if (topPx + 150 > hostRect.height) topPx = Math.max(8, hostRect.height - 160);
+      tooltip.style.left = `${Math.max(8, leftPx)}px`;
+      tooltip.style.top = `${Math.max(8, topPx)}px`;
+    }
+
+    function clearHover() {
+      highlightSector(null);
+      snapRing.style.display = "none";
+      tooltip.style.display = "none";
+    }
+
     sectors.forEach((sec, idx) => {
       const tx = (sec.rrg_trail_ratio || []).slice(-lookbackWin);
       const ty = (sec.rrg_trail_momentum || []).slice(-lookbackWin);
       if (!tx.length) return;
       const col = colors[idx % colors.length];
-      const pts = tx.map((x, i) => `${sx(x).toFixed(1)},${sy(ty[i]).toFixed(1)}`).join(" ");
-      svg.appendChild(svgEl("polyline", { points: pts, fill: "none", stroke: col, "stroke-width": "2" }));
-      const lx = sx(tx[tx.length - 1]), ly = sy(ty[ty.length - 1]);
-      svg.appendChild(svgEl("circle", { cx: lx, cy: ly, r: "5.5", fill: col }));
-      const lbl = svgEl("text", { x: lx + 8, y: ly + 4, fill: "#e2e8f0", "font-size": "11" });
+      const pxPts = tx.map((x, i) => [sx(x), sy(ty[i])]);
+      const ptsStr = pxPts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
+
+      const g = svgEl("g", { style: "transition: opacity 0.15s ease;" });
+
+      // Visible trail polyline
+      const visLine = svgEl("polyline", {
+        points: ptsStr,
+        fill: "none",
+        stroke: col,
+        "stroke-width": "2.4",
+        "stroke-linecap": "round",
+        "stroke-linejoin": "round",
+      });
+      g.appendChild(visLine);
+
+      // Start hollow ring (N sessions ago) + subtle intermediate day dots
+      const [sx0, sy0] = pxPts[0];
+      g.appendChild(svgEl("circle", { cx: sx0.toFixed(1), cy: sy0.toFixed(1), r: "3.2", fill: "#0b1120", stroke: col, "stroke-width": "1.6" }));
+      pxPts.slice(1, -1).forEach(([mx, my]) => {
+        g.appendChild(svgEl("circle", { cx: mx.toFixed(1), cy: my.toFixed(1), r: "1.8", fill: col, opacity: "0.7" }));
+      });
+
+      // Latest head dot (double beacon) + edge-aware label
+      const [lx, ly] = pxPts[pxPts.length - 1];
+      g.appendChild(svgEl("circle", { cx: lx.toFixed(1), cy: ly.toFixed(1), r: "6.5", fill: col, stroke: "#0b1120", "stroke-width": "1.8" }));
+      const nearRight = lx > W - 155;
+      const lbl = svgEl("text", {
+        x: (nearRight ? lx - 10 : lx + 10).toFixed(1),
+        y: (ly + 4).toFixed(1),
+        fill: "#f1f5f9",
+        "font-size": "11",
+        "font-weight": "600",
+        "text-anchor": nearRight ? "end" : "start",
+        style: "pointer-events: none;",
+      });
       lbl.textContent = sec.name;
-      svg.appendChild(lbl);
+      g.appendChild(lbl);
+
+      // Wide 18px transparent hit-corridor so touching ANY part of the line snaps & shows tooltip!
+      const hitLine = svgEl("polyline", {
+        points: ptsStr,
+        fill: "none",
+        stroke: "rgba(0,0,0,0)",
+        "stroke-width": "18",
+        "stroke-linecap": "round",
+        "stroke-linejoin": "round",
+        style: "cursor: pointer; pointer-events: stroke;",
+      });
+      const hitHead = svgEl("circle", {
+        cx: lx.toFixed(1),
+        cy: ly.toFixed(1),
+        r: "12",
+        fill: "rgba(0,0,0,0)",
+        style: "cursor: pointer;",
+      });
+      g.appendChild(hitLine);
+      g.appendChild(hitHead);
+
+      // Interactive legend chip
+      const chip = el("div", "rrg-legend-item");
+      const chipDot = el("span", "rrg-dot");
+      chipDot.style.background = col;
+      chip.appendChild(chipDot);
+      chip.appendChild(el("span", "", `${sec.name} · ${sec.rrg_quadrant}`));
+      legendBar.appendChild(chip);
+
+      const entryIdx = sectorEntries.length;
+      const entry = { sec, col, tx, ty, pxPts, group: g, line: visLine, chip };
+      sectorEntries.push(entry);
+
+      function onPointerOnLine(ev) {
+        const svgRect = svg.getBoundingClientRect();
+        const mouseSvgX = ((ev.clientX - svgRect.left) / Math.max(1, svgRect.width)) * W;
+        const mouseSvgY = ((ev.clientY - svgRect.top) / Math.max(1, svgRect.height)) * H;
+        let bestIdx = pxPts.length - 1;
+        let bestDist = Infinity;
+        pxPts.forEach(([px, py], i) => {
+          const d2 = (px - mouseSvgX) ** 2 + (py - mouseSvgY) ** 2;
+          if (d2 < bestDist) {
+            bestDist = d2;
+            bestIdx = i;
+          }
+        });
+        highlightSector(entryIdx);
+        showTooltipForPoint(entry, bestIdx, ev.clientX, ev.clientY);
+      }
+
+      hitLine.addEventListener("mousemove", onPointerOnLine);
+      hitLine.addEventListener("mouseenter", onPointerOnLine);
+      hitLine.addEventListener("mouseleave", clearHover);
+
+      hitHead.addEventListener("mousemove", (ev) => {
+        highlightSector(entryIdx);
+        showTooltipForPoint(entry, pxPts.length - 1, ev.clientX, ev.clientY);
+      });
+      hitHead.addEventListener("mouseleave", clearHover);
+
+      chip.addEventListener("mouseenter", () => {
+        highlightSector(entryIdx);
+        showTooltipForPoint(entry, pxPts.length - 1, null, null);
+      });
+      chip.addEventListener("mouseleave", clearHover);
+
+      svg.appendChild(g);
     });
+
+    svg.appendChild(snapRing);
     host.appendChild(svg);
+    host.appendChild(el("div", "rrg-guide-note", L.rrgHint));
+    host.appendChild(tooltip);
   }
 
   function renderScissorsChart(barbellMod) {
