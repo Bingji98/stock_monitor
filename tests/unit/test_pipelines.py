@@ -4,16 +4,16 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from stocks_index.config import load_app_config
-from stocks_index.data.provider import MarketDataProvider
-from stocks_index.data.sources.demo_source import DemoScenarioSource
-from stocks_index.data.sqlite_store import SQLiteStore
-from stocks_index.data.universe_store import UniverseStore
-from stocks_index.domain.enums import AssetClass, BarbellRole, SignalState
-from stocks_index.domain.universe import AssetSpec
-from stocks_index.factors.basket_pipeline import evaluate_sector_basket
-from stocks_index.factors.equity_pipeline import evaluate_stock_diagnostics
-from stocks_index.factors.scoring import aggregate_weighted_scores, build_indicator_reading
+from stock_monitor.config import load_app_config
+from stock_monitor.data.provider import MarketDataProvider
+from stock_monitor.data.sources.demo_source import DemoScenarioSource
+from stock_monitor.data.sqlite_store import SQLiteStore
+from stock_monitor.data.universe_store import UniverseStore
+from stock_monitor.domain.enums import AssetClass, BarbellRole, SignalState
+from stock_monitor.domain.universe import AssetSpec
+from stock_monitor.factors.basket_pipeline import evaluate_sector_basket
+from stock_monitor.factors.equity_pipeline import evaluate_stock_diagnostics
+from stock_monitor.factors.scoring import aggregate_weighted_scores, build_indicator_reading
 import pandas as pd
 
 

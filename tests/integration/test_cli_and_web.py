@@ -7,13 +7,13 @@ from pathlib import Path
 from click.testing import CliRunner
 from starlette.testclient import TestClient
 
-from stocks_index.cli import cli
-from stocks_index.config import load_app_config
-from stocks_index.data.sqlite_store import SQLiteStore
-from stocks_index.data.universe_store import UniverseStore
-from stocks_index.engine.runner import DashboardEngine
-from stocks_index.web.app import create_app
-from stocks_index.web.charts import (
+from stock_monitor.cli import cli
+from stock_monitor.config import load_app_config
+from stock_monitor.data.sqlite_store import SQLiteStore
+from stock_monitor.data.universe_store import UniverseStore
+from stock_monitor.engine.runner import DashboardEngine
+from stock_monitor.web.app import create_app
+from stock_monitor.web.charts import (
     build_allocation_donut_spec,
     build_barbell_scissors_spec,
     build_rrg_quadrant_spec,

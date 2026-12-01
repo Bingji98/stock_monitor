@@ -1,6 +1,6 @@
 storage:
   backend: "sqlite"
-  sqlite_path: "data/stocks_index.db"
+  sqlite_path: "data/stock_monitor.db"
 
 ingest:
   default_source: "demo"          # demo | akshare

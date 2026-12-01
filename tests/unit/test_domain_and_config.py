@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from stocks_index.config import AppConfig, load_app_config
-from stocks_index.domain.enums import (
+from stock_monitor.config import AppConfig, load_app_config
+from stock_monitor.domain.enums import (
     AssetClass,
     BarbellRole,
     BoardType,
@@ -15,9 +15,9 @@ from stocks_index.domain.enums import (
     RegimeAllocation,
     SignalState,
 )
-from stocks_index.domain.market_data import evaluate_price_limit_flags, infer_board_type
-from stocks_index.domain.signals import IndicatorReading, ScoreCard
-from stocks_index.domain.universe import AssetSpec
+from stock_monitor.domain.market_data import evaluate_price_limit_flags, infer_board_type
+from stock_monitor.domain.signals import IndicatorReading, ScoreCard
+from stock_monitor.domain.universe import AssetSpec
 
 
 def test_infer_board_type_from_symbol() -> None:

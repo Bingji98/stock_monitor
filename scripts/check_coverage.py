@@ -1,4 +1,4 @@
-"""Zero-dependency AST + sys.settrace coverage runner for src/stocks_index."""
+"""Zero-dependency AST + sys.settrace coverage runner for src/stock_monitor."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-SRC_ROOT = (ROOT / "src" / "stocks_index").resolve()
+SRC_ROOT = (ROOT / "src" / "stock_monitor").resolve()
 
 
 def _executable_lines(py_file: Path) -> set[int]:
@@ -57,7 +57,7 @@ def main() -> int:
         return sys.monitoring.DISABLE
 
     sys.path.insert(0, str(ROOT / "src"))
-    sys.monitoring.use_tool_id(tool_id, "stocks_index_cov")
+    sys.monitoring.use_tool_id(tool_id, "stock_monitor_cov")
     sys.monitoring.register_callback(tool_id, sys.monitoring.events.LINE, on_line)
     sys.monitoring.set_events(tool_id, sys.monitoring.events.LINE)
     try:
@@ -74,7 +74,7 @@ def main() -> int:
     py_files = sorted(p.resolve() for p in SRC_ROOT.rglob("*.py"))
     total_stmts = 0
     total_hit = 0
-    print("\n--- Coverage Report (src/stocks_index) ---")
+    print("\n--- Coverage Report (src/stock_monitor) ---")
     print(f"{'Module':<50} {'Stmts':>6} {'Hit':>6} {'Cover':>8}")
     print("-" * 74)
     for pf in py_files:

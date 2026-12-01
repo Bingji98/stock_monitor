@@ -1,4 +1,4 @@
-# Stocks_index — China A-Share Quant Regime & Barbell Rotation Dashboard
+# stock_monitor — China A-Share Quant Regime & Barbell Rotation Dashboard
 
 ## Project Overview
 Extensible quantitative decision-support dashboard for China A-shares (`Broad Market Internals + Futures/Options Smart Money + Hard Tech Offense [AI / Computing Power / Semiconductors] + Dividend Low-Vol Defense + Barbell Rotation Scissors`), with zero-code declarative extensibility for adding custom sectors/ETFs and individual watchlist stocks. All code, configurations, indicator descriptions, CLI outputs, and Web UI components are strictly in English.
@@ -27,6 +27,6 @@ Extensible quantitative decision-support dashboard for China A-shares (`Broad Ma
 ## Commands
 - Run tests: `.venv/bin/pytest`
 - Run tests with 85%+ coverage gate: `.venv/bin/python scripts/check_coverage.py`
-- Seed demo data & compute snapshot: `.venv/bin/python -m stocks_index demo-init`
-- Sync live AKShare data (when `akshare` installed): `.venv/bin/python -m stocks_index sync`
-- Launch Web Dashboard: `.venv/bin/python -m stocks_index serve --port 8050`
+- Seed demo data & compute snapshot: `.venv/bin/python -m stock_monitor demo-init`
+- Sync live AKShare data (when `akshare` installed): `.venv/bin/python -m stock_monitor sync`
+- Launch Web Dashboard: `.venv/bin/python -m stock_monitor serve --port 8050`

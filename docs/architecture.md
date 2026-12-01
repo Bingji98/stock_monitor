@@ -2,10 +2,10 @@
 
 ## 1. Design Philosophy & Open-Source Inspirations
 
-`Stocks_index` synthesizes four battle-tested open-source quantitative engineering patterns into a lightweight, zero-ops local decision cockpit:
+`stock_monitor` synthesizes four battle-tested open-source quantitative engineering patterns into a lightweight, zero-ops local decision cockpit:
 
 1. **DataProvider & Calendar Decoupling (`Microsoft Qlib`)**: Indicator modules query canonical panels through a unified `DataProvider` interface with explicit `as_of` and UTC session-close alignment, never touching upstream HTTP/AKShare APIs directly.
-2. **Pure Vectorized Operator Kernel (`mpquant/MyTT`)**: `src/stocks_index/operators/` contains stateless, pure `numpy`/`pandas` vectorized math functions (`LLT`, `RSRS`, `RRG`, `Log-TRIN`, `McClellan`, `Amihud ILLIQ`, causal rolling percentiles) with strict `NaN` and zero-denominator guards.
+2. **Pure Vectorized Operator Kernel (`mpquant/MyTT`)**: `src/stock_monitor/operators/` contains stateless, pure `numpy`/`pandas` vectorized math functions (`LLT`, `RSRS`, `RRG`, `Log-TRIN`, `McClellan`, `Amihud ILLIQ`, causal rolling percentiles) with strict `NaN` and zero-denominator guards.
 3. **Layered Canonical Panels (`CNEquity`)**: SQLite WAL storage (with pluggable DuckDB analytical store) organizes market history into domain-shaped canonical tables (`equity_bars`, `index_bars`, `futures_bars`, `futures_positions`, `option_metrics`, `macro_series`, `etf_flows`, `market_breadth_daily`, `factor_snapshots`) rather than per-sector tables.
 4. **Standardized Factor & Regime Synthesis (`QuantsPlaybook`)**: Every raw metric is converted into a standardized `IndicatorReading` carrying `raw_value`, causal rolling 3-year percentile (`0-100`), Z-score, 5d/20d marginal deltas, polarity-aware `SignalState`, and human-readable Chinese investment guidance.
 
@@ -36,7 +36,7 @@ Adding a new sector (e.g., `SECTOR:ROBOTICS`, `SECTOR:BIOTECH`), a thematic ETF,
 
 1. **Declarative Catalog + Runtime Overrides (`UniverseStore`)**:
    - Base definitions live in `config/universe.yaml`.
-   - Dynamic user additions via CLI (`python -m stocks_index universe add ...`) or Web UI (`POST /api/v1/universe`) persist to SQLite `universe_overrides` and merge cleanly over base YAML.
+   - Dynamic user additions via CLI (`python -m stock_monitor universe add ...`) or Web UI (`POST /api/v1/universe`) persist to SQLite `universe_overrides` and merge cleanly over base YAML.
 2. **Automatic `BasketSynthesizer`**:
    - Custom `sector_basket` entries without a dedicated exchange index automatically synthesize price, turnover, free-float market-cap, and internal `MA20`/`MA60` breadth series from their constituent members (`equal`, `free_float_mv`, or `turnover` weighted).
 3. **Capability-Driven Pipelines**:

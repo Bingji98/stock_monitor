@@ -30,15 +30,15 @@ Build a modular, local-first quantitative decision-support system for China A-sh
 | `config/universe.yaml` | CREATE | Declarative benchmarks, tech sectors (`AI`/`Computing`/`Semi`), `Dividend`, futures, options, sample stocks |
 | `config/indicators.yaml` | CREATE | Indicator windows, crowding/spread thresholds, RSRS/LLT/RRG parameters, checklist weights |
 | `config/settings.yaml` | CREATE | SQLite DB path, web server host/port, sync & staleness config |
-| `src/stocks_index/domain/*.py` | CREATE | Typed immutable enums, universe specs, canonical bar schemas, signal/cockpit DTOs |
-| `src/stocks_index/config.py` | CREATE | YAML loader and schema validation |
-| `src/stocks_index/operators/*.py` | CREATE | Vectorized math: trend (`MA/EMA/LLT/RS/RRG/Sharpe`), `RSRS`, breadth (`Log-TRIN/McClellan/NH-NL`), microstructure (`ILLIQ/Concentration/Corr`), derivatives (`Basis/OI/Skew`), causal normalization |
-| `src/stocks_index/data/*.py` | CREATE | UTC calendar aligner, SQLite WAL canonical store, `UniverseStore`, `BasketSynthesizer`, `DataProvider`, `DemoScenarioSource` & `AKShareSource` |
-| `src/stocks_index/factors/*.py` | CREATE | Capability-driven `BasketPipeline`, `EquityPipeline` (3-level stock resonance + ATR), polarity-aware scoring |
-| `src/stocks_index/modules/*.py` | CREATE | Modules 1–5 (`broad_market`, `smart_money`, `tech_offense`, `dividend_defense`, `barbell`) |
-| `src/stocks_index/engine/runner.py` | CREATE | End-to-end orchestrator (`ingest -> compute -> snapshot -> query`) |
-| `src/stocks_index/web/*.py` | CREATE | Starlette REST API + Plotly figure builders + responsive Institutional Quant Terminal SPA |
-| `src/stocks_index/cli.py` | CREATE | Click CLI (`demo-init`, `sync`, `compute`, `status`, `universe`, `serve`) |
+| `src/stock_monitor/domain/*.py` | CREATE | Typed immutable enums, universe specs, canonical bar schemas, signal/cockpit DTOs |
+| `src/stock_monitor/config.py` | CREATE | YAML loader and schema validation |
+| `src/stock_monitor/operators/*.py` | CREATE | Vectorized math: trend (`MA/EMA/LLT/RS/RRG/Sharpe`), `RSRS`, breadth (`Log-TRIN/McClellan/NH-NL`), microstructure (`ILLIQ/Concentration/Corr`), derivatives (`Basis/OI/Skew`), causal normalization |
+| `src/stock_monitor/data/*.py` | CREATE | UTC calendar aligner, SQLite WAL canonical store, `UniverseStore`, `BasketSynthesizer`, `DataProvider`, `DemoScenarioSource` & `AKShareSource` |
+| `src/stock_monitor/factors/*.py` | CREATE | Capability-driven `BasketPipeline`, `EquityPipeline` (3-level stock resonance + ATR), polarity-aware scoring |
+| `src/stock_monitor/modules/*.py` | CREATE | Modules 1–5 (`broad_market`, `smart_money`, `tech_offense`, `dividend_defense`, `barbell`) |
+| `src/stock_monitor/engine/runner.py` | CREATE | End-to-end orchestrator (`ingest -> compute -> snapshot -> query`) |
+| `src/stock_monitor/web/*.py` | CREATE | Starlette REST API + Plotly figure builders + responsive Institutional Quant Terminal SPA |
+| `src/stock_monitor/cli.py` | CREATE | Click CLI (`demo-init`, `sync`, `compute`, `status`, `universe`, `serve`) |
 | `tests/unit/*.py` & `tests/integration/*.py` | CREATE | Comprehensive unit, edge-case, causal invariance, extensibility, API & CLI tests |
 
 ## Phased Tasks (Strict TDD Execution)
@@ -85,5 +85,5 @@ Build a modular, local-first quantitative decision-support system for China A-sh
 - [ ] All 36 indicator groups across Modules 1–6 implemented and verified
 - [ ] Zero-code custom sector and individual stock watchlist extensibility proven via integration tests
 - [ ] Strict TDD RED/GREEN Git checkpoint trail preserved
-- [ ] >= 85% statement coverage across `src/stocks_index`
+- [ ] >= 85% statement coverage across `src/stock_monitor`
 - [ ] Code review completed with zero CRITICAL or HIGH findings remaining

@@ -6,12 +6,12 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from stocks_index.data.calendar import (
+from stock_monitor.data.calendar import (
     align_cross_market_returns,
     align_series_causal,
     session_close_utc_timestamp,
 )
-from stocks_index.domain.enums import ExchangeCalendar
+from stock_monitor.domain.enums import ExchangeCalendar
 
 
 def test_us_close_t_never_leaks_into_cn_close_t() -> None:

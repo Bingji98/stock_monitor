@@ -26,7 +26,7 @@
   - GREEN Commit: `adc3b55` (`feat: implement tech, dividend, barbell modules, causal as_of, and extensible engine`)
 - **Slice 5**:
   - RED Commit: `9b7d034` (`test: add reproducer for Click CLI, Plotly charts, and Starlette Web API`)
-  - GREEN Validated: All 31 tests PASS (`93.5%` statement coverage across `src/stocks_index`).
+  - GREEN Validated: All 31 tests PASS (`93.5%` statement coverage across `src/stock_monitor`).
 
 ## 3. Test Specification & Guarantees
 | # | What Is Guaranteed | Test File | Type | Result |
@@ -45,4 +45,4 @@
 ## 4. Coverage Summary
 - **Command**: `.venv/bin/python scripts/check_coverage.py`
 - **Result**: **31 passed**, **`2101 / 2247` executable statements covered (`93.5%` >= `85.0%` gate)**
-- **Known Intentional Gaps**: `src/stocks_index/__main__.py` (`if __name__ == "__main__": cli()`, 3 lines) and live `uvicorn.run` / live network `import akshare` branches when running in offline test mode.
+- **Known Intentional Gaps**: `src/stock_monitor/__main__.py` (`if __name__ == "__main__": cli()`, 3 lines) and live `uvicorn.run` / live network `import akshare` branches when running in offline test mode.

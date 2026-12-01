@@ -1,0 +1,339 @@
+"""Module 2: Futures & Options Smart Money Radar (M2.09 - M2.16)."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import numpy as np
+import pandas as pd
+
+from stock_monitor.config import AppConfig
+from stock_monitor.data.provider import MarketDataProvider
+from stock_monitor.domain.enums import SignalState
+from stock_monitor.domain.signals import ScoreCard
+from stock_monitor.factors.scoring import aggregate_weighted_scores, build_indicator_reading
+from stock_monitor.operators.derivatives import (
+    classify_oi_price_basis_resonance,
+    compute_annualized_basis_pct,
+    compute_net_short_ratio,
+    compute_term_structure_slope,
+)
+from stock_monitor.operators.normalization import safe_denom, to_polarity_score_0_100
+
+
+def evaluate_smart_money_module(
+    provider: MarketDataProvider,
+    cfg: AppConfig,
+) -> tuple[ScoreCard, dict[str, Any]]:
+    """Evaluate all 8 Futures & Options Smart Money indicator groups (M2.09 - M2.16)."""
+    win_pct = cfg.windows.get("percentile_lookback", 750)
+    min_p = cfg.windows.get("min_percentile_periods", 60)
+    th = cfg.thresholds["smart_money"]
+
+    # Load CFFEX index futures (IH, IF, IC, IM)
+    basis_map: dict[str, pd.Series] = {}
+    far_basis_map: dict[str, pd.Series] = {}
+    for sym in ("IH", "IF", "IC", "IM"):
+        fdf = provider.get_futures(sym)
+        if not fdf.empty:
+            basis_map[sym] = compute_annualized_basis_pct(
+                fdf["front_price"], fdf["spot_price"], fdf["front_dte"], fdf["expected_div_pts"]
+            )
+            far_basis_map[sym] = compute_annualized_basis_pct(
+                fdf["far_price"], fdf["spot_price"], fdf["far_dte"], fdf["expected_div_pts"]
+            )
+
+    im_df = provider.get_futures("IM")
+    im_basis = basis_map.get("IM", pd.Series(dtype=float))
+    cur_im_b = float(im_basis.dropna().iloc[-1]) if not im_basis.dropna().empty else 0.0
+    latest_all_basis = {
+        k: round(float(v.dropna().iloc[-1]), 2) for k, v in basis_map.items() if not v.dropna().empty
+    }
+
+    # M2.09: CFFEX IH/IF/IC/IM Annualized Basis %
+    if cur_im_b >= th["im_squeeze_premium_ann_pct"]:
+        b_sig = SignalState.BULLISH_ENTRY
+        b_txt = f"IM futures in annualized premium ({cur_im_b:+.2f}%); aggressive institutional bull squeeze."
+    elif cur_im_b <= th["im_deep_discount_ann_pct"]:
+        b_sig = SignalState.WARNING
+        b_txt = f"IM futures in deep discount ({cur_im_b:+.2f}% ann.); heavy hedging/autocall pressure."
+    else:
+        b_sig = SignalState.NEUTRAL_HOLD
+        b_txt = f"Annualized basis: " + ", ".join(f"{k}={v:+.2f}%" for k, v in latest_all_basis.items())
+    r_basis = build_indicator_reading(
+        indicator_id="M2.09",
+        name="CFFEX IH/IF/IC/IM Annualized Basis",
+        module="smart_money",
+        series=im_basis,
+        unit="%",
+        pct_window=win_pct,
+        min_periods=min_p,
+        signal=b_sig,
+        interpretation=b_txt,
+        extra={"contracts_ann_basis": latest_all_basis},
+    )
+
+    # M2.10: Term Structure Slope (Far Quarter - Front Month)
+    slope_s = (
+        compute_term_structure_slope(far_basis_map["IM"], basis_map["IM"])
+        if "IM" in far_basis_map and "IM" in basis_map
+        else pd.Series(dtype=float)
+    )
+    cur_slope = float(slope_s.dropna().iloc[-1]) if not slope_s.dropna().empty else 0.0
+    r_slope = build_indicator_reading(
+        indicator_id="M2.10",
+        name="Index Futures Term Structure Slope (Far - Front)",
+        module="smart_money",
+        series=slope_s,
+        unit="%",
+        pct_window=win_pct,
+        min_periods=min_p,
+        signal=SignalState.NEUTRAL_HOLD,
+        interpretation=f"IM far-minus-front annualized slope at {cur_slope:+.2f}%.",
+    )
+
+    # M2.11: OI x Price x Basis 3D Resonance State
+    if not im_df.empty and not im_basis.empty:
+        res_states = classify_oi_price_basis_resonance(im_df["spot_price"], im_df["total_oi"], im_basis)
+        cur_state_str = str(res_states.iloc[-1])
+        oi_chg_5d = 100.0 * (im_df["total_oi"] / safe_denom(im_df["total_oi"].shift(5)) - 1.0)
+    else:
+        cur_state_str = "neutral_equilibrium"
+        oi_chg_5d = pd.Series(dtype=float)
+
+    if cur_state_str in {"short_covering_bottom", "bullish_long_build"}:
+        oi_sig = SignalState.BULLISH_ENTRY
+        oi_txt = f"IM 3D state '{cur_state_str}': short covering / fresh long build confirms upside."
+    elif cur_state_str == "panic_short_build":
+        oi_sig = SignalState.BEARISH_EXIT
+        oi_txt = "IM 3D state 'panic_short_build': falling price + surging OI + widening discount; selloff unfinished."
+    else:
+        oi_sig = SignalState.NEUTRAL_HOLD
+        oi_txt = f"IM 3D OI-Price-Basis state: {cur_state_str}."
+    r_oi = build_indicator_reading(
+        indicator_id="M2.11",
+        name="Futures OI x Price x Basis 3D Resonance",
+        module="smart_money",
+        series=oi_chg_5d,
+        unit="%",
+        pct_window=win_pct,
+        min_periods=min_p,
+        signal=oi_sig,
+        interpretation=oi_txt,
+        extra={"resonance_state": cur_state_str},
+    )
+
+    # M2.12: Top-20 Member Net Short Ratio & Vol/OI Speculation
+    if not im_df.empty:
+        nsr_s = compute_net_short_ratio(im_df["top20_long"], im_df["top20_short"], im_df["total_oi"])
+        spec_s = im_df["volume"] / safe_denom(im_df["total_oi"])
+        cur_spec = float(spec_s.dropna().iloc[-1]) if not spec_s.dropna().empty else 0.8
+    else:
+        nsr_s = pd.Series(dtype=float)
+        cur_spec = 0.8
+    r_nsr_tmp = build_indicator_reading(
+        indicator_id="M2.12", name="NSR", module="smart_money", series=nsr_s, unit="%", pct_window=win_pct, min_periods=min_p
+    )
+    nsr_pct = r_nsr_tmp.percentile_3y or 50.0
+    if nsr_pct >= th["net_short_extreme_pct"] and (r_nsr_tmp.delta_5d or 0.0) < 0.0:
+        ns_sig = SignalState.BULLISH_ENTRY
+        ns_txt = f"Top-20 net short crowding ({nsr_pct:.0f}th pct) rolling over downward; short-hedge pressure easing."
+    elif cur_spec >= th["speculation_vol_oi_warn"]:
+        ns_sig = SignalState.WARNING
+        ns_txt = f"High intraday churn (Vol/OI = {cur_spec:.2f}x, net short {nsr_pct:.0f}th pct); inflection volatility."
+    else:
+        ns_sig = SignalState.NEUTRAL_HOLD
+        ns_txt = f"Top-20 net short at {nsr_pct:.0f}th pct, Vol/OI speculation ratio {cur_spec:.2f}x."
+    r_nsr = build_indicator_reading(
+        indicator_id="M2.12",
+        name="Top-20 Net Short Ratio & Vol/OI Speculation",
+        module="smart_money",
+        series=nsr_s,
+        unit="%",
+        pct_window=win_pct,
+        min_periods=min_p,
+        signal=ns_sig,
+        interpretation=ns_txt,
+        extra={"vol_oi_ratio": round(cur_spec, 2)},
+    )
+
+    # M2.13: Stock-Bond Correlation (CSI300 vs 30Y TL) & TL-TS Curve Regime (Double-Kill Guard!)
+    csi300 = provider.get_asset_bars("000300.SH", price_mode="adj_bwd")
+    tl_df = provider.get_futures("TL")
+    ts_df = provider.get_futures("TS")
+    is_double_kill = False
+    curve_regime = "Neutral"
+    if not csi300.empty and not tl_df.empty:
+        eq_ret = csi300["close"].pct_change()
+        tl_close = tl_df["front_price"].reindex(csi300.index).ffill()
+        tl_ret = tl_close.pct_change()
+        corr_win = cfg.windows.get("corr_window", 40)
+        sb_corr = eq_ret.rolling(corr_win, min_periods=20).corr(tl_ret)
+        cur_corr = float(sb_corr.dropna().iloc[-1]) if not sb_corr.dropna().empty else 0.0
+        eq_10d = float(csi300["close"].iloc[-1] / csi300["close"].iloc[-11] - 1.0) if len(csi300) >= 11 else 0.0
+        tl_10d = float(tl_close.iloc[-1] / tl_close.iloc[-11] - 1.0) if len(tl_close) >= 11 else 0.0
+        is_double_kill = bool(cur_corr >= th["stock_bond_pos_corr"] and eq_10d < -0.025 and tl_10d < -0.004)
+
+        if not ts_df.empty:
+            ts_close = ts_df["front_price"].reindex(csi300.index).ffill()
+            ts_10d = float(ts_close.iloc[-1] / ts_close.iloc[-11] - 1.0) if len(ts_close) >= 11 else 0.0
+            curve_regime = (
+                "Bear Steepening (Reflation)"
+                if tl_10d < -0.002 and tl_10d < ts_10d
+                else "Bull Flattening (Asset Famine / Bond Huddle)"
+                if tl_10d > 0.003 and tl_10d > ts_10d
+                else "Neutral Curve"
+            )
+    else:
+        sb_corr = pd.Series(dtype=float)
+        cur_corr = 0.0
+
+    if is_double_kill:
+        sb_sig = SignalState.BEARISH_EXIT
+        sb_txt = f"SYSTEMIC DOUBLE-KILL ALERT: Stocks & 30Y Treasury falling together (corr {cur_corr:+.2f}); cut risk!"
+    elif cur_corr <= th["stock_bond_neg_corr"] and "Reflation" in curve_regime:
+        sb_sig = SignalState.BULLISH_ENTRY
+        sb_txt = f"Healthy stock-bond seesaw (corr {cur_corr:+.2f}) with {curve_regime}; macro tailwind for equities."
+    else:
+        sb_sig = SignalState.NEUTRAL_HOLD
+        sb_txt = f"CSI300-TL 40D correlation {cur_corr:+.2f}; bond curve in {curve_regime}."
+    r_sb = build_indicator_reading(
+        indicator_id="M2.13",
+        name="Stock-Bond Correlation (CSI300 vs 30Y TL) & Curve",
+        module="smart_money",
+        series=sb_corr,
+        unit="corr",
+        pct_window=win_pct,
+        min_periods=min_p,
+        signal=sb_sig,
+        interpretation=sb_txt,
+        extra={"is_double_kill": is_double_kill, "curve_regime": curve_regime},
+    )
+
+    # M2.14: Commodity Macro (Industrial/Gold Ratio, Backwardation %, HC/RB)
+    nhci_df = provider.get_futures("NHCI")
+    au_df = provider.get_futures("AU")
+    hc_df = provider.get_futures("HC")
+    rb_df = provider.get_futures("RB")
+    back_pct_s = provider.get_industrial_backwardation_pct()
+    if not nhci_df.empty and not au_df.empty:
+        ind_gold = nhci_df["front_price"] / safe_denom(au_df["front_price"].reindex(nhci_df.index).ffill())
+    else:
+        ind_gold = pd.Series(dtype=float)
+    hc_rb = (
+        float(hc_df["front_price"].iloc[-1] / rb_df["front_price"].iloc[-1])
+        if not hc_df.empty and not rb_df.empty
+        else 1.05
+    )
+    cur_back = float(back_pct_s.iloc[-1]) if not back_pct_s.empty else 50.0
+    ind_up = len(ind_gold) >= 21 and float(ind_gold.iloc[-1]) > float(ind_gold.iloc[-21])
+    cm_sig = (
+        SignalState.BULLISH_ENTRY
+        if cur_back >= th["commodity_back_bullish_pct"] and ind_up
+        else SignalState.WARNING
+        if cur_back < 30.0 and not ind_up
+        else SignalState.NEUTRAL_HOLD
+    )
+    r_comm = build_indicator_reading(
+        indicator_id="M2.14",
+        name="Industrial/Gold Ratio, Backwardation % & HC/RB",
+        module="smart_money",
+        series=ind_gold,
+        unit="ratio",
+        pct_window=win_pct,
+        min_periods=min_p,
+        signal=cm_sig,
+        interpretation=f"Industrial backwardation {cur_back:.0f}%, HC/RB manufacturing-vs-property ratio {hc_rb:.3f}.",
+        extra={"backwardation_pct": round(cur_back, 1), "hc_rb_ratio": round(hc_rb, 3)},
+    )
+
+    # M2.15: Index Option iVIX, PCR & 25D Skew
+    opt_300 = provider.get_options("510300.SH")
+    ivix_s = opt_300["ivix"] if not opt_300.empty else pd.Series(dtype=float)
+    cur_iv = float(ivix_s.iloc[-1]) if not ivix_s.empty else 18.0
+    cur_pcr = float(opt_300["volume_pcr"].iloc[-1]) if not opt_300.empty else 0.9
+    cur_skew = float(opt_300["skew_25d"].iloc[-1]) if not opt_300.empty else 0.0
+    if cur_iv > 26.0 and cur_pcr > 1.25 and cur_skew < -3.0:
+        opt_sig = SignalState.BULLISH_ENTRY
+        opt_txt = f"Crash-insurance climax (iVIX {cur_iv:.1f}, PCR {cur_pcr:.2f}, Skew {cur_skew:+.1f}); contrarian floor."
+    elif cur_iv > 26.0 and cur_skew > 7.5:
+        opt_sig = SignalState.WARNING
+        opt_txt = f"FOMO call-buying mania (iVIX {cur_iv:.1f}, Call Skew {cur_skew:+.1f}); upside euphoria warning."
+    else:
+        opt_sig = SignalState.NEUTRAL_HOLD
+        opt_txt = f"CSI300 Option iVIX {cur_iv:.1f}%, Vol PCR {cur_pcr:.2f}, 25D Skew {cur_skew:+.1f}."
+    r_opt = build_indicator_reading(
+        indicator_id="M2.15",
+        name="CSI300 Option iVIX, PCR & 25D Skew",
+        module="smart_money",
+        series=ivix_s,
+        unit="%",
+        pct_window=win_pct,
+        min_periods=min_p,
+        signal=opt_sig,
+        interpretation=opt_txt,
+        extra={"volume_pcr": round(cur_pcr, 2), "skew_25d": round(cur_skew, 2)},
+    )
+
+    # M2.16: Offshore Lead Compass (SGX A50, HKEX HSTECH & USD/CNH)
+    a50_s = provider.get_macro_aligned("A50")["value"]
+    hstech_s = provider.get_macro_aligned("HSTECH")["value"]
+    cnh_s = provider.get_macro_aligned("USDCNH")["value"]
+    hstech_5d = 100.0 * (float(hstech_s.dropna().iloc[-1]) / float(hstech_s.dropna().iloc[-6]) - 1.0) if len(hstech_s.dropna()) >= 6 else 0.0
+    cnh_cur = float(cnh_s.dropna().iloc[-1]) if not cnh_s.dropna().empty else 7.20
+    off_sig = SignalState.BULLISH_ENTRY if hstech_5d > 3.0 else SignalState.WARNING if hstech_5d < -4.0 else SignalState.NEUTRAL_HOLD
+    r_off = build_indicator_reading(
+        indicator_id="M2.16",
+        name="Offshore Lead (SGX A50, HSTECH & USD/CNH)",
+        module="smart_money",
+        series=a50_s,
+        unit="pts",
+        pct_window=win_pct,
+        min_periods=min_p,
+        signal=off_sig,
+        interpretation=f"HSTECH 5D {hstech_5d:+.1f}%, USD/CNH at {cnh_cur:.3f}.",
+        extra={"hstech_5d_pct": round(hstech_5d, 2), "usdcnh": round(cnh_cur, 4)},
+    )
+
+    readings = (r_basis, r_slope, r_oi, r_nsr, r_sb, r_comm, r_opt, r_off)
+    oi_score = 80.0 if oi_sig == SignalState.BULLISH_ENTRY else 15.0 if oi_sig == SignalState.BEARISH_EXIT else 52.0
+    sb_score = 10.0 if is_double_kill else 75.0 if sb_sig == SignalState.BULLISH_ENTRY else 55.0
+
+    score, state = aggregate_weighted_scores(
+        [
+            (to_polarity_score_0_100(r_basis.percentile_3y, higher_is_bullish=True), 1.4),
+            (oi_score, 2.0),
+            (to_polarity_score_0_100(r_nsr.percentile_3y, higher_is_bullish=False), 1.0),
+            (sb_score, 2.4),
+            (to_polarity_score_0_100(r_comm.percentile_3y, higher_is_bullish=True), 1.2),
+            (to_polarity_score_0_100(r_off.percentile_3y, higher_is_bullish=True), 1.0),
+        ],
+        exit_override=(is_double_kill or oi_sig == SignalState.BEARISH_EXIT),
+    )
+
+    ih_b = latest_all_basis.get("IH", 0.0)
+    im_b = latest_all_basis.get("IM", 0.0)
+    meta = {
+        "is_double_kill": is_double_kill,
+        "curve_regime": curve_regime,
+        "oi_resonance_state": cur_state_str,
+        "ih_im_basis_spread": round(ih_b - im_b, 2),
+        "tl_10d_up": bool(not tl_df.empty and len(tl_df) >= 11 and float(tl_df["front_price"].iloc[-1]) > float(tl_df["front_price"].iloc[-11])),
+    }
+    summary = (
+        f"Smart Money Score {score:.1f}/100 ({state.value}): "
+        f"IM Basis {cur_im_b:+.2f}%, OI State '{cur_state_str}', Double-Kill={is_double_kill}."
+        if score is not None
+        else "Smart Money indicators in warmup."
+    )
+    return (
+        ScoreCard(
+            card_id="smart_money",
+            title="Module 2: Futures & Options Smart Money Radar",
+            score=score,
+            state=state,
+            summary=summary,
+            readings=readings,
+        ),
+        meta,
+    )

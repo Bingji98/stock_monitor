@@ -1,0 +1,320 @@
+"""Module 3: Hard Tech Offense Radar — AI, Computing Power & Semiconductors (M3.17 - M3.23)."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import numpy as np
+import pandas as pd
+
+from stock_monitor.config import AppConfig
+from stock_monitor.data.calendar import align_cross_market_returns
+from stock_monitor.data.provider import MarketDataProvider
+from stock_monitor.domain.enums import BarbellRole, SignalState
+from stock_monitor.domain.signals import ScoreCard
+from stock_monitor.factors.basket_pipeline import evaluate_sector_basket
+from stock_monitor.factors.scoring import aggregate_weighted_scores, build_indicator_reading
+from stock_monitor.operators.normalization import safe_denom, to_polarity_score_0_100
+from stock_monitor.operators.regression import compute_right_skewed_rsrs
+from stock_monitor.operators.trend import compute_bias_pct, compute_llt, compute_relative_strength
+
+
+def evaluate_tech_offense_module(
+    provider: MarketDataProvider,
+    cfg: AppConfig,
+) -> tuple[ScoreCard, dict[str, Any]]:
+    """Evaluate all 7 Hard Tech Offense indicator groups (M3.17 - M3.23) and rank tech sub-sectors."""
+    win_pct = cfg.windows.get("percentile_lookback", 750)
+    min_p = cfg.windows.get("min_percentile_periods", 60)
+    th = cfg.thresholds["tech"]
+
+    # 1. Evaluate all Barbell Offense baskets (Semiconductor, Computing/Optical, AI, + any opted-in offense sector)
+    offense_specs = provider.universe.list_assets(barbell_role=BarbellRole.OFFENSE, include_in_barbell=True)
+    sub_diags = [evaluate_sector_basket(sp, provider, cfg) for sp in offense_specs]
+    sub_diags_sorted = sorted(sub_diags, key=lambda d: float(d.get("score") or 0.0), reverse=True)
+
+    # Synthesize equal-weighted Hard Tech Composite index from offense baskets
+    comp_closes: list[pd.Series] = []
+    comp_highs: list[pd.Series] = []
+    comp_lows: list[pd.Series] = []
+    for sp in offense_specs:
+        b = provider.get_asset_bars(sp.symbol, price_mode="adj_bwd")
+        if not b.empty:
+            norm_f = 1000.0 / float(b["close"].iloc[0])
+            comp_closes.append(b["close"] * norm_f)
+            comp_highs.append(b["high"] * norm_f)
+            comp_lows.append(b["low"] * norm_f)
+
+    if comp_closes:
+        tech_close = pd.concat(comp_closes, axis=1).mean(axis=1)
+        tech_high = pd.concat(comp_highs, axis=1).mean(axis=1)
+        tech_low = pd.concat(comp_lows, axis=1).mean(axis=1)
+    else:
+        tech_close = pd.Series(dtype=float)
+        tech_high = pd.Series(dtype=float)
+        tech_low = pd.Series(dtype=float)
+
+    # M3.17: TMT Total Turnover Share % & Sub-Sector Percentiles
+    sw_tbl = provider.get_sw_sector_table()
+    tmt_names = ["Electronics", "Communications", "Computers", "Media"]
+    if not sw_tbl.empty:
+        tmt_sub = sw_tbl[sw_tbl["sector_name"].isin(tmt_names)]
+        tot_mkt = sw_tbl.groupby("trade_date")["total_market_amount"].first().sort_index()
+        tmt_amt = tmt_sub.groupby("trade_date")["amount"].sum().reindex(tot_mkt.index).fillna(0.0)
+        tmt_share_s = 100.0 * tmt_amt / safe_denom(tot_mkt)
+        sub_shares = {
+            sec: round(
+                float(
+                    100.0
+                    * sw_tbl[sw_tbl["sector_name"] == sec].set_index("trade_date")["amount"].iloc[-1]
+                    / tot_mkt.iloc[-1]
+                ),
+                2,
+            )
+            for sec in tmt_names
+            if not sw_tbl[sw_tbl["sector_name"] == sec].empty
+        }
+    else:
+        tmt_share_s = pd.Series(dtype=float)
+        sub_shares = {}
+
+    cur_tmt = float(tmt_share_s.dropna().iloc[-1]) if not tmt_share_s.dropna().empty else 25.0
+    tmt_overcrowded = cur_tmt >= th["tmt_crowding_red_pct"]
+    tmt_ice = cur_tmt <= th["tmt_crowding_ice_pct"]
+    if tmt_overcrowded:
+        c_sig = SignalState.BEARISH_EXIT
+        c_txt = f"RED ALERT: TMT turnover share at {cur_tmt:.1f}% (>={th['tmt_crowding_red_pct']}% danger zone); take profit!"
+    elif tmt_ice:
+        c_sig = SignalState.BULLISH_ENTRY
+        c_txt = f"GREEN LIGHT: TMT turnover washed out at {cur_tmt:.1f}% (<={th['tmt_crowding_ice_pct']}%); contrarian buy zone."
+    else:
+        c_sig = SignalState.NEUTRAL_HOLD
+        c_txt = f"TMT turnover share healthy at {cur_tmt:.1f}% ({sub_shares})."
+    r_crowd = build_indicator_reading(
+        indicator_id="M3.17",
+        name="TMT Total Turnover Share & Sub-Sector Crowding",
+        module="tech_offense",
+        series=tmt_share_s,
+        unit="%",
+        pct_window=win_pct,
+        min_periods=min_p,
+        signal=c_sig,
+        interpretation=c_txt,
+        extra={"sub_sector_shares_pct": sub_shares, "is_overcrowded": tmt_overcrowded},
+    )
+
+    # M3.18: Sub-Sector Internal MA20/MA60 Breadth & Narrow-Leadership Divergence
+    if not sw_tbl.empty:
+        tech_ma20_s = sw_tbl[sw_tbl["sector_name"].isin(tmt_names)].groupby("trade_date")["ma20_pct"].mean().sort_index()
+    else:
+        tech_ma20_s = pd.Series(dtype=float)
+    div_sectors = [d["name"] for d in sub_diags if d.get("narrow_leadership_divergence")]
+    cur_t_ma20 = float(tech_ma20_s.dropna().iloc[-1]) if not tech_ma20_s.dropna().empty else 50.0
+    if div_sectors:
+        br_sig = SignalState.WARNING
+        br_txt = f"Narrow leadership divergence in {', '.join(div_sectors)}; laggards weakening."
+    elif cur_t_ma20 <= 14.0:
+        br_sig = SignalState.BULLISH_ENTRY
+        br_txt = f"Tech internal MA20 breadth capitulated at {cur_t_ma20:.1f}%; high-odds oversold setup."
+    else:
+        br_sig = SignalState.NEUTRAL_HOLD
+        br_txt = f"Tech average MA20 breadth at {cur_t_ma20:.1f}% across AI/Computing/Semiconductors."
+    r_breadth = build_indicator_reading(
+        indicator_id="M3.18",
+        name="Tech Sub-Sector Internal MA20/MA60 Breadth",
+        module="tech_offense",
+        series=tech_ma20_s,
+        unit="%",
+        pct_window=win_pct,
+        min_periods=min_p,
+        signal=br_sig,
+        interpretation=br_txt,
+        extra={"divergent_sectors": div_sectors},
+    )
+
+    # M3.19: Excess Relative Strength (RS = Tech Composite / CSI 300) & 20D BIAS
+    csi300 = provider.get_asset_bars("000300.SH", price_mode="adj_bwd")
+    if not tech_close.empty and not csi300.empty:
+        rs_s = compute_relative_strength(tech_close, csi300["close"].reindex(tech_close.index).ffill())
+        bias_s = compute_bias_pct(tech_close, 20)
+    else:
+        rs_s = pd.Series(dtype=float)
+        bias_s = pd.Series(dtype=float)
+    cur_bias = float(bias_s.dropna().iloc[-1]) if not bias_s.dropna().empty else 0.0
+    rs_above_ma20 = len(rs_s.dropna()) >= 20 and float(rs_s.iloc[-1]) > float(rs_s.iloc[-20:].mean())
+    if cur_bias >= th["bias_20d_overheat"]:
+        rs_sig = SignalState.WARNING
+        rs_txt = f"Tech 20D BIAS stretched at {cur_bias:+.1f}%; avoid chasing short-term extension."
+    elif rs_above_ma20:
+        rs_sig = SignalState.BULLISH_ENTRY
+        rs_txt = f"Tech RS vs CSI 300 in confirmed uptrend (20D BIAS {cur_bias:+.1f}%); positive alpha active."
+    else:
+        rs_sig = SignalState.NEUTRAL_HOLD
+        rs_txt = f"Tech RS vs CSI 300 consolidating below 20D mean (BIAS {cur_bias:+.1f}%)."
+    r_rs = build_indicator_reading(
+        indicator_id="M3.19",
+        name="Tech Excess Relative Strength (RS vs CSI 300) & BIAS",
+        module="tech_offense",
+        series=rs_s,
+        unit="idx",
+        pct_window=win_pct,
+        min_periods=min_p,
+        signal=rs_sig,
+        interpretation=rs_txt,
+        extra={"bias_20d_pct": round(cur_bias, 2)},
+    )
+
+    # M3.20: Right-Skewed RSRS & LLT Low-Lag Trendline
+    if not tech_close.empty:
+        rsrs_df = compute_right_skewed_rsrs(tech_high, tech_low, ols_window=18, zscore_window=min(250, max(60, len(tech_close) - 20)))
+        rsrs_s = rsrs_df["right_skewed_rsrs"]
+        llt_s = compute_llt(tech_close, 20)
+        llt_slope = float(100.0 * (llt_s.iloc[-1] / llt_s.iloc[-6] - 1.0)) if len(llt_s) >= 6 else 0.0
+    else:
+        rsrs_s = pd.Series(dtype=float)
+        llt_slope = 0.0
+    cur_rsrs = float(rsrs_s.dropna().iloc[-1]) if not rsrs_s.dropna().empty else 0.0
+    t_sig = (
+        SignalState.BULLISH_ENTRY
+        if cur_rsrs >= th["rsrs_bullish_z"] and llt_slope > 0.0
+        else SignalState.BEARISH_EXIT
+        if cur_rsrs <= th["rsrs_bearish_z"] and llt_slope < 0.0
+        else SignalState.NEUTRAL_HOLD
+    )
+    r_rsrs = build_indicator_reading(
+        indicator_id="M3.20",
+        name="Tech Right-Skewed RSRS & LLT Trend Slope",
+        module="tech_offense",
+        series=rsrs_s,
+        unit="z",
+        pct_window=win_pct,
+        min_periods=min_p,
+        signal=t_sig,
+        interpretation=f"Right-skewed RSRS {cur_rsrs:+.2f}, 5D LLT trend slope {llt_slope:+.2f}%.",
+        extra={"llt_slope_5d_pct": round(llt_slope, 2)},
+    )
+
+    # M3.21: JdK RRG 4-Quadrant & 20D Sharpe Momentum Intra-Tech Ranking
+    top_sec = sub_diags_sorted[0] if sub_diags_sorted else {}
+    sharpe_series = tech_close.pct_change().rolling(20, min_periods=20).mean() / safe_denom(
+        tech_close.pct_change().rolling(20, min_periods=20).std()
+    ) * np.sqrt(252.0) if not tech_close.empty else pd.Series(dtype=float)
+    r_rrg = build_indicator_reading(
+        indicator_id="M3.21",
+        name="Intra-Tech RRG Quadrant & 20D Sharpe Leader",
+        module="tech_offense",
+        series=sharpe_series,
+        unit="sharpe",
+        pct_window=win_pct,
+        min_periods=min_p,
+        signal=SignalState(top_sec.get("signal", SignalState.NEUTRAL_HOLD.value)),
+        interpretation=(
+            f"Top leader: {top_sec.get('name', 'N/A')} ({top_sec.get('rrg_quadrant', 'N/A')} quadrant, "
+            f"score {top_sec.get('score', 0)}/100)."
+        ),
+        extra={
+            "ranked_sub_sectors": [
+                {
+                    "symbol": d["symbol"],
+                    "name": d["name"],
+                    "quadrant": d["rrg_quadrant"],
+                    "sharpe_20d": d.get("sharpe_20d"),
+                    "score": d.get("score"),
+                }
+                for d in sub_diags_sorted
+            ]
+        },
+    )
+
+    # M3.22: STAR 50 ETF Option (588000) iVIX, PCR & Call Skew
+    opt_star = provider.get_options("588000.SH")
+    star_iv = opt_star["ivix"] if not opt_star.empty else pd.Series(dtype=float)
+    cur_s_iv = float(star_iv.iloc[-1]) if not star_iv.empty else 25.0
+    cur_s_pcr = float(opt_star["volume_pcr"].iloc[-1]) if not opt_star.empty else 0.85
+    cur_s_skew = float(opt_star["skew_25d"].iloc[-1]) if not opt_star.empty else 1.0
+    if cur_s_skew >= 8.5 and cur_s_iv >= 32.0:
+        so_sig = SignalState.BEARISH_EXIT
+        so_txt = f"STAR50 Option Call Skew extreme ({cur_s_skew:+.1f}, iVIX {cur_s_iv:.1f}%): retail call speculation overheated!"
+    elif cur_s_pcr >= 1.25 and cur_s_iv >= 34.0 and cur_s_skew < -2.0:
+        so_sig = SignalState.BULLISH_ENTRY
+        so_txt = f"STAR50 Option panic put climax (iVIX {cur_s_iv:.1f}%, PCR {cur_s_pcr:.2f}); hard-tech fear floor."
+    else:
+        so_sig = SignalState.NEUTRAL_HOLD
+        so_txt = f"STAR50 Option iVIX {cur_s_iv:.1f}%, PCR {cur_s_pcr:.2f}, 25D Call Skew {cur_s_skew:+.1f}."
+    r_star_opt = build_indicator_reading(
+        indicator_id="M3.22",
+        name="STAR 50 Option (588000) iVIX, PCR & Call Skew",
+        module="tech_offense",
+        series=star_iv,
+        unit="%",
+        pct_window=win_pct,
+        min_periods=min_p,
+        signal=so_sig,
+        interpretation=so_txt,
+        extra={"volume_pcr": round(cur_s_pcr, 2), "skew_25d": round(cur_s_skew, 2)},
+    )
+
+    # M3.23: Global Tech Supply-Chain Mapping (UTC-Causal US SOX & GFEX Silicon SI)
+    sox_raw, sox_cal = provider.get_macro_raw("SOX")
+    sox_aligned = provider.get_macro_aligned("SOX", tech_close.index if not tech_close.empty else None)["value"]
+    si_df = provider.get_futures("SI")
+    if not tech_close.empty and not sox_raw.empty:
+        matched_rets = align_cross_market_returns(tech_close, sox_raw, other_calendar=sox_cal)
+        sox_corr = float(matched_rets["cn_ret"].iloc[-40:].corr(matched_rets["other_ret"].iloc[-40:])) if len(matched_rets) >= 25 else 0.0
+    else:
+        sox_corr = 0.0
+    sox_5d = 100.0 * (float(sox_aligned.dropna().iloc[-1]) / float(sox_aligned.dropna().iloc[-6]) - 1.0) if len(sox_aligned.dropna()) >= 6 else 0.0
+    si_20d = 100.0 * (float(si_df["front_price"].iloc[-1]) / float(si_df["front_price"].iloc[-21]) - 1.0) if not si_df.empty and len(si_df) >= 21 else 0.0
+    gl_sig = SignalState.BULLISH_ENTRY if sox_5d > 3.5 else SignalState.WARNING if sox_5d < -4.5 else SignalState.NEUTRAL_HOLD
+    r_glob = build_indicator_reading(
+        indicator_id="M3.23",
+        name="Global Semiconductor (US SOX) & GFEX Silicon Mapping",
+        module="tech_offense",
+        series=sox_aligned,
+        unit="pts",
+        pct_window=win_pct,
+        min_periods=min_p,
+        signal=gl_sig,
+        interpretation=f"Causal US SOX 5D {sox_5d:+.1f}% (40D corr {sox_corr:+.2f}), GFEX Silicon 20D {si_20d:+.1f}%.",
+        extra={"sox_corr_40d": round(sox_corr, 2), "gfex_silicon_20d_pct": round(si_20d, 2)},
+    )
+
+    readings = (r_crowd, r_breadth, r_rs, r_rsrs, r_rrg, r_star_opt, r_glob)
+    mean_sec_score = float(np.mean([d["score"] for d in sub_diags if d.get("score") is not None])) if sub_diags else 50.0
+    score, state = aggregate_weighted_scores(
+        [
+            (to_polarity_score_0_100(r_crowd.percentile_3y, higher_is_bullish=False), 2.4),
+            (mean_sec_score, 2.2),
+            (to_polarity_score_0_100(r_rs.percentile_3y, higher_is_bullish=True), 1.4),
+            (to_polarity_score_0_100(r_rsrs.percentile_3y, higher_is_bullish=True), 1.4),
+            (to_polarity_score_0_100(r_glob.percentile_3y, higher_is_bullish=True), 0.8),
+        ],
+        warning_override=bool(div_sectors),
+        exit_override=(tmt_overcrowded or so_sig == SignalState.BEARISH_EXIT),
+    )
+
+    summary = (
+        f"Hard Tech Offense Score {score:.1f}/100 ({state.value}): "
+        f"TMT Share {cur_tmt:.1f}%, Leader={top_sec.get('name', 'N/A')} ({top_sec.get('rrg_quadrant', 'N/A')})."
+        if score is not None
+        else "Hard Tech indicators in warmup."
+    )
+    meta = {
+        "tmt_share_pct": round(cur_tmt, 2),
+        "tmt_share_series": tmt_share_s,
+        "tmt_overcrowded": tmt_overcrowded,
+        "tmt_ice": tmt_ice,
+        "tech_composite_close": tech_close,
+        "sub_sector_diagnostics": sub_diags_sorted,
+    }
+    return (
+        ScoreCard(
+            card_id="tech_offense",
+            title="Module 3: Hard Tech Offense Radar (AI / Computing / Semiconductors)",
+            score=score,
+            state=state,
+            summary=summary,
+            readings=readings,
+        ),
+        meta,
+    )

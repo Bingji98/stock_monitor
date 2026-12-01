@@ -4,14 +4,14 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from stocks_index.config import load_app_config
-from stocks_index.data.provider import MarketDataProvider
-from stocks_index.data.sources.demo_source import DemoScenarioSource
-from stocks_index.data.sqlite_store import SQLiteStore
-from stocks_index.data.universe_store import UniverseStore
-from stocks_index.domain.enums import SignalState
-from stocks_index.modules.broad_market import evaluate_broad_market_module
-from stocks_index.modules.smart_money import evaluate_smart_money_module
+from stock_monitor.config import load_app_config
+from stock_monitor.data.provider import MarketDataProvider
+from stock_monitor.data.sources.demo_source import DemoScenarioSource
+from stock_monitor.data.sqlite_store import SQLiteStore
+from stock_monitor.data.universe_store import UniverseStore
+from stock_monitor.domain.enums import SignalState
+from stock_monitor.modules.broad_market import evaluate_broad_market_module
+from stock_monitor.modules.smart_money import evaluate_smart_money_module
 
 
 def _setup_env(tmp_path: Path, scenario: str) -> tuple[MarketDataProvider, object]:
