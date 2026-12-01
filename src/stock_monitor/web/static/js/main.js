@@ -1,0 +1,444 @@
+/**
+ * Quant Cockpit Main Application Controller (`js/main.js`)
+ * Orchestrates API sync, state, i18n, and delegates all visual graphics to `js/charts/*`.
+ */
+
+import { renderRRGChart } from "./charts/rrg_chart.js";
+import { renderInteractiveSparkline } from "./charts/sparkline_chart.js";
+import { renderScissorsChart } from "./charts/time_series_chart.js";
+import { el, fmtNum, fmtSigned, scoreColor } from "./dom.js";
+import { I18N } from "./i18n.js";
+
+let currentPayload = null;
+let availableDates = [];
+let selectedAsOf = "";
+let activeModuleKey = "broad_market";
+let currentLang = localStorage.getItem("stock_monitor_lang") || "zh";
+let lookbackWin = Number(localStorage.getItem("stock_monitor_win") || "30");
+if (![7, 30, 60].includes(lookbackWin)) lookbackWin = 30;
+
+function t() {
+  return I18N[currentLang] || I18N.zh;
+}
+
+function sigText(sig) {
+  const L = t();
+  return (L.signals && L.signals[sig]) || String(sig || "").replace(/_/g, " ");
+}
+
+function getWinRet(item) {
+  if (lookbackWin === 7) return item.ret_7d_pct;
+  if (lookbackWin === 60) return item.ret_60d_pct;
+  return item.ret_30d_pct !== undefined ? item.ret_30d_pct : item.ret_20d_pct;
+}
+
+function getReadingDelta(r) {
+  const ex = r.extra || {};
+  if (lookbackWin === 7) return ex.delta_7d;
+  if (lookbackWin === 60) return ex.delta_60d;
+  return ex.delta_30d !== undefined ? ex.delta_30d : r.delta_20d;
+}
+
+function buildChartContext() {
+  return {
+    L: t(),
+    lookbackWin,
+    availableDates,
+    selectedAsOf,
+    getWinRet,
+  };
+}
+
+function setSyncingState(isSyncing) {
+  const btn = document.getElementById("sync-live-btn");
+  const L = t();
+  btn.disabled = isSyncing;
+  btn.textContent = isSyncing ? L.syncingBtn : L.syncBtn;
+}
+
+function applyStaticLabels() {
+  const L = t();
+  document.documentElement.lang = currentLang === "zh" ? "zh-CN" : "en";
+  document.getElementById("lang-zh-btn").classList.toggle("active", currentLang === "zh");
+  document.getElementById("lang-en-btn").classList.toggle("active", currentLang === "en");
+
+  document.querySelectorAll("#window-bar .lang-btn").forEach((b) => {
+    b.classList.toggle("active", Number(b.getAttribute("data-win")) === lookbackWin);
+  });
+
+  const syncBtn = document.getElementById("sync-live-btn");
+  if (!syncBtn.disabled) syncBtn.textContent = L.syncBtn;
+  if (currentPayload && currentPayload.last_synced_at) {
+    let tag = "";
+    if (currentPayload.cache_hit) {
+      tag = currentPayload.sync_reason === "intraday_ttl_hit" ? L.cacheTtlTag : L.cacheClosedTag;
+    }
+    document.getElementById("live-sync-badge").textContent = `● ${L.syncedPrefix}: ${currentPayload.last_synced_at}${tag}`;
+  }
+
+  document.getElementById("ui-title").textContent = L.title;
+  document.getElementById("ui-subtitle").textContent = L.subtitle;
+  document.getElementById("lbl-asof").textContent = L.lblAsof;
+  document.getElementById("lbl-window").textContent = L.lblWindow;
+  document.getElementById("win-7d").textContent = L.w7d;
+  document.getElementById("win-30d").textContent = L.w30d;
+  document.getElementById("win-60d").textContent = L.w60d;
+
+  document.getElementById("lbl-alloc-tech").textContent = L.allocTech;
+  document.getElementById("lbl-alloc-div").textContent = L.allocDiv;
+  document.getElementById("lbl-alloc-cash").textContent = L.allocCash;
+
+  document.getElementById("hdr-rrg").textContent = L.hdrRrg;
+  document.getElementById("sub-rrg").textContent = L.subRrgFmt(lookbackWin);
+  document.getElementById("hdr-scissors").textContent = L.hdrScissors;
+  document.getElementById("sub-scissors").textContent = L.subScissorsFmt(lookbackWin);
+  document.getElementById("hdr-div-chk").textContent = L.hdrDivChk;
+  document.getElementById("sub-div-chk").textContent = L.subDivChk;
+  document.getElementById("hdr-sectors").textContent = L.hdrSectors;
+  document.getElementById("sub-sectors").textContent = L.subSectors;
+
+  const headRow = document.getElementById("sector-thead-row");
+  headRow.replaceChildren();
+  L.secHeadersFmt(lookbackWin).forEach((h) => headRow.appendChild(el("th", "", h)));
+
+  document.getElementById("hdr-add-sec").textContent = L.hdrAddSec;
+  document.getElementById("inp-sec-sym").placeholder = L.phSecSym;
+  document.getElementById("inp-sec-name").placeholder = L.phSecName;
+  document.getElementById("inp-sec-mem").placeholder = L.phSecMem;
+  document.getElementById("btn-add-sec").textContent = L.btnAddSec;
+
+  document.getElementById("hdr-stocks").textContent = L.hdrStocks;
+  document.getElementById("sub-stocks").textContent = L.subStocks;
+  document.getElementById("hdr-add-stk").textContent = L.hdrAddStk;
+  document.getElementById("inp-stk-sym").placeholder = L.phStkSym;
+  document.getElementById("inp-stk-name").placeholder = L.phStkName;
+  document.getElementById("inp-stk-sec").placeholder = L.phStkSec;
+  document.getElementById("btn-add-stk").textContent = L.btnAddStk;
+  document.getElementById("hdr-matrix").textContent = L.hdrMatrixFmt(lookbackWin);
+}
+
+function populateDateSelect(dates, activeDate) {
+  availableDates = dates || [];
+  selectedAsOf = activeDate || (availableDates[0] || "");
+  const sel = document.getElementById("asof-select");
+  sel.replaceChildren();
+  const L = t();
+  availableDates.forEach((dt, idx) => {
+    const label = idx === 0 ? `${dt} (${L.latestTag})` : dt;
+    const opt = el("option", "", label);
+    opt.value = dt;
+    if (dt === selectedAsOf) opt.selected = true;
+    sel.appendChild(opt);
+  });
+}
+
+function renderHero(snap) {
+  const L = t();
+  const pill = document.getElementById("regime-pill");
+  const regKey = String(snap.recommended_regime || "");
+  pill.textContent = (L.regimes && L.regimes[regKey]) || regKey.replace(/_/g, " ").toUpperCase();
+  pill.className = `pill pill-${snap.modules.barbell.state}`;
+  document.getElementById("asof-label").textContent = `${L.asOfPrefix}: ${snap.as_of_date} | ${L.eqCapPrefix}: ${snap.suggested_equity_cap_pct}%`;
+  document.getElementById("hero-headline").textContent = snap.headline;
+  document.getElementById("w-tech").textContent = `${snap.suggested_tech_weight_pct}%`;
+  document.getElementById("w-div").textContent = `${snap.suggested_dividend_weight_pct}%`;
+  document.getElementById("w-cash").textContent = `${snap.suggested_cash_bond_pct}%`;
+
+  const ul = document.getElementById("action-notes");
+  ul.replaceChildren();
+  (snap.action_notes || []).forEach((note) => ul.appendChild(el("li", "", note)));
+}
+
+function renderScoreGrid(snap) {
+  const L = t();
+  const host = document.getElementById("score-grid");
+  host.replaceChildren();
+  const cards = [
+    [L.scoreBroad, snap.broad_score, snap.modules.broad_market],
+    [L.scoreSmart, snap.smart_money_score, snap.modules.smart_money],
+    [L.scoreTech, snap.tech_offense_score, snap.modules.tech_offense],
+    [L.scoreDiv, snap.dividend_defense_score, snap.modules.dividend_defense],
+  ];
+  cards.forEach(([label, sc, mod]) => {
+    const box = el("div", "panel");
+    const top = el("div", "panel-head");
+    top.appendChild(el("h3", "", label));
+    top.appendChild(el("span", `pill pill-${mod.state}`, sigText(mod.state)));
+    box.appendChild(top);
+
+    box.appendChild(el("div", "ind-val", sc !== null ? `${fmtNum(sc, 1)} / 100` : sigText("warmup")));
+
+    const meter = el("div", "score-meter");
+    const fill = el("div", "score-meter-fill");
+    fill.style.width = `${Math.max(4, Math.min(100, sc || 0))}%`;
+    fill.style.background = scoreColor(sc);
+    meter.appendChild(fill);
+    box.appendChild(meter);
+
+    box.appendChild(el("p", "ind-interp", mod.summary));
+    host.appendChild(box);
+  });
+}
+
+function renderDividendChecklist(divMod) {
+  const L = t();
+  const host = document.getElementById("dividend-checklist");
+  host.replaceChildren();
+  (divMod.checklist || []).forEach((item) => {
+    const cls = item.triggered ? `check-card triggered-${item.direction}` : "check-card";
+    const card = el("div", cls);
+    const badge = item.triggered ? (item.direction === "entry" ? L.trigEntry : L.trigExit) : L.inactive;
+    const pillCls = item.triggered
+      ? (item.direction === "entry" ? "pill pill-bullish_entry" : "pill pill-bearish_exit")
+      : "pill pill-neutral_hold";
+    const top = el("div", "ind-head");
+    top.appendChild(el("strong", "ind-title", item.title));
+    top.appendChild(el("span", pillCls, badge));
+    card.appendChild(top);
+    card.appendChild(el("p", "ind-interp", item.detail));
+    host.appendChild(card);
+  });
+}
+
+function renderSectors(sectors) {
+  const L = t();
+  const tbody = document.querySelector("#sector-table tbody");
+  tbody.replaceChildren();
+  sectors.forEach((s) => {
+    const tr = el("tr");
+    tr.appendChild(el("td", "", `${s.name} (${s.symbol})`));
+    const winRet = getWinRet(s);
+    const tdRet = el("td", "", `${fmtSigned(winRet, 2)}%`);
+    tdRet.style.color = Number(winRet) >= 0 ? "#10b981" : "#ef4444";
+    tr.appendChild(tdRet);
+    tr.appendChild(el("td", "", s.rrg_quadrant));
+    tr.appendChild(el("td", "", `${fmtNum(s.crowding_percentile_3y, 0)}%`));
+    tr.appendChild(el("td", "", `${fmtNum(s.ma20_breadth_pct, 1)}%`));
+    tr.appendChild(el("td", "", fmtNum(s.right_skewed_rsrs, 2)));
+    tr.appendChild(el("td", "", fmtNum(s.score, 1)));
+    const tdSig = el("td");
+    tdSig.appendChild(el("span", `pill pill-${s.signal}`, sigText(s.signal)));
+    tr.appendChild(tdSig);
+
+    const tdAct = el("td");
+    if (!s.include_in_barbell) {
+      const delBtn = el("button", "btn-danger-sm", L.remove);
+      delBtn.type = "button";
+      delBtn.addEventListener("click", () => deleteAsset(s.symbol));
+      tdAct.appendChild(delBtn);
+    } else {
+      tdAct.textContent = L.core;
+    }
+    tr.appendChild(tdAct);
+    tbody.appendChild(tr);
+  });
+}
+
+function renderStocks(stocks) {
+  const L = t();
+  const host = document.getElementById("stock-cards");
+  host.replaceChildren();
+  stocks.forEach((st) => {
+    const card = el("div", "stock-card");
+    const top = el("div", "stock-card-top");
+    top.appendChild(el("strong", "", `${st.name} (${st.symbol})`));
+    const right = el("div", "controls");
+    right.appendChild(el("span", `pill pill-${st.signal}`, st.resonance_state));
+    const delBtn = el("button", "btn-danger-sm", L.remove);
+    delBtn.type = "button";
+    delBtn.addEventListener("click", () => deleteAsset(st.symbol));
+    right.appendChild(delBtn);
+    top.appendChild(right);
+    card.appendChild(top);
+
+    const metrics = el("div", "stock-metrics");
+    metrics.appendChild(el("span", "", `${L.close}: ${fmtNum(st.close, 2)}`));
+    metrics.appendChild(el("span", "", `${L.retFmt(lookbackWin)}: ${fmtSigned(getWinRet(st), 1)}%`));
+    metrics.appendChild(el("span", "", `${L.stop2atr}: ${fmtNum(st.stop_loss_2atr, 2)}`));
+    metrics.appendChild(el("span", "", `${L.alpha20d}: ${fmtSigned(st.alpha_vs_sector_20d_pct, 1)}%`));
+    metrics.appendChild(el("span", "", `RSRS: ${fmtNum(st.right_skewed_rsrs, 2)}`));
+    card.appendChild(metrics);
+    card.appendChild(el("p", "ind-interp", st.verdict));
+    host.appendChild(card);
+  });
+}
+
+function renderModuleTabs(modules) {
+  const L = t();
+  const bar = document.getElementById("module-tabs");
+  bar.replaceChildren();
+  Object.keys(L.modules).forEach((key) => {
+    if (!modules[key]) return;
+    const btn = el("button", key === activeModuleKey ? "tab-btn active" : "tab-btn", L.modules[key]);
+    btn.type = "button";
+    btn.addEventListener("click", () => {
+      activeModuleKey = key;
+      renderModuleTabs(modules);
+      renderModuleIndicators(modules[key]);
+    });
+    bar.appendChild(btn);
+  });
+}
+
+function renderModuleIndicators(mod) {
+  const L = t();
+  const host = document.getElementById("indicator-cards");
+  host.replaceChildren();
+  if (!mod) return;
+  const chartCtx = buildChartContext();
+  (mod.readings || []).forEach((r) => {
+    const card = el("div", "ind-card");
+    const head = el("div", "ind-head");
+    head.appendChild(el("span", "ind-title", `[${r.indicator_id}] ${r.name}`));
+    head.appendChild(el("span", `pill pill-${r.signal}`, sigText(r.signal)));
+    card.appendChild(head);
+
+    const dVal = getReadingDelta(r);
+    const valRow = el("div", "ind-val-row");
+    valRow.appendChild(el("span", "ind-val", `${fmtNum(r.raw_value, 2)} ${r.unit} ${r.trend_arrow}`));
+    valRow.appendChild(
+      el("span", "muted-meta", `${L.deltaFmt(lookbackWin)}: ${fmtSigned(dVal, 2)} | ${L.pct3y}: ${fmtNum(r.percentile_3y, 0)}%`)
+    );
+    card.appendChild(valRow);
+
+    const hist = ((r.extra && r.extra.history_values) || []).slice(-lookbackWin);
+    card.appendChild(renderInteractiveSparkline(r, hist, chartCtx));
+    card.appendChild(el("p", "ind-interp", r.interpretation));
+    host.appendChild(card);
+  });
+}
+
+function renderAll() {
+  if (!currentPayload) return;
+  applyStaticLabels();
+  const snap = currentPayload.snapshot;
+  const chartCtx = buildChartContext();
+  renderHero(snap);
+  renderScoreGrid(snap);
+  renderRRGChart(document.getElementById("rrg-chart"), snap.sector_rankings || [], chartCtx);
+  renderScissorsChart(document.getElementById("scissors-chart"), snap.modules.barbell, chartCtx);
+  renderDividendChecklist(snap.modules.dividend_defense);
+  renderSectors(snap.sector_rankings || []);
+  renderStocks(snap.stock_diagnostics || []);
+  renderModuleTabs(snap.modules);
+  renderModuleIndicators(snap.modules[activeModuleKey]);
+}
+
+async function fetchCockpit(overrideAsOf, forceLiveRefresh = false) {
+  setSyncingState(forceLiveRefresh);
+  try {
+    const qs = new URLSearchParams({ lang: currentLang });
+    if (forceLiveRefresh) qs.set("refresh", "1");
+    const targetDate = overrideAsOf !== undefined ? overrideAsOf : selectedAsOf;
+    if (targetDate && availableDates.length && targetDate !== availableDates[0]) {
+      qs.set("as_of", targetDate);
+    }
+    const res = await fetch(`/api/v1/cockpit?${qs.toString()}`);
+    if (!res.ok) return;
+    currentPayload = await res.json();
+    populateDateSelect(currentPayload.available_dates || [], currentPayload.active_as_of);
+    renderAll();
+  } finally {
+    setSyncingState(false);
+  }
+}
+
+async function triggerManualLiveSync() {
+  setSyncingState(true);
+  try {
+    selectedAsOf = "";
+    const res = await fetch(`/api/v1/sync?lang=${currentLang}`, { method: "POST" });
+    if (!res.ok) return;
+    currentPayload = await res.json();
+    populateDateSelect(currentPayload.available_dates || [], currentPayload.active_as_of);
+    renderAll();
+  } finally {
+    setSyncingState(false);
+  }
+}
+
+async function switchLanguage(lang) {
+  currentLang = lang;
+  localStorage.setItem("stock_monitor_lang", lang);
+  applyStaticLabels();
+  await fetchCockpit(selectedAsOf, false);
+}
+
+async function deleteAsset(symbol) {
+  await fetch(`/api/v1/universe/${encodeURIComponent(symbol)}`, { method: "DELETE" });
+  await fetchCockpit(selectedAsOf, false);
+}
+
+// --- Event Bindings ---
+document.getElementById("sync-live-btn").addEventListener("click", triggerManualLiveSync);
+document.getElementById("lang-zh-btn").addEventListener("click", () => switchLanguage("zh"));
+document.getElementById("lang-en-btn").addEventListener("click", () => switchLanguage("en"));
+
+document.querySelectorAll("#window-bar .lang-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    lookbackWin = Number(btn.getAttribute("data-win"));
+    localStorage.setItem("stock_monitor_win", String(lookbackWin));
+    renderAll();
+  });
+});
+
+document.getElementById("asof-select").addEventListener("change", (ev) => {
+  selectedAsOf = ev.target.value;
+  fetchCockpit(selectedAsOf, false);
+});
+
+document.getElementById("add-sector-form").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const fd = new FormData(ev.target);
+  const msg = document.getElementById("sector-form-msg");
+  const members = String(fd.get("members") || "").split(",").map((s) => s.trim()).filter(Boolean);
+  setSyncingState(true);
+  try {
+    const res = await fetch("/api/v1/universe/sector", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ symbol: fd.get("symbol"), name: fd.get("name"), members }),
+    });
+    const out = await res.json();
+    if (!res.ok) {
+      msg.textContent = `Error: ${out.error}`;
+      return;
+    }
+    msg.textContent = `${out.asset.symbol} synced!`;
+    ev.target.reset();
+    await fetchCockpit(selectedAsOf, false);
+  } finally {
+    setSyncingState(false);
+  }
+});
+
+document.getElementById("add-stock-form").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const fd = new FormData(ev.target);
+  const msg = document.getElementById("stock-form-msg");
+  setSyncingState(true);
+  try {
+    const res = await fetch("/api/v1/universe/stock", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        symbol: fd.get("symbol"),
+        name: fd.get("name"),
+        parent_sector: fd.get("parent_sector") || null,
+      }),
+    });
+    const out = await res.json();
+    if (!res.ok) {
+      msg.textContent = `Error: ${out.error}`;
+      return;
+    }
+    msg.textContent = `${out.asset.symbol} synced!`;
+    ev.target.reset();
+    await fetchCockpit(selectedAsOf, false);
+  } finally {
+    setSyncingState(false);
+  }
+});
+
+applyStaticLabels();
+fetchCockpit("", true);

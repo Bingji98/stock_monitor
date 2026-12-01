@@ -1,64 +1,126 @@
-# A-Share Quant Regime & Barbell Rotation Cockpit (`stock-monitor`)
+# A股实盘全景量化状态与科技-红利哑铃驾驶舱 (`stock_monitor`)
 
-An extensible, local-first quantitative decision-support system for China A-shares built around an institutional **Barbell Allocation Strategy** (**42 quantitative indicator groups** across 6 modules):
-- **Broad Market & Macro Anchor** (`Module 1`: `ERP`, A-share turnover-based `Log-TRIN` & geometric `TRIN_MA10` excluding limit-locked stocks, `MA20/60/200` breadth, normalized `McClellan`, `NH-NL%`, `Amihud ILLIQ`, Top 5% turnover concentration, pairwise correlation, margin buy ratio, broad ETF flows, limit-up/broken-board heat, **Huatai Vol/Turnover Bull-Bear Ratio**, and **Zweig Breadth Thrust (`ZBT`) & McClellan Summation Index (`MSI`)**).
-- **Futures & Options Smart Money Radar** (`Module 2`: CFFEX `IH`/`IF`/`IC`/`IM` dividend-adjusted annualized basis, term-structure slope, `OI x Price x Basis` 3D resonance, Top-20 member net short ratio & `Vol/OI` speculation, `CSI300 vs 30Y Treasury (TL)` double-kill correlation guard & yield curve slope, SHFE/Nanhua industrial/gold ratio + commodity `Backwardation %` + `HC/RB`, ETF option `iVIX`/`PCR`/`25D Skew`, offshore `SGX A50` / `HKEX HSTECH` / `USD/CNH`, and **China-US 10Y Yield Spread (`CN10Y - Causal US10Y`)**).
-- **Hard Tech Offense Radar** (`Module 3`: **AI, Computing Power/Optical & Semiconductors** — `TMT` & sub-sector turnover crowding, internal breadth & narrow-leadership divergence, excess `RS` vs CSI 300 & `20D BIAS`, sign-safe right-skewed `RSRS` + `LLT` low-lag trendline, JdK `RRG` 4-quadrant rotation coordinates & `20D Sharpe Momentum`, `STAR 50 Option (588000)` call skew, UTC-causal `US SOX` + GFEX Silicon mapping, and **20D Volume-Price Correlation (`VPC`) & Sub-Sector Dispersion**).
-- **Dividend Low-Vol Defense & Entry/Exit Checklist** (`Module 4`: `CSI Dividend Yield - CN10Y/CN30Y` dual spreads, dividend turnover huddling share, `20D` realized vol spike & `RSI(14)` top-divergence, internal `MA20` shrinkage & `Stable vs Cyclical` sub-bucket split, `JM/J/SC` coal & crude futures value-trap guard, `HSAHP` AH-premium index, seasonal dividend calendar, **250D Peak Drawdown ("Golden Pit" Dip Gauge) & 60D Bond Beta**, and an explicit **5-Rule Entry/Exit Checklist Engine**).
-- **Barbell Master Cockpit & Zero-Code Extensibility** (`Modules 5 & 6`: `Tech - Dividend` 20D/60D return scissors, crowding ratio, `IM/IH + 30Y TL` style compass, `0-100` 3D Master Cockpit scores, **Inverse-Volatility Risk-Parity Benchmark & Active Risk-Contribution Share %**, and zero-code runtime expansion for custom sectors/ETFs and individual watchlist stocks with 3-level resonance & Wilder `2xATR` risk stops).
+**语言 / Language**: **简体中文** | [English](README.en.md)
 
 ---
 
-## Quick Start
+`stock_monitor` 是一套面向 **A 股实战交易与资产配置** 的本地优先（Local-First）全景量化监测与决策支持系统。系统围绕机构经典的 **「硬科技进攻（AI / 算力 / 半导体） × 红利低波防守 × 国债现金垫」哑铃策略（Barbell Strategy）** 构建，实时抓取全市场多资产数据并计算 **6 大模块、共 42 组量化指标**，输出客观的市场状态判定与仓位配比建议。
 
-### 1. Sync Live China Market Data & Inspect Cockpit in CLI
-By default (`default_source: "live"`), `stock_monitor` connects directly to live China market feeds (Tencent batch quotes & K-lines across ~5,200+ active A-shares, Sina CFFEX/SHFE/DCE/INE/GFEX futures & SSE ETF Option Greeks, CFFEX official Top-20 member XML, and EastMoney macro Treasury yields & margin balances) with zero paid API keys required:
-```bash
-.venv/bin/python -m stock_monitor sync
-.venv/bin/python -m stock_monitor status --scenario live
+---
+
+## 核心特性
+
+1. **100% 免密钥直连实盘多源行情**
+   - 并发聚合 **腾讯批量盘口与复权 K 线**（全 A 约 5,200+ 只活跃股票实时截面、核心指数与行业指数）、**新浪期货/全球指数/外汇与上交所 ETF 期权 Greeks**、**中金所官方前 20 会员持仓排名 XML** 以及 **东方财富宏观国债收益率与两融余额**。
+2. **六大模块、42 组机构级量化指标**
+   - 覆盖大盘估值与微观结构、期指/国债/商品/期权聪明钱、硬科技拥挤度与相对旋转（JdK RRG）、红利低波五维进退清单、科技-红利剪刀差与逆波动率风险平价，以及自选板块/个股三级共振与 `2×ATR` 止损。
+3. **SQLite 智能缓存与断点续传引擎**
+   - **盘中防抖（30s TTL）**：交易时段（`09:15–11:35`、`12:55–15:05`）连续刷新页面在 30 秒内直接秒读本地 SQLite 快照（`< 30ms`），防止高频请求触发源站限流。
+   - **休市/盘后零请求秒开**：午休、收盘后（`15:05` 后已完成当日终值同步）及周末休市期间，打开或刷新页面直接秒读本地数据库，不重复拉取全市场 5,200 只股票。
+   - **手动强制刷新穿透**：右上角 **`↻ 刷新实时行情`** 按钮（`POST /api/v1/sync`）随时无视缓存强制拉取最新实时盘口。
+   - **`MAX(trade_date)` 动态断点续传**：自动检测本地库最新交易日，同日盘中仅增量拉取 `lmt=2`（今日+昨日）并复用复权因子；隔夜或隔周未开电脑则按缺失工作日自动精准补齐（`lmt=3..420`）。
+4. **全图统一交互引擎与中英双语看板**
+   - 前端采用清晰的 **ES Module 模块化架构**，所有图形（**RRG 四象限轨迹图**、**科技-红利剪刀差走势图**、以及 **底部全部 40 张指标迷你走势图**）统一接入两阶段交互内核 `chart_engine.js`：**鼠标悬浮即预览详情、移出画布立即恢复初始状态、点击任意位置固定（Pin）停留比对**。
+   - 支持 **`中文 | EN`** 一键双语切换、历史交易日回溯复盘，以及 **`近7日 / 近30日 / 近60日`** 全局观察窗口联动。
+
+---
+
+## 六大量化模块一览
+
+| 模块 | 指标编号 | 核心监测维度 |
+| :--- | :--- | :--- |
+| **1. 大盘总量与宽度** | `M1.01 – M1.10` | 全A股权风险溢价（`ERP`）、剔除一字板的成交额修正 `Log-TRIN` 与 10 日几何均值、`MA20/60/200` 多周期宽度矩阵、归一化 `McClellan` 摆动与累积指数（`MSI`）、`Zweig` 宽度冲力（`ZBT`）、`60D/250D` 净新高占比、自由流通换手率与 `Amihud` 非流动性冲击、前 5% 成交集中度与个股平均相关性、两融买入占比与涨停炸板生态、华泰波动率/换手率牛熊比 |
+| **2. 期货与期权聪明钱** | `M2.09 – M2.17` | 中金所 `IH/IF/IC/IM` 年化基差率、远近月期限结构斜率、`持仓量 × 价格 × 基差` 三维共振状态、前 20 席位净空单占比与 `成交/持仓` 投机度、`沪深300 vs 30年国债期货(TL)` 股债双杀风控与收益率曲线形态、工业品/黄金比与商品 `Backwardation` 占比及卷螺差（`HC/RB`）、`300ETF` 期权 `iVIX / PCR / 25D Skew`、离岸 `A50 / 恒生科技 / USD-CNH` 领航、中美 10 年期国债利差（`CN10Y - 因果对齐 US10Y`） |
+| **3. 硬科技进攻雷达** | `M3.17 – M3.24` | **AI / 算力光模块 / 半导体芯片**：TMT 四行业成交额占全 A 比重（`>38.5%` 过热红灯预警）、细分板块内部 `MA20/MA60` 宽度与龙头缩圈背离、对标沪深 300 超额相对强度（`RS`）与 `20D BIAS` 乖离率、符号修正右偏 `RSRS` 择时与 `LLT` 低延迟趋势斜率、`JdK RRG` 相对旋转四象限与 `20D` 夏普动量排序、`科创50` 期权认购偏度、美股费城半导体（`SOX`）跨时区因果映射与广期所工业硅（`SI`）、`20D` 量价相关性（`VPC`）与内部收益离散度 |
+| **4. 红利低波防守与清单** | `M4.24 – M4.31` | 中证红利股息率减 `10Y / 30Y` 国债双利差、红利占全 A 成交额拥挤度、`20D` 已实现波动率飙升与 `RSI(14)` 顶背离、内部 `MA20` 缩圈与“稳定类（水电银行）vs 周期类（煤炭石油）”分化、焦煤/焦炭/原油（`JM/J/SC`）期货破位排雷、恒生 `AH` 溢价指数（`HSAHP`）跨市场比价、红利日历窗口、`250D` 黄金坑回撤深度与对 `30Y` 国债 Beta，以及 **5 条显式入场/出场决策清单** |
+| **5. 哑铃剪刀差与总控** | `M5.31 – M5.35` | `硬科技 - 红利` 20D/60D 超额收益剪刀差、科技/红利成交拥挤度比值、`IM/IH + 30Y 国债` 衍生品风格罗盘、`0–100` 三维主驾驶舱评分与目标仓位引擎、**逆波动率风险平价基准与主动风险预算占比** |
+| **6. 动态板块与自选个股** | `M6.35 – M6.36` | 零代码动态合成自定义主题篮子（自动计算宽度、拥挤度、`RRG` 轨迹与 `RSRS`），以及自选个股 **「大盘 × 板块 × 个股」三级共振诊断** 与 Wilder `2×ATR(14)` 跟踪止损位 |
+
+---
+
+## 模块化代码结构
+
+项目前后端均采用严格分层与模组化设计，便于持续迭代新增数据源、新指标或新交互图表：
+
+```text
+stock_monitor/
+├── config/
+│   ├── settings.yaml              # 窗口参数、信号阈值与默认实盘源配置
+│   └── universe.yaml              # 核心基准、硬科技/红利篮子与初始观察池
+├── src/stock_monitor/
+│   ├── domain/                    # 领域模型、枚举、涨跌停板制度与信号数据结构
+│   ├── operators/                 # 纯数学算子库（宽度、微结构、衍生品、回归 RSRS、趋势 LLT/RRG）
+│   ├── data/
+│   │   ├── sqlite_store.py        # SQLite WAL 存储、快照缓存元数据与断点查询
+│   │   ├── provider.py            # 统一数据面板提供器、动态篮子合成与 UTC 因果对齐
+│   │   └── sources/
+│   │       ├── live_source.py     # 多源并发实盘同步 + 智能 TTL/休市策略 + 动态断点续传
+│   │       └── demo_source.py     # 离线极端行情压力测试生成器（CLI 演练用）
+│   ├── modules/                   # 模块 1–5 独立量化评估器
+│   ├── engine/runner.py           # 全局快照编排引擎 DashboardEngine
+│   ├── i18n.py                    # 后端指标名称、解读与清单双语本地化引擎
+│   └── web/
+│       ├── app.py                 # Starlette REST API 服务（含安全校验与缓存路由）
+│       └── static/
+│           ├── index.html         # 响应式驾驶舱页面骨架
+│           ├── styles.css         # 深色量化终端视觉样式与悬浮卡片动画
+│           └── js/                # ★ 前端 ES Module 模组化架构
+│               ├── dom.js         # 安全 DOM/SVG 构造与日期/数值格式化工具
+│               ├── i18n.js        # 前端中英双语词典
+│               ├── chart_engine.js        # ★ 核心两阶段交互图表引擎（Draw + Interact）
+│               ├── charts/
+│               │   ├── rrg_chart.js       # 2D 多轨迹交互旋转图（JdK RRG）
+│               │   ├── time_series_chart.js # 通用 1D 时序/剪刀差交互走势图
+│               │   └── sparkline_chart.js # 40 项指标卡片交互式迷你走势图
+│               └── main.js        # 状态协调、API 通信与面板渲染主入口
+└── tests/                         # 单元与端到端集成测试（语句覆盖率 > 92%）
 ```
 
-### 2. Launch the Interactive Live Web Cockpit (`中文 | EN`)
-```bash
-.venv/bin/python -m stock_monitor serve --host 127.0.0.1 --port 8050
-```
-Open `http://127.0.0.1:8050` in your browser:
-- **Smart SQLite Cache & Instant Load (`< 30ms`)**:
-  - **Intraday (`09:15–11:35`, `12:55–15:05` CST)**: Browser reloads within `30s` serve the local SQLite snapshot instantly to prevent upstream rate-limiting; reloads after `30s` run a minimal `lmt=2` incremental delta.
-  - **Post-Close / Lunch / Weekends**: Once the latest completed session close is stored in SQLite, opening or refreshing the page loads instantly (`< 30ms`) without redundant 5,200-stock fetches.
-  - **Manual Force Sync (`↻ 刷新实时行情`)**: Clicking the top-right refresh button (`POST /api/v1/sync`) always bypasses TTL/off-hours cache and pulls fresh live quotes on demand.
-  - **Dynamic Breakpoint Resume (`MAX(trade_date)`)**: Automatically calculates missing weekday sessions since `MAX(trade_date)` (`lmt=2` intraday up to `420` on cold start).
-- **Bilingual (`中文 | EN`) & Multi-Horizon (`7D / 30D / 60D`)**: Toggle full Chinese/English localization, select historical trading dates (`Latest / -7D / -30D / -60D`), and switch all charts, sparklines, and return tables across `7D`, `30D`, and `60D` windows.
+> **如何新增一张可交互图表？**
+> 只需在 `src/stock_monitor/web/static/js/charts/` 下新建模组并调用 `mountInteractiveChart(host, { draw, hitTest, describeHit })`：第一阶段在 `draw` 中绘制静态图形，第二阶段用 `hitTest` 与 `describeHit` 描述数据点，即可自动获得 60fps 帧同步悬浮十字线、屏幕边缘自适应气泡、点击固定（Pin）与移出画布自动复位能力。
 
-### 3. Add New Sectors or Individual Stocks (Zero Code Changes)
-Via CLI:
+---
+
+## 快速开始
+
+### 1. 启动本地实盘 Web 驾驶舱
 ```bash
-# Add a custom thematic sector basket
-.venv/bin/python -m stock_monitor universe add-sector \
+.venv/bin/stock_monitor serve --host 127.0.0.1 --port 8050
+```
+浏览器打开 **http://127.0.0.1:8050** 即可查看实时量化驾驶舱。
+
+### 2. 命令行同步与状态查看
+```bash
+# 手动触发全量实盘数据同步并计算最新快照
+.venv/bin/stock_monitor sync
+
+# 在终端打印最新主驾驶舱结论与目标仓位建议
+.venv/bin/stock_monitor status --scenario live
+```
+
+### 3. 零代码动态管理关注板块与自选个股
+可直接在 Web 页面底部表单添加/移除，也可通过 CLI 操作：
+```bash
+# 动态添加自定义主题板块（自动拉取成分股实时行情并纳入 RRG 与板块排名）
+.venv/bin/stock_monitor universe add-sector \
   --symbol SECTOR:ROBOTICS \
-  --name "Humanoid Robotics" \
+  --name "人形机器人" \
   --members "002050.SZ,603728.SH"
 
-# Add an individual watchlist stock (isolated from polluting core Barbell weights)
-.venv/bin/python -m stock_monitor universe add-stock \
+# 动态添加观察个股（独立计算三级共振与 2xATR 止损，不污染核心哑铃权重）
+.venv/bin/stock_monitor universe add-stock \
   --symbol 603019.SH \
-  --name "Sugon Information Industry" \
+  --name "中科曙光" \
   --parent-sector SECTOR:COMPUTING
 
-.venv/bin/python -m stock_monitor universe list
-```
-Or add/remove sectors and stocks directly from the Web UI forms or `config/universe.yaml`.
-
-### 4. Optional Stress-Test Scenario Seeder (CLI)
-```bash
-.venv/bin/python -m stock_monitor demo-init --scenario tech_boom_crowded
-.venv/bin/python -m stock_monitor status --scenario tech_boom_crowded
+# 查看当前资产池
+.venv/bin/stock_monitor universe list
 ```
 
-### 5. Run Tests & Coverage Gate (`>= 85%`)
+### 4. 运行测试套件与代码覆盖率门禁（`>= 85%`）
 ```bash
 .venv/bin/pytest -v
 .venv/bin/python scripts/check_coverage.py
 ```
 
-See [docs/architecture.md](docs/architecture.md) for full architectural details and causal alignment invariants.
+详细数学公式推导与跨市场防未来函数因果对齐规范请参阅 [docs/architecture.md](docs/architecture.md)。

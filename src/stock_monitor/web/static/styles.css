@@ -287,6 +287,24 @@ select, input {
   position: relative;
 }
 
+.chart-interactive-host {
+  position: relative;
+}
+
+.interactive-svg {
+  display: block;
+  user-select: none;
+}
+
+.sparkline-host {
+  width: 100%;
+  min-height: 52px;
+  position: relative;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.45);
+  padding: 2px 0;
+}
+
 .rrg-legend {
   display: flex;
   flex-wrap: wrap;
