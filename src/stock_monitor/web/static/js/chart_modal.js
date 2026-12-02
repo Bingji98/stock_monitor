@@ -1,7 +1,8 @@
 /**
  * Universal Full-Page Chart Zoom Modal (`chart_modal.js`)
  * ========================================================
- * Provides a full-viewport interactive inspection modal (`#chart-zoom-modal`)
+ * Provides a viewport-filling interactive inspection modal (`#chart-zoom-modal`)
+ * with one-click `100vw × 100vh` True Maximize / Fullscreen (`F` key) toggle
  * for ALL dashboard curve & trajectory charts (4 top panels + 43 indicator cards).
  */
 
@@ -11,14 +12,45 @@ const WINDOW_CHOICES = [7, 30, 90, 180, 250, 750];
 
 let modalRefs = null;
 let keyBound = false;
+let activeRenderFn = null;
+let isMaximized = false;
+
+export function computeModalCanvasDims(maximized = false, stageEl = null) {
+  if (stageEl && Number(stageEl.clientWidth) > 300 && Number(stageEl.clientHeight) > 240) {
+    return {
+      width: Math.round(stageEl.clientWidth),
+      height: Math.max(420, Math.round(stageEl.clientHeight - 40)),
+      maximized: Boolean(maximized),
+    };
+  }
+  const vw = (typeof window !== "undefined" && window.innerWidth) ? window.innerWidth : 1440;
+  const vh = (typeof window !== "undefined" && window.innerHeight) ? window.innerHeight : 900;
+  if (maximized) {
+    return {
+      width: Math.max(780, Math.round(vw * 0.97)),
+      height: Math.max(480, Math.round(vh * 0.85)),
+      maximized: true,
+    };
+  }
+  return {
+    width: Math.max(760, Math.round(vw * 0.92)),
+    height: Math.max(440, Math.round(vh * 0.74)),
+    maximized: false,
+  };
+}
 
 export function closeChartModal() {
   if (!modalRefs) return;
+  activeRenderFn = null;
   modalRefs.root.hidden = true;
-  modalRefs.root.classList.remove("open");
+  modalRefs.root.classList.remove("open", "maximized");
+  isMaximized = false;
   modalRefs.stage.replaceChildren();
   if (document.body && document.body.classList) {
     document.body.classList.remove("modal-scroll-lock");
+  }
+  if (typeof document !== "undefined" && document.fullscreenElement && typeof document.exitFullscreen === "function") {
+    document.exitFullscreen().catch(() => {});
   }
 }
 
@@ -49,12 +81,20 @@ export function ensureChartModal(L = {}) {
   const actions = el("div", "chart-zoom-actions");
   const winBar = el("div", "chart-zoom-winbar");
   const docLink = el("a", "ind-doc-link chart-zoom-doc", L.cardDocLink || "指标原理 ↗");
+  const maxBtn = el("button", "btn-modal-max", L.zoomMax || "⤢ 铺满全屏 (F)");
+  maxBtn.type = "button";
+  maxBtn.addEventListener("click", () => {
+    if (modalRefs && typeof modalRefs.toggleMax === "function") {
+      modalRefs.toggleMax();
+    }
+  });
   const closeBtn = el("button", "btn-modal-close", L.zoomClose || "✕ 关闭");
   closeBtn.type = "button";
   closeBtn.addEventListener("click", () => closeChartModal());
 
   actions.appendChild(winBar);
   actions.appendChild(docLink);
+  actions.appendChild(maxBtn);
   actions.appendChild(closeBtn);
 
   header.appendChild(titleWrap);
@@ -71,28 +111,35 @@ export function ensureChartModal(L = {}) {
   if (!keyBound) {
     keyBound = true;
     document.addEventListener("keydown", (ev) => {
-      if (ev && ev.key === "Escape" && modalRefs && !modalRefs.root.hidden) {
+      if (!ev || !modalRefs || modalRefs.root.hidden) return;
+      const tag = ev.target && ev.target.tagName ? String(ev.target.tagName).toUpperCase() : "";
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      if (ev.key === "Escape") {
         closeChartModal();
+      } else if ((ev.key === "f" || ev.key === "F") && !ev.metaKey && !ev.ctrlKey && !ev.altKey) {
+        if (modalRefs.toggleMax) modalRefs.toggleMax();
       }
     });
+    document.addEventListener("fullscreenchange", () => {
+      if (!document.fullscreenElement && isMaximized && modalRefs && !modalRefs.root.hidden) {
+        isMaximized = false;
+        if (typeof modalRefs.syncMax === "function") modalRefs.syncMax();
+        if (typeof activeRenderFn === "function") activeRenderFn();
+      }
+    });
+    if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+      window.addEventListener("resize", () => {
+        if (modalRefs && !modalRefs.root.hidden && typeof activeRenderFn === "function") {
+          activeRenderFn();
+        }
+      });
+    }
   }
 
-  modalRefs = { root, titleEl, subEl, winBar, docLink, closeBtn, stage };
+  modalRefs = { root, dialog, titleEl, subEl, winBar, docLink, maxBtn, closeBtn, stage, toggleMax: null, syncMax: null };
   return modalRefs;
 }
 
-/**
- * Open the full-page chart zoom modal.
- *
- * @param {Object} opts
- * @param {string} opts.title - Modal chart title
- * @param {string} [opts.subtitle] - Subtitle / latest value summary
- * @param {string} [opts.docHref] - Optional `/guide#...` link
- * @param {number} [opts.initialWin=30] - Starting lookback window
- * @param {boolean} [opts.showWindowSelector=true] - Show 7D..3Y window buttons
- * @param {Object} opts.L - Active i18n dictionary
- * @param {function} opts.renderBody - `(stageEl, activeWin) => void`
- */
 export function openChartModal(opts) {
   const {
     title,
@@ -110,6 +157,31 @@ export function openChartModal(opts) {
   refs.titleEl.textContent = title || "";
   refs.subEl.textContent = typeof getSubtitle === "function" ? getSubtitle(modalWin) : (subtitle || "");
   refs.closeBtn.textContent = L.zoomClose || "✕ 关闭";
+
+  function syncMaxButtonLabel() {
+    refs.maxBtn.textContent = isMaximized
+      ? (L.zoomRestore || "⤡ 还原窗口 (F)")
+      : (L.zoomMax || "⤢ 铺满全屏 (F)");
+    refs.root.classList.toggle("maximized", isMaximized);
+  }
+  refs.syncMax = syncMaxButtonLabel;
+
+  function invokeStageRender() {
+    refs.stage.replaceChildren();
+    renderBody(refs.stage, modalWin, computeModalCanvasDims(isMaximized, refs.stage));
+  }
+  activeRenderFn = invokeStageRender;
+
+  refs.toggleMax = () => {
+    isMaximized = !isMaximized;
+    syncMaxButtonLabel();
+    if (isMaximized && refs.dialog && typeof refs.dialog.requestFullscreen === "function") {
+      refs.dialog.requestFullscreen().catch(() => {});
+    } else if (!isMaximized && typeof document !== "undefined" && document.fullscreenElement && typeof document.exitFullscreen === "function") {
+      document.exitFullscreen().catch(() => {});
+    }
+    invokeStageRender();
+  };
 
   if (docHref) {
     refs.docLink.href = docHref;
@@ -136,19 +208,18 @@ export function openChartModal(opts) {
           refs.subEl.textContent = getSubtitle(modalWin);
         }
         drawWindowPills();
-        refs.stage.replaceChildren();
-        renderBody(refs.stage, modalWin);
+        invokeStageRender();
       });
       refs.winBar.appendChild(btn);
     });
   }
 
+  syncMaxButtonLabel();
   drawWindowPills();
-  refs.stage.replaceChildren();
   refs.root.hidden = false;
   refs.root.classList.add("open");
   if (document.body && document.body.classList) {
     document.body.classList.add("modal-scroll-lock");
   }
-  renderBody(refs.stage, modalWin);
+  invokeStageRender();
 }

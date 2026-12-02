@@ -24,12 +24,15 @@ export function renderTimeSeriesChart(host, opts) {
     L,
     formatTooltip,
     expanded = false,
+    modalDims = null,
   } = opts;
 
   host.replaceChildren();
   if (!values || !values.length) return;
 
-  const W = expanded ? 1020 : 620, H = expanded ? 440 : 315, PAD_L = 46, PAD_R = 20, PAD_T = 28, PAD_B = 34;
+  const W = expanded ? (modalDims ? modalDims.width : 1320) : 620;
+  const H = expanded ? (modalDims ? modalDims.height : 660) : 315;
+  const PAD_L = 46, PAD_R = 20, PAD_T = 28, PAD_B = 34;
   const plotW = W - PAD_L - PAD_R;
   const plotH = H - PAD_T - PAD_B;
 
@@ -175,6 +178,7 @@ export function renderScissorsChart(host, barbellMod, ctx, opts = {}) {
     selectedAsOf,
     L,
     expanded: !!opts.expanded,
+    modalDims: opts.modalDims || null,
     formatTooltip({ val, dateLabel, svgX, svgY, isPinned }) {
       const rows = [];
       if (dateLabel) rows.push([L.tipDate, dateLabel]);

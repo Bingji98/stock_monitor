@@ -74,8 +74,9 @@ export function renderAllATurnoverChart(host, turnoverSummary, ctx, opts = {}) {
     return;
   }
 
-  const W = expanded ? 1020 : 640;
-  const H = expanded ? 430 : 268;
+  const mDims = opts.modalDims || null;
+  const W = expanded ? (mDims ? mDims.width : 1320) : 640;
+  const H = expanded ? (mDims ? mDims.height : 660) : 268;
   const padL = 56;
   const padR = 20;
   const padT = 18;
@@ -241,14 +242,15 @@ export function renderTechTurnoverChart(host, turnoverSummary, ctx, opts = {}) {
     return;
   }
 
-  const W = expanded ? 1020 : 640;
-  const H = expanded ? 430 : 268;
+  const mDims = opts.modalDims || null;
+  const W = expanded ? (mDims ? mDims.width : 1320) : 640;
+  const H = expanded ? (mDims ? mDims.height : 660) : 268;
   const padL = 56;
   const padR = 20;
   const topY0 = 16;
-  const topY1 = expanded ? 220 : 136;
-  const botY0 = expanded ? 246 : 154;
-  const botY1 = expanded ? 392 : 234;
+  const topY1 = expanded ? Math.round(H * 0.52) : 136;
+  const botY0 = expanded ? Math.round(H * 0.58) : 154;
+  const botY1 = expanded ? H - 38 : 234;
   const padB = H - botY1;
   const plotW = W - padL - padR;
   const n = win.n;

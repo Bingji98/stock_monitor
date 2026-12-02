@@ -413,7 +413,7 @@ function bindTopChartZoomHandlers() {
       docHref: "/guide#M1.12",
       getTitle: (L) => L.hdrAllALiq,
       getSub: (L, w) => L.subAllALiqFmt(w),
-      render: (stage, snap, ctx) => renderAllATurnoverChart(stage, snap.turnover_summary, ctx, { expanded: true }),
+      render: (stage, snap, ctx, modalDims) => renderAllATurnoverChart(stage, snap.turnover_summary, ctx, { expanded: true, modalDims }),
     },
     {
       btnId: "zoom-tech-btn",
@@ -421,7 +421,7 @@ function bindTopChartZoomHandlers() {
       docHref: "/guide#M3.17",
       getTitle: (L) => L.hdrTechLiq,
       getSub: (L, w) => L.subTechLiqFmt(w),
-      render: (stage, snap, ctx) => renderTechTurnoverChart(stage, snap.turnover_summary, ctx, { expanded: true }),
+      render: (stage, snap, ctx, modalDims) => renderTechTurnoverChart(stage, snap.turnover_summary, ctx, { expanded: true, modalDims }),
     },
     {
       btnId: "zoom-rrg-btn",
@@ -429,7 +429,7 @@ function bindTopChartZoomHandlers() {
       docHref: "/guide#M6.A",
       getTitle: (L) => L.hdrRrg,
       getSub: (L, w) => L.subRrgFmt(w),
-      render: (stage, snap, ctx) => renderRRGChart(stage, snap.sector_rankings || [], ctx, { expanded: true }),
+      render: (stage, snap, ctx, modalDims) => renderRRGChart(stage, snap.sector_rankings || [], ctx, { expanded: true, modalDims }),
     },
     {
       btnId: "zoom-scissors-btn",
@@ -437,7 +437,7 @@ function bindTopChartZoomHandlers() {
       docHref: "/guide#M5.31",
       getTitle: (L) => L.hdrScissors,
       getSub: (L, w) => L.subScissorsFmt(w),
-      render: (stage, snap, ctx) => renderScissorsChart(stage, snap.modules.barbell, ctx, { expanded: true }),
+      render: (stage, snap, ctx, modalDims) => renderScissorsChart(stage, snap.modules.barbell, ctx, { expanded: true, modalDims }),
     },
   ];
 
@@ -453,10 +453,10 @@ function bindTopChartZoomHandlers() {
         initialWin: lookbackWin,
         showWindowSelector: true,
         L,
-        renderBody(stageEl, modalWin) {
+        renderBody(stageEl, modalWin, modalDims) {
           const snap = currentPayload.snapshot;
           const mCtx = { ...buildChartContext(), lookbackWin: modalWin };
-          sp.render(stageEl, snap, mCtx);
+          sp.render(stageEl, snap, mCtx, modalDims);
         },
       });
     };

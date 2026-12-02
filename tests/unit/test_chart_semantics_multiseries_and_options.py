@@ -308,8 +308,18 @@ if (!modal || modal.hidden || !modal.classList.contains("open")) throw new Error
 const modalSvgs = modal.findAllByTag("svg");
 if (!modalSvgs.length) throw new Error("Modal missing enlarged SVG");
 const vb = modalSvgs[0].getAttribute("viewBox") || "";
-const vbWidth = Number(vb.split(" ")[2] || 0);
-if (vbWidth < 800) throw new Error("Expected wide fullscreen SVG viewBox >= 800, got " + vb);
+const vbParts = vb.split(" ").map(Number);
+const vbWidth = vbParts[2] || 0;
+const vbHeight = vbParts[3] || 0;
+if (vbWidth < 1280 || vbHeight < 600) throw new Error("Expected large viewport-filling SVG (>=1280x600), got " + vb);
+
+// One-click Maximize / Fullscreen toggle inside modal
+const maxBtn = modal.findAllByClass("btn-modal-max")[0];
+if (!maxBtn) throw new Error("Missing .btn-modal-max one-click maximize button");
+maxBtn.dispatch("click");
+if (!modal.classList.contains("maximized")) throw new Error("Clicking .btn-modal-max did not activate .maximized mode");
+const vbMax = (modal.findAllByTag("svg")[0].getAttribute("viewBox") || "").split(" ").map(Number);
+if ((vbMax[3] || 0) <= vbHeight) throw new Error(`Expected maximized SVG height (${{vbMax[3]}}) > default modal height (${{vbHeight}})`);
 
 document.dispatchDoc("keydown", {{ key: "Escape" }});
 if (!modal.hidden) throw new Error("Escape key failed to close fullscreen modal");

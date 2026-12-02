@@ -129,12 +129,13 @@ export function renderIndicatorStage(stageHost, reading, ctx, opts = {}) {
   const primaryUnit = visibleTraces[0].unit;
   const hasRightAxis = visibleTraces.length > 1 && visibleTraces.some((t) => t.unit !== primaryUnit);
 
-  const W = expanded ? 1020 : 336;
-  const H = expanded ? 420 : 96;
-  const PAD_L = expanded ? 58 : 40;
-  const PAD_R = hasRightAxis ? (expanded ? 58 : 38) : (expanded ? 24 : 8);
-  const PAD_T = expanded ? 18 : 8;
-  const PAD_B = expanded ? 30 : 10;
+  const mDims = opts.modalDims || null;
+  const W = expanded ? (mDims ? mDims.width : 1320) : 336;
+  const H = expanded ? (mDims ? mDims.height : 660) : 96;
+  const PAD_L = expanded ? 64 : 40;
+  const PAD_R = hasRightAxis ? (expanded ? 64 : 38) : (expanded ? 28 : 8);
+  const PAD_T = expanded ? 20 : 8;
+  const PAD_B = expanded ? 34 : 10;
   const plotW = W - PAD_L - PAD_R;
   const plotH = H - PAD_T - PAD_B;
 
@@ -368,8 +369,13 @@ export function openIndicatorZoomModal(reading, ctx) {
     initialWin: ctx.lookbackWin || 30,
     showWindowSelector: true,
     L,
-    renderBody(stageEl, modalWin) {
-      renderIndicatorStage(stageEl, reading, { ...ctx, lookbackWin: modalWin }, { expanded: true, winOverride: modalWin });
+    renderBody(stageEl, modalWin, modalDims) {
+      renderIndicatorStage(
+        stageEl,
+        reading,
+        { ...ctx, lookbackWin: modalWin },
+        { expanded: true, winOverride: modalWin, modalDims }
+      );
     },
   });
 }

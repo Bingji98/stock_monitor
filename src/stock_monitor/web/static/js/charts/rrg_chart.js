@@ -21,7 +21,10 @@ export function renderRRGChart(host, sectors, ctx, opts = {}) {
   const { L, lookbackWin, availableDates, selectedAsOf, getWinRet } = ctx;
   host.replaceChildren();
 
-  const W = expanded ? 1020 : 620, H = expanded ? 460 : 315, PAD_L = 44, PAD_R = 26, PAD_T = 26, PAD_B = 38;
+  const mDims = opts.modalDims || null;
+  const W = expanded ? (mDims ? mDims.width : 1320) : 620;
+  const H = expanded ? (mDims ? mDims.height : 660) : 315;
+  const PAD_L = 44, PAD_R = 26, PAD_T = 26, PAD_B = 38;
   const plotW = W - PAD_L - PAD_R;
   const plotH = H - PAD_T - PAD_B;
 

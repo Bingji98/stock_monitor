@@ -273,9 +273,11 @@ export function mountInteractiveChart(host, spec) {
       leftPx = 8 - cachedHostRect.left;
     }
 
-    // For compact sparklines, float cleanly above the card if near bottom viewport edge
+    // Flip cleanly above card on compact sparklines, or right above cursor on tall fullscreen charts
     if (cachedHostRect.top + topPx + tipH > window.innerHeight - 14) {
-      topPx = svgOffsetTop - tipH - 8;
+      topPx = H <= 130
+        ? (svgOffsetTop - tipH - 8)
+        : Math.max(8, (anchorClientY - cachedHostRect.top) - tipH - 14);
     }
 
     refs.box.style.transform = `translate3d(${Math.round(leftPx)}px, ${Math.round(topPx)}px, 0)`;
