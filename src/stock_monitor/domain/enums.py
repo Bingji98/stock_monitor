@@ -1,4 +1,4 @@
-"""Core domain enumerations for assets, calendars, boards, signals, and allocations."""
+"""Core domain enumerations for assets, calendars, boards, signals, and market regimes."""
 
 from __future__ import annotations
 
@@ -50,9 +50,15 @@ class SignalState(str, Enum):
     WARMUP = "warmup"                # Insufficient historical lookback
 
 
-class RegimeAllocation(str, Enum):
-    TECH_OFFENSE = "tech_offense"                    # Overweight Hard Tech (AI/Computing/Semi)
-    DIVIDEND_DEFENSE = "dividend_defense"            # Overweight CSI Dividend Defense
-    BALANCED_BARBELL = "balanced_barbell"            # Balanced Tech + Dividend Barbell
-    DUAL_OVERHEAT_DEFENSE = "dual_overheat_defense"  # Both Tech & Dividend overheated/exiting -> raise Cash/Bond
-    SYSTEMIC_CASH_DEFENSE = "cash_defense"           # Systemic double-kill / risk-off cash & short bond
+class MarketRegime(str, Enum):
+    """Objective 5-state market regime classification (free of prescriptive portfolio weights)."""
+
+    TECH_OFFENSE = "tech_offense"                    # Hard Tech relative strength lead
+    DIVIDEND_DEFENSE = "dividend_defense"            # CSI Dividend relative strength / TMT crowded
+    BALANCED_BARBELL = "balanced_barbell"            # Neutral equilibrium across legs
+    DUAL_OVERHEAT_DEFENSE = "dual_overheat_defense"  # Both TMT red crowding & Dividend exit active
+    SYSTEMIC_CASH_DEFENSE = "cash_defense"           # Systemic stock-bond co-drawdown / macro stress
+
+
+# Backwards-compatible alias for external callers & tests
+RegimeAllocation = MarketRegime

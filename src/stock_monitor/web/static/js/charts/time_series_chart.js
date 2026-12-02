@@ -3,8 +3,8 @@
  * Powers `#scissors-chart` (Hard Tech minus Dividend 20D Spread) and any future 1D series chart.
  */
 
-import { mountInteractiveChart, nearestIndexOnX } from "../chart_engine.js?v=mod10";
-import { el, fmtNum, fmtSigned, resolveSessionDate, svgEl } from "../dom.js?v=mod10";
+import { mountInteractiveChart, nearestIndexOnX } from "../chart_engine.js";
+import { el, fmtNum, fmtSigned, resolveSessionDate, svgEl } from "../dom.js";
 
 /**
  * Generic interactive 1D time-series chart with baseline, area shading, Y/X ticks & vertical scanline.

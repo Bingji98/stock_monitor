@@ -15,14 +15,14 @@ from starlette.responses import HTMLResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from stock_monitor.catalog import render_catalog
+from stock_monitor.catalog import INDICATORS_CATALOG, render_catalog
 from stock_monitor.config import AppConfig, load_app_config
 from stock_monitor.data.sources.live_source import evaluate_live_cache_policy
 from stock_monitor.data.sqlite_store import SQLiteStore, sanitize_for_json
 from stock_monitor.data.universe_store import UniverseStore
 from stock_monitor.domain.enums import AssetClass, BarbellRole, ExchangeCalendar
 from stock_monitor.domain.market_data import infer_board_type
-from stock_monitor.domain.signals import SNAPSHOT_SCHEMA_VERSION
+from stock_monitor.domain.signals import SNAPSHOT_SCHEMA_VERSION, validate_snapshot_contract
 from stock_monitor.domain.universe import AssetSpec
 from stock_monitor.engine.runner import DashboardEngine
 from stock_monitor.i18n import localize_scenarios, localize_snapshot
@@ -46,6 +46,15 @@ class SafeJSONResponse(Response):
     def render(self, content: Any) -> bytes:
         clean = sanitize_for_json(content)
         return json.dumps(clean, ensure_ascii=False, allow_nan=False).encode("utf-8")
+
+
+class NoCacheStaticFiles(StaticFiles):
+    """Serves ES modules & CSS with `Cache-Control: no-cache` so ETag revalidation prevents stale assets."""
+
+    async def get_response(self, path: str, scope: Any) -> Response:
+        resp = await super().get_response(path, scope)
+        resp.headers["Cache-Control"] = "no-cache"
+        return resp
 
 
 def _validate_symbol(raw: Any) -> str:
@@ -138,25 +147,25 @@ def create_app(
     }
     static_dir = Path(__file__).resolve().parent / "static"
 
+    core_indicator_ids = frozenset(
+        item.indicator_id for item in INDICATORS_CATALOG if item.category == "core_indicator"
+    )
+
     def _ensure_demo_seeded(scenario: str) -> dict[str, Any]:
         d_eng = _get_demo_engine(scenario)
         snap_dict = d_eng.store.load_latest_cockpit_snapshot(scenario=scenario)
-        if snap_dict is None or snap_dict.get("schema_version") != SNAPSHOT_SCHEMA_VERSION:
+        if not validate_snapshot_contract(snap_dict, required_indicator_ids=core_indicator_ids):
             snap = d_eng.seed_demo_and_compute(scenario=scenario, lookback_days=280)
             snap_dict = snap.to_dict()
         return snap_dict
 
     def _is_live_snapshot_current_schema(snap_payload: dict[str, Any] | None) -> bool:
-        """Detect stale pre-upgrade snapshots (e.g. after `git pull` during lunch/off-hours) or empty margin tables."""
-        if not snap_payload or snap_payload.get("schema_version") != SNAPSHOT_SCHEMA_VERSION:
-            return False
-        mods = snap_payload.get("modules") or {}
-        broad_ids = {r.get("indicator_id"): r.get("raw_value") for r in (mods.get("broad_market") or {}).get("readings", [])}
-        tech_ids = {r.get("indicator_id"): r.get("raw_value") for r in (mods.get("tech_offense") or {}).get("readings", [])}
-        if broad_ids.get("M1.11") is None or broad_ids.get("M1.12") is None or tech_ids.get("M3.25") is None:
-            return False
-        ts = snap_payload.get("turnover_summary") or {}
-        if not ts or not ts.get("tech") or not snap_payload.get("trigger_summary"):
+        """Validate cached live snapshot against catalog indicator IDs, history contract & margin tables."""
+        if not validate_snapshot_contract(
+            snap_payload,
+            required_indicator_ids=core_indicator_ids,
+            require_non_null_ids=("M1.11", "M1.12", "M3.25"),
+        ):
             return False
         if len(store.read_margin_market()) < 60 or len(store.read_margin_equities()) < 60:
             return False
@@ -418,6 +427,6 @@ def create_app(
         Route("/api/v1/universe/sector", endpoint=add_sector_api, methods=["POST"]),
         Route("/api/v1/universe/stock", endpoint=add_stock_api, methods=["POST"]),
         Route("/api/v1/universe/{symbol:path}", endpoint=remove_asset_api, methods=["DELETE"]),
-        Mount("/static", app=StaticFiles(directory=str(static_dir)), name="static"),
+        Mount("/static", app=NoCacheStaticFiles(directory=str(static_dir)), name="static"),
     ]
     return Starlette(debug=False, routes=routes)

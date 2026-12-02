@@ -1,0 +1,635 @@
+"""CFFEX daily CSV/Top-20 XML, Sina dated futures & SSE ETF Options live sync mixin."""
+
+from __future__ import annotations
+
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date, datetime, timedelta
+import json
+import math
+import re
+from typing import Any
+import xml.etree.ElementTree as ET
+
+import httpx
+import numpy as np
+import pandas as pd
+
+from stock_monitor.data.calendar import is_cn_trading_day
+from stock_monitor.data.sources.live_calendar_policy import (
+    _CST,
+    _active_cffex_contracts,
+    _active_commodity_contracts,
+    _active_option_yymm,
+    _seasonal_expected_div_pts,
+    _sse_option_expiry_date,
+)
+from stock_monitor.data.sqlite_store import SQLiteStore
+
+_CFFEX_INDEX_SPECS: dict[str, str] = {
+    "IH": "sh000016",
+    "IF": "sh000300",
+    "IC": "sh000905",
+    "IM": "sh000852",
+}
+
+_SINA_COMMODITIES: tuple[str, ...] = (
+    "CU", "AU", "RB", "HC", "JM", "J", "SC", "SI", "AL", "FG", "SA", "MA", "TA",
+)
+
+
+def _parse_sina_futures_jsonp(text: str) -> pd.DataFrame:
+    m = re.search(r"\((\[.*\])\)", text, re.DOTALL)
+    if not m:
+        return pd.DataFrame()
+    arr = json.loads(m.group(1))
+    if not arr:
+        return pd.DataFrame()
+    df = pd.DataFrame(arr)
+    dt_col = "d" if "d" in df.columns else "date"
+    o_col = "o" if "o" in df.columns else "open"
+    h_col = "h" if "h" in df.columns else "high"
+    l_col = "l" if "l" in df.columns else "low"
+    c_col = "c" if "c" in df.columns else "close"
+    v_col = "v" if "v" in df.columns else "volume"
+    p_col = "p" if "p" in df.columns else "position"
+    return pd.DataFrame(
+        {
+            "trade_date": df[dt_col].astype(str),
+            "open": pd.to_numeric(df[o_col], errors="coerce"),
+            "high": pd.to_numeric(df[h_col], errors="coerce"),
+            "low": pd.to_numeric(df[l_col], errors="coerce"),
+            "close": pd.to_numeric(df[c_col], errors="coerce"),
+            "volume": pd.to_numeric(df.get(v_col, 0.0), errors="coerce").fillna(0.0),
+            "oi": pd.to_numeric(df.get(p_col, 0.0), errors="coerce").fillna(0.0),
+        }
+    ).dropna(subset=["trade_date", "close"])
+
+
+class LiveDerivativesSyncMixin:
+    """Mixin handling CFFEX index/bond futures, commodity term structure, and SSE ETF options."""
+
+    def _fetch_cffex_rtj_on_date(self, client: httpx.Client, dt_iso: str) -> tuple[dict[str, float], dict[str, float]]:
+        """Fetch official CFFEX daily settlement CSV `{yyyymmdd}_1.csv` for per-contract OI & MO CSI1000 Option PCR."""
+        contract_oi: dict[str, float] = {}
+        mo_stats: dict[str, float] = {}
+        try:
+            d_obj = date.fromisoformat(dt_iso[:10])
+            ymd = d_obj.strftime("%Y%m%d")
+            url = f"http://www.cffex.com.cn/sj/hqsj/rtj/{ymd[:6]}/{ymd[6:]}/{ymd}_1.csv"
+            r = self._get_with_retry(client, url, retries=2)
+            if r.status_code != 200:
+                return contract_oi, mo_stats
+            raw_txt = r.content.decode("gbk", errors="ignore") if getattr(r, "content", None) else r.text
+            c_vol = p_vol = c_oi = p_oi = 0.0
+            for ln in raw_txt.splitlines()[1:]:
+                cols = [x.strip() for x in ln.split(",")]
+                if len(cols) < 10:
+                    continue
+                cid = cols[0].upper()
+                try:
+                    vol = float(cols[4] or 0.0)
+                    oi = float(cols[6] or 0.0)
+                except ValueError:
+                    continue
+                if re.match(r"^(IH|IF|IC|IM|TL|T|TS)\d{4}$", cid) and oi > 0:
+                    contract_oi[cid] = oi
+                elif cid.startswith("MO") and "-C-" in cid:
+                    c_vol += vol
+                    c_oi += oi
+                elif cid.startswith("MO") and "-P-" in cid:
+                    p_vol += vol
+                    p_oi += oi
+            if (c_vol + p_vol) > 0 and (c_oi + p_oi) > 0:
+                mo_stats = {
+                    "volume_pcr": round(p_vol / max(c_vol, 1.0), 3),
+                    "oi_pcr": round(p_oi / max(c_oi, 1.0), 3),
+                }
+        except Exception:
+            return contract_oi, mo_stats
+        return contract_oi, mo_stats
+
+    def _fetch_cffex_xml_on_date(
+        self,
+        client: httpx.Client,
+        product: str,
+        dt_iso: str,
+    ) -> tuple[str, float, float, float] | None:
+        """Parse CFFEX Top-20 member XML matched strictly to the same contract set's single-sided OI."""
+        try:
+            d_obj = date.fromisoformat(dt_iso[:10])
+            path = f"{d_obj.strftime('%Y%m')}/{d_obj.strftime('%d')}/{product}.xml"
+            r = self._get_with_retry(client, f"http://www.cffex.com.cn/sj/ccpm/{path}", retries=2)
+            if r.status_code != 200 or "<positionRank" not in r.text:
+                return None
+            root = ET.fromstring(r.text)
+            seen: set[tuple[str, str, str]] = set()
+            by_inst: dict[str, dict[str, float]] = {}
+            for node in root.findall(".//data"):
+                inst = (node.findtext("instrumentid") or node.findtext("instrumentId") or product).strip().upper()
+                dtype = (node.findtext("datatypeid") or "").strip()
+                rk_s = (node.findtext("rank") or "").strip()
+                if dtype not in {"1", "2"}:
+                    continue
+                if rk_s:
+                    try:
+                        rk_i = int(rk_s)
+                        if rk_i < 1 or rk_i > 20:
+                            continue
+                    except ValueError:
+                        continue
+                dedup_key = (inst, dtype, rk_s or str(len(seen)))
+                if dedup_key in seen:
+                    continue
+                seen.add(dedup_key)
+                vol = float((node.findtext("volume") or "0").strip() or 0.0)
+                slot = by_inst.setdefault(inst, {"1": 0.0, "2": 0.0})
+                slot[dtype] += vol
+
+            if not by_inst:
+                return None
+
+            rtj_oi, _ = self._fetch_cffex_rtj_on_date(client, dt_iso)
+            matched_insts = [inst for inst in by_inst if inst in rtj_oi and rtj_oi[inst] > 0]
+            if matched_insts:
+                tot_oi = sum(rtj_oi[i] for i in matched_insts)
+                l_sum = min(sum(by_inst[i]["1"] for i in matched_insts), tot_oi)
+                s_sum = min(sum(by_inst[i]["2"] for i in matched_insts), tot_oi)
+                if l_sum > 0 and s_sum > 0:
+                    return dt_iso[:10], l_sum, s_sum, tot_oi
+
+            # Fallback when rtj CSV unavailable: pick ONLY the single dominant front contract (never sum 4 contracts against 1 OI!)
+            front_yymm, _, _, _ = _active_cffex_contracts(d_obj)
+            pref_inst = f"{product.upper()}{front_yymm}"
+            chosen = pref_inst if pref_inst in by_inst else max(by_inst.keys(), key=lambda k: by_inst[k]["1"] + by_inst[k]["2"])
+            l_one = by_inst[chosen]["1"]
+            s_one = by_inst[chosen]["2"]
+            if l_one > 0 and s_one > 0:
+                return dt_iso[:10], l_one, s_one, 0.0
+        except Exception:
+            return None
+        return None
+
+    def _fetch_cffex_member_net_short(
+        self,
+        client: httpx.Client,
+        product: str = "IM",
+        ref_date: str | None = None,
+    ) -> tuple[str, float, float, float] | None:
+        base_dt = date.fromisoformat(ref_date[:10]) if ref_date else datetime.now(_CST).date()
+        for back in range(0, 7):
+            dt = base_dt - timedelta(days=back)
+            if not is_cn_trading_day(dt):
+                continue
+            hit = self._fetch_cffex_xml_on_date(client, product, dt.isoformat())
+            if hit is not None:
+                return hit
+        return None
+
+    def _fetch_sse_options_live(self, client: httpx.Client) -> dict[str, dict[str, float]]:
+        """Fetch live SSE ETF options (510300, 510500, 588000) with exact Greeks & 25D Skew via Sina Option HQ."""
+        yymm = _active_option_yymm()
+        und_map = {
+            "510300.SH": "510300",
+            "510500.SH": "510500",
+            "588000.SH": "588000",
+        }
+        list_keys = []
+        for code in und_map.values():
+            list_keys.extend([f"OP_UP_{code}{yymm}", f"OP_DOWN_{code}{yymm}"])
+        try:
+            r_lists = self._get_with_retry(client, "https://hq.sinajs.cn/list=" + ",".join(list_keys)).text
+        except Exception:
+            return {}
+
+        contracts_by_und: dict[str, dict[str, list[str]]] = {
+            u: {"call": [], "put": []} for u in und_map
+        }
+        for line in r_lists.splitlines():
+            if '="' not in line:
+                continue
+            lhs, rhs = line.split('="', 1)
+            ops = [x for x in rhs.rstrip('";').split(",") if x.startswith("CON_OP_")]
+            for u_sym, code in und_map.items():
+                if f"OP_UP_{code}" in lhs:
+                    contracts_by_und[u_sym]["call"].extend(ops)
+                elif f"OP_DOWN_{code}" in lhs:
+                    contracts_by_und[u_sym]["put"].extend(ops)
+
+        all_query_ids: list[str] = []
+        for d in contracts_by_und.values():
+            for op_id in d["call"] + d["put"]:
+                all_query_ids.append(op_id)
+                all_query_ids.append(op_id.replace("CON_OP_", "CON_SO_"))
+        if not all_query_ids:
+            return {}
+
+        raw_map: dict[str, str] = {}
+        for i in range(0, len(all_query_ids), 120):
+            try:
+                rt = self._get_with_retry(client, "https://hq.sinajs.cn/list=" + ",".join(all_query_ids[i : i + 120])).text
+                for ln in rt.splitlines():
+                    if '="' in ln:
+                        k_part, v_part = ln.split('="', 1)
+                        k_clean = k_part.split("hq_str_")[-1].strip()
+                        raw_map[k_clean] = v_part.rstrip('";')
+            except Exception:
+                continue
+
+        out: dict[str, dict[str, float]] = {}
+        for u_sym, cp_dict in contracts_by_und.items():
+            c_vol = p_vol = c_oi = p_oi = 0.0
+            atm_ivs: list[tuple[float, float]] = []
+            call_25d_ivs: list[float] = []
+            put_25d_ivs: list[float] = []
+
+            for side in ("call", "put"):
+                for op_id in cp_dict[side]:
+                    so_id = op_id.replace("CON_OP_", "CON_SO_")
+                    op_str = raw_map.get(op_id, "")
+                    so_str = raw_map.get(so_id, "")
+                    if not op_str or not so_str:
+                        continue
+                    op_p = op_str.split(",")
+                    so_p = so_str.split(",")
+                    if len(op_p) < 43 or len(so_p) < 12:
+                        continue
+                    try:
+                        oi = float(op_p[5] or 0.0)
+                        vol = float(op_p[41] or 0.0)
+                        delta = float(so_p[5] or 0.0)
+                        iv_pct = float(so_p[9] or 0.0) * 100.0
+                    except ValueError:
+                        continue
+                    adj_flag = so_p[16].strip() if len(so_p) > 16 else "M"
+                    if adj_flag and adj_flag != "M":
+                        continue
+                    if side == "call":
+                        c_vol += vol
+                        c_oi += oi
+                        if 0.15 <= delta <= 0.38 and 3.0 < iv_pct < 120.0:
+                            call_25d_ivs.append(iv_pct)
+                    else:
+                        p_vol += vol
+                        p_oi += oi
+                        if -0.38 <= delta <= -0.15 and 3.0 < iv_pct < 120.0:
+                            put_25d_ivs.append(iv_pct)
+                    if 0.30 <= abs(delta) <= 0.62 and 3.0 < iv_pct < 120.0:
+                        atm_ivs.append((iv_pct, max(oi, 1.0)))
+                    elif 0.18 <= abs(delta) <= 0.70 and 3.0 < iv_pct < 120.0 and not atm_ivs:
+                        atm_ivs.append((iv_pct, max(oi, 1.0)))
+
+            if not atm_ivs:
+                continue
+            ivix = sum(v * w for v, w in atm_ivs) / sum(w for _, w in atm_ivs)
+            c25 = float(np.median(call_25d_ivs)) if call_25d_ivs else ivix
+            p25 = float(np.median(put_25d_ivs)) if put_25d_ivs else ivix
+            out[u_sym] = {
+                "ivix": round(float(ivix), 2),
+                "volume_pcr": round(p_vol / max(c_vol, 1.0), 3),
+                "oi_pcr": round(p_oi / max(c_oi, 1.0), 3),
+                "skew_25d": round(c25 - p25, 2),
+            }
+        return out
+
+    def _ingest_all_futures(self, client: httpx.Client, store: SQLiteStore, lmt: int) -> None:
+        fut_frames: list[pd.DataFrame] = []
+        existing_fut = store.read_futures_daily(list(_CFFEX_INDEX_SPECS.keys()) + ["NHCI"])
+
+        # 1. CFFEX Index Futures (IH, IF, IC, IM) via dated quarterly contracts + continuous fallback + matched CFFEX XML
+        for sym, sp_qq in _CFFEX_INDEX_SPECS.items():
+            cont_k = self._fetch_sina_futures(client, f"{sym}0", lmt=lmt)
+            sp_k = self._fetch_qq_kline(client, sp_qq, lmt=lmt)
+            if cont_k.empty or sp_k.empty:
+                continue
+
+            dts = cont_k["trade_date"].astype(str)
+            sp_s = sp_k.set_index("trade_date")["close"].reindex(dts).ffill()
+
+            # Determine exact active front & far contracts per historical trading date (Audit C2)
+            f_ym_list: list[str] = []
+            q_ym_list: list[str] = []
+            f_dte_list: list[int] = []
+            q_dte_list: list[int] = []
+            f_div_list: list[float] = []
+            q_div_list: list[float] = []
+            needed_yymms: set[str] = set()
+            for dt_s, sp_val in zip(dts, sp_s.fillna(0.0).to_numpy()):
+                d_obj = date.fromisoformat(dt_s[:10])
+                f_ym, fd, q_ym, qd = _active_cffex_contracts(d_obj)
+                f_ym_list.append(f"{sym}{f_ym}")
+                q_ym_list.append(f"{sym}{q_ym}")
+                f_dte_list.append(fd)
+                q_dte_list.append(qd)
+                f_div_list.append(_seasonal_expected_div_pts(d_obj, float(sp_val), fd, sym))
+                q_div_list.append(_seasonal_expected_div_pts(d_obj, float(sp_val), qd, sym))
+                needed_yymms.add(f_ym)
+                needed_yymms.add(q_ym)
+
+            # Pull dated contract K-lines concurrently (quarters + active front months)
+            def _pull_dated_idx(ym: str) -> tuple[str, pd.DataFrame]:
+                return f"{sym}{ym}", self._fetch_sina_futures(client, f"{sym}{ym}", lmt=None)
+
+            with ThreadPoolExecutor(max_workers=6) as pool:
+                dated_map = {k: v.set_index("trade_date") for k, v in pool.map(_pull_dated_idx, sorted(needed_yymms)) if not v.empty}
+
+            cont_idx = cont_k.set_index("trade_date")
+            f_px_arr = cont_idx["close"].to_numpy(copy=True)
+            oi_arr = cont_idx["oi"].replace(0.0, np.nan).ffill().bfill().fillna(180000.0).to_numpy(copy=True)
+            vol_arr = cont_idx["volume"].to_numpy(copy=True)
+            carry_rate = -0.040 if sym in ("IC", "IM") else -0.012
+            far_px_arr = f_px_arr * (1.0 + carry_rate * np.maximum(np.array(q_dte_list) - np.array(f_dte_list), 30) / 365.0)
+
+            for pos, dt_s in enumerate(dts):
+                fc = f_ym_list[pos]
+                qc = q_ym_list[pos]
+                if fc in dated_map and dt_s in dated_map[fc].index:
+                    row_f = dated_map[fc].loc[dt_s]
+                    f_px_arr[pos] = float(row_f["close"])
+                    if float(row_f["oi"]) > 0:
+                        oi_arr[pos] = float(row_f["oi"])
+                if qc in dated_map and dt_s in dated_map[qc].index:
+                    far_px_arr[pos] = float(dated_map[qc].loc[dt_s]["close"])
+
+            oi_s = pd.Series(oi_arr, index=dts, dtype=float)
+            l_ratio_s = pd.Series(np.nan, index=dts, dtype=float)
+            s_ratio_s = pd.Series(np.nan, index=dts, dtype=float)
+            seat_dt_s = pd.Series(None, index=dts, dtype=object)
+
+            if not existing_fut.empty:
+                sub_ex = existing_fut[existing_fut["symbol"] == sym].copy()
+                if not sub_ex.empty:
+                    sub_ex["dt"] = sub_ex["trade_date"].dt.strftime("%Y-%m-%d")
+                    sub_ex = sub_ex.drop_duplicates("dt").set_index("dt")
+                    ov = dts[dts.isin(sub_ex.index)]
+                    if not ov.empty:
+                        ex_oi = sub_ex.loc[ov, "total_oi"].replace(0.0, np.nan).to_numpy()
+                        l_ratio_s.loc[ov.to_numpy()] = (sub_ex.loc[ov, "top20_long"].to_numpy() / ex_oi).clip(0.0, 1.0)
+                        s_ratio_s.loc[ov.to_numpy()] = (sub_ex.loc[ov, "top20_short"].to_numpy() / ex_oi).clip(0.0, 1.0)
+                        if "seat_obs_date" in sub_ex.columns:
+                            seat_dt_s.loc[ov.to_numpy()] = sub_ex.loc[ov, "seat_obs_date"].to_numpy()
+
+            dts_list = list(dts)
+            if lmt > 30 and sym in ("IM", "IF"):
+                sample_dates = sorted(set(dts_list[::5] + dts_list[-20:]))
+                with ThreadPoolExecutor(max_workers=6) as pool:
+                    xml_hits = list(pool.map(lambda d: self._fetch_cffex_xml_on_date(client, sym, d), sample_dates))
+                for hit in xml_hits:
+                    if hit is not None:
+                        d_hit, l_v, s_v, m_oi = hit
+                        denom_oi = m_oi if m_oi > 0 else max(float(oi_s.get(d_hit, oi_s.iloc[-1])), 1.0)
+                        l_ratio_s.loc[d_hit] = min(l_v / denom_oi, 1.0)
+                        s_ratio_s.loc[d_hit] = min(s_v / denom_oi, 1.0)
+                        seat_dt_s.loc[d_hit] = d_hit
+
+            mem_now = self._fetch_cffex_member_net_short(client, sym, ref_date=dts_list[-1])
+            if mem_now:
+                obs_dt, l_tot, s_tot, m_oi_now = mem_now
+                denom_last = m_oi_now if m_oi_now > 0 else max(float(oi_s.iloc[-1]), 1.0)
+                l_ratio_s.iloc[-1] = min(l_tot / denom_last, 1.0)
+                s_ratio_s.iloc[-1] = min(s_tot / denom_last, 1.0)
+                seat_dt_s.iloc[-1] = obs_dt
+
+            # Forward-fill causally ONLY (NEVER .bfill() future seat ratios into earlier dates! Audit C1)
+            l_ratio_s = l_ratio_s.ffill().clip(lower=0.0, upper=1.0)
+            s_ratio_s = s_ratio_s.ffill().clip(lower=0.0, upper=1.0)
+            seat_dt_s = seat_dt_s.ffill()
+
+            top20_l = np.minimum(oi_s.to_numpy() * l_ratio_s.to_numpy(), oi_s.to_numpy())
+            top20_s = np.minimum(oi_s.to_numpy() * s_ratio_s.to_numpy(), oi_s.to_numpy())
+
+            fut_frames.append(
+                pd.DataFrame(
+                    {
+                        "symbol": sym,
+                        "trade_date": dts.to_numpy(),
+                        "spot_price": sp_s.to_numpy(),
+                        "front_price": f_px_arr,
+                        "front_dte": np.array(f_dte_list, dtype=int),
+                        "far_price": far_px_arr,
+                        "far_dte": np.array(q_dte_list, dtype=int),
+                        "expected_div_pts": np.array(f_div_list, dtype=float),
+                        "far_expected_div_pts": np.array(q_div_list, dtype=float),
+                        "front_contract": np.array(f_ym_list, dtype=object),
+                        "far_contract": np.array(q_ym_list, dtype=object),
+                        "volume": vol_arr,
+                        "total_oi": oi_s.to_numpy(),
+                        "top20_long": top20_l,
+                        "top20_short": top20_s,
+                        "near_higher_than_far": (f_px_arr > far_px_arr).astype(int),
+                        "seat_obs_date": seat_dt_s.to_numpy(),
+                    }
+                )
+            )
+
+        # 2. CFFEX Treasury Futures (TL, T, TS) via Sina
+        for b_sym in ("TL", "T", "TS"):
+            s_k = self._fetch_sina_futures(client, f"{b_sym}0", lmt=lmt)
+            if s_k.empty:
+                continue
+            dts = s_k["trade_date"]
+            cls = s_k["close"]
+            oi_s = s_k["oi"].replace(0.0, np.nan).ffill().bfill().fillna(120000.0)
+            fut_frames.append(
+                pd.DataFrame(
+                    {
+                        "symbol": b_sym,
+                        "trade_date": dts,
+                        "spot_price": cls.to_numpy(),
+                        "front_price": cls.to_numpy(),
+                        "front_dte": 45,
+                        "far_price": cls.to_numpy(),
+                        "far_dte": 135,
+                        "expected_div_pts": 0.0,
+                        "far_expected_div_pts": 0.0,
+                        "front_contract": f"{b_sym}0",
+                        "far_contract": f"{b_sym}0",
+                        "volume": s_k["volume"].to_numpy(),
+                        "total_oi": oi_s.to_numpy(),
+                        "top20_long": np.nan,
+                        "top20_short": np.nan,
+                        "near_higher_than_far": 0,
+                        "seat_obs_date": None,
+                    }
+                )
+            )
+
+        # 3. Commodity Futures from Sina (with real dated 01/05/09 front vs far contracts, Audit C3) + Chained NHCI
+        comm_closes: dict[str, pd.Series] = {}
+        for c_sym in _SINA_COMMODITIES:
+            ck = self._fetch_sina_futures(client, f"{c_sym}0", lmt=lmt)
+            if ck.empty:
+                continue
+            dts_c = ck["trade_date"].astype(str)
+            comm_closes[c_sym] = ck.set_index("trade_date")["close"]
+
+            c_f_yms: list[str] = []
+            c_q_yms: list[str] = []
+            c_needed: set[str] = set()
+            for dt_s in dts_c:
+                fy, qy = _active_commodity_contracts(date.fromisoformat(dt_s[:10]))
+                c_f_yms.append(f"{c_sym}{fy}")
+                c_q_yms.append(f"{c_sym}{qy}")
+                c_needed.add(fy)
+                c_needed.add(qy)
+
+            def _pull_dated_comm(ym: str) -> tuple[str, pd.DataFrame]:
+                return f"{c_sym}{ym}", self._fetch_sina_futures(client, f"{c_sym}{ym}", lmt=None)
+
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                c_dated = {k: v.set_index("trade_date") for k, v in pool.map(_pull_dated_comm, sorted(c_needed)) if not v.empty}
+
+            f_arr = ck["close"].to_numpy(copy=True)
+            q_arr = ck["close"].to_numpy(copy=True)
+            back_arr = np.zeros(len(dts_c), dtype=int)
+            for pos, dt_s in enumerate(dts_c):
+                fc = c_f_yms[pos]
+                qc = c_q_yms[pos]
+                has_f = fc in c_dated and dt_s in c_dated[fc].index
+                has_q = qc in c_dated and dt_s in c_dated[qc].index
+                if has_f:
+                    f_arr[pos] = float(c_dated[fc].loc[dt_s]["close"])
+                if has_q:
+                    q_arr[pos] = float(c_dated[qc].loc[dt_s]["close"])
+                if has_f and has_q:
+                    back_arr[pos] = int(f_arr[pos] > q_arr[pos])
+                elif has_q:
+                    back_arr[pos] = int(f_arr[pos] > q_arr[pos])
+
+            fut_frames.append(
+                pd.DataFrame(
+                    {
+                        "symbol": c_sym,
+                        "trade_date": dts_c.to_numpy(),
+                        "spot_price": f_arr,
+                        "front_price": f_arr,
+                        "front_dte": 35,
+                        "far_price": q_arr,
+                        "far_dte": 155,
+                        "expected_div_pts": 0.0,
+                        "far_expected_div_pts": 0.0,
+                        "front_contract": np.array(c_f_yms, dtype=object),
+                        "far_contract": np.array(c_q_yms, dtype=object),
+                        "volume": ck["volume"].to_numpy(),
+                        "total_oi": ck["oi"].to_numpy(),
+                        "top20_long": np.nan,
+                        "top20_short": np.nan,
+                        "near_higher_than_far": back_arr,
+                        "seat_obs_date": None,
+                    }
+                )
+            )
+
+        ind_keys = [k for k in ("CU", "AL", "RB", "HC", "FG", "SA", "MA", "TA", "JM", "SI") if k in comm_closes]
+        if ind_keys:
+            ind_df = pd.DataFrame({k: comm_closes[k] for k in ind_keys}).sort_index().ffill()
+            ind_ret = ind_df.pct_change().fillna(0.0).mean(axis=1)
+            # Chain NHCI continuously from prior stored SQLite close on incremental syncs (Audit C3)
+            base_nhci = 1000.0
+            if not existing_fut.empty:
+                ex_nh = existing_fut[existing_fut["symbol"] == "NHCI"].copy()
+                if not ex_nh.empty:
+                    ex_nh["dt"] = ex_nh["trade_date"].dt.strftime("%Y-%m-%d")
+                    ex_map = ex_nh.drop_duplicates("dt").set_index("dt")["front_price"].sort_index()
+                    first_dt = str(ind_ret.index[0])
+                    if first_dt in ex_map.index:
+                        base_nhci = float(ex_map.loc[first_dt])
+                        ind_ret.iloc[0] = 0.0
+                    else:
+                        prior = ex_map[ex_map.index < first_dt]
+                        if not prior.empty:
+                            base_nhci = float(prior.iloc[-1])
+            nhci = base_nhci * (1.0 + ind_ret).cumprod()
+            fut_frames.append(
+                pd.DataFrame(
+                    {
+                        "symbol": "NHCI",
+                        "trade_date": nhci.index,
+                        "spot_price": nhci.to_numpy(),
+                        "front_price": nhci.to_numpy(),
+                        "front_dte": 30,
+                        "far_price": nhci.to_numpy(),
+                        "far_dte": 120,
+                        "expected_div_pts": 0.0,
+                        "far_expected_div_pts": 0.0,
+                        "front_contract": "NHCI",
+                        "far_contract": "NHCI",
+                        "volume": 100000.0,
+                        "total_oi": 200000.0,
+                        "top20_long": np.nan,
+                        "top20_short": np.nan,
+                        "near_higher_than_far": 0,
+                        "seat_obs_date": None,
+                    }
+                )
+            )
+
+        if fut_frames:
+            store.upsert_futures_daily(pd.concat(fut_frames, ignore_index=True))
+
+    def _ingest_options(self, client: httpx.Client, store: SQLiteStore, lmt: int = 850) -> None:
+        """Ingest live SSE ETF options (510300, 510500, 588000) & CFFEX MO (000852) without fabricating fake 0.95 history (Audit C4)."""
+        live_opt = self._fetch_sse_options_live(client)
+        idx_map = {
+            "510300.SH": "000300.SH",
+            "000852.SH": "000852.SH",
+            "588000.SH": "000688.SH",
+        }
+        existing_opt = store.read_options_daily(list(idx_map.keys()))
+        frames: list[pd.DataFrame] = []
+        for und, idx_sym in idx_map.items():
+            idx_bars = store.read_index_bars([idx_sym])
+            if idx_bars.empty:
+                continue
+            idx_bars = idx_bars.sort_values("trade_date")
+            all_dts = idx_bars["trade_date"].dt.strftime("%Y-%m-%d").reset_index(drop=True)
+            dts = all_dts.iloc[-max(lmt, 1) :].reset_index(drop=True) if lmt < self.lookback_bars else all_dts
+
+            # Unobserved historical option rows remain NaN (NULL) rather than synthetic 0.95 / spot-return formulas
+            iv_s = pd.Series(np.nan, index=dts.index, dtype=float)
+            pcr_s = pd.Series(np.nan, index=dts.index, dtype=float)
+            oi_pcr_s = pd.Series(np.nan, index=dts.index, dtype=float)
+            skew_s = pd.Series(np.nan, index=dts.index, dtype=float)
+
+            if not existing_opt.empty:
+                sub_ex = existing_opt[existing_opt["underlying"] == und].copy()
+                if not sub_ex.empty:
+                    sub_ex["dt"] = sub_ex["trade_date"].dt.strftime("%Y-%m-%d")
+                    sub_ex = sub_ex.drop_duplicates("dt").set_index("dt")
+                    dt_to_pos = {d: pos for pos, d in enumerate(dts)}
+                    for d_prev, row_prev in sub_ex.iterrows():
+                        if d_prev in dt_to_pos:
+                            p_idx = dt_to_pos[d_prev]
+                            iv_s.iloc[p_idx] = row_prev["ivix"]
+                            pcr_s.iloc[p_idx] = row_prev["volume_pcr"]
+                            oi_pcr_s.iloc[p_idx] = row_prev["oi_pcr"]
+                            skew_s.iloc[p_idx] = row_prev["skew_25d"]
+
+            info = dict(live_opt.get(und, {}))
+            if und == "000852.SH" and not info:
+                _, mo_stats = self._fetch_cffex_rtj_on_date(client, str(dts.iloc[-1]))
+                if mo_stats:
+                    info.update(mo_stats)
+
+            if "ivix" in info:
+                iv_s.iloc[-1] = float(info["ivix"])
+            if "volume_pcr" in info:
+                pcr_s.iloc[-1] = float(info["volume_pcr"])
+            if "oi_pcr" in info:
+                oi_pcr_s.iloc[-1] = float(info["oi_pcr"])
+            if "skew_25d" in info:
+                skew_s.iloc[-1] = float(info["skew_25d"])
+
+            frames.append(
+                pd.DataFrame(
+                    {
+                        "underlying": und,
+                        "trade_date": dts.to_numpy(),
+                        "ivix": iv_s.to_numpy(copy=True),
+                        "volume_pcr": pcr_s.to_numpy(copy=True),
+                        "oi_pcr": oi_pcr_s.to_numpy(copy=True),
+                        "skew_25d": skew_s.to_numpy(copy=True),
+                    }
+                )
+            )
+        if frames:
+            store.upsert_options_daily(pd.concat(frames, ignore_index=True))

@@ -16,6 +16,7 @@ from stock_monitor.domain.enums import AssetClass
 from stock_monitor.domain.signals import BarbellCockpitSnapshot
 from stock_monitor.factors.basket_pipeline import evaluate_sector_basket
 from stock_monitor.factors.equity_pipeline import evaluate_stock_diagnostics
+from stock_monitor.factors.liquidity_pipeline import build_liquidity_summary
 from stock_monitor.modules.barbell import evaluate_barbell_module
 from stock_monitor.modules.broad_market import evaluate_broad_market_module
 from stock_monitor.modules.dividend_defense import evaluate_dividend_defense_module
@@ -161,26 +162,13 @@ class DashboardEngine:
             for eq_sp in equity_specs
         ]
 
-        m12_r = next((r for r in broad_card.readings if r.indicator_id == "M1.12"), None)
-        turn_sum: dict[str, Any] = {}
-        if m12_r is not None:
-            ex12 = m12_r.extra or {}
-            turn_sum = {
-                "actual_turnover_tn": ex12.get("actual_turnover_tn"),
-                "projected_turnover_tn": ex12.get("projected_turnover_tn"),
-                "effective_turnover_tn": ex12.get("effective_turnover_tn"),
-                "is_intraday_projected": bool(ex12.get("is_intraday_projected", False)),
-                "intraday_cum_fraction": ex12.get("intraday_cum_fraction"),
-                "prev_turnover_tn": ex12.get("prev_turnover_tn"),
-                "delta_prev_yi": ex12.get("delta_prev_yi"),
-                "delta_prev_pct": ex12.get("delta_prev_pct"),
-                "ma5_turnover_tn": ex12.get("ma5_turnover_tn"),
-                "ma20_turnover_tn": ex12.get("ma20_turnover_tn"),
-                "vol_ratio_5d": ex12.get("vol_ratio_5d"),
-                "vol_ratio_20d": ex12.get("vol_ratio_20d"),
-                "percentile_3y": m12_r.percentile_3y,
-                "tech": tech_meta.get("tech_turnover_profile") or {},
-            }
+        turn_sum = build_liquidity_summary(
+            active_provider,
+            self.cfg,
+            broad_card=broad_card,
+            tech_meta=tech_meta,
+            now_cst=eff_now,
+        )
 
         snap = BarbellCockpitSnapshot(
             as_of_date=as_of_str,

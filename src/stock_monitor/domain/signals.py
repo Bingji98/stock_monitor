@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from typing import Any
 
-from stock_monitor.domain.enums import RegimeAllocation, SignalState
+from stock_monitor.domain.enums import MarketRegime, SignalState
 
 
 @dataclass(frozen=True)
@@ -96,7 +97,7 @@ class ScoreCard:
         }
 
 
-SNAPSHOT_SCHEMA_VERSION = 5
+SNAPSHOT_SCHEMA_VERSION = 6
 
 
 @dataclass(frozen=True)
@@ -106,7 +107,7 @@ class BarbellCockpitSnapshot:
     smart_money_score: float | None
     tech_offense_score: float | None
     dividend_defense_score: float | None
-    recommended_regime: RegimeAllocation
+    recommended_regime: MarketRegime
     headline: str
     modules: dict[str, ScoreCard]
     sector_rankings: tuple[dict[str, Any], ...] = ()
@@ -130,3 +131,36 @@ class BarbellCockpitSnapshot:
             "sector_rankings": list(self.sector_rankings),
             "stock_diagnostics": list(self.stock_diagnostics),
         }
+
+
+def validate_snapshot_contract(
+    payload: dict[str, Any] | None,
+    *,
+    required_indicator_ids: Collection[str] = (),
+    require_non_null_ids: Collection[str] = (),
+) -> bool:
+    """Single-source-of-truth contract check for cached SQLite cockpit snapshots."""
+    if not isinstance(payload, dict) or payload.get("schema_version") != SNAPSHOT_SCHEMA_VERSION:
+        return False
+    if not isinstance(payload.get("trigger_summary"), dict) or not payload["trigger_summary"]:
+        return False
+    ts = payload.get("turnover_summary")
+    if not isinstance(ts, dict) or not isinstance(ts.get("tech"), dict) or not ts["tech"]:
+        return False
+    hist = ts.get("history")
+    if not isinstance(hist, dict) or not hist.get("dates"):
+        return False
+
+    val_by_id: dict[str, Any] = {}
+    for mod in (payload.get("modules") or {}).values():
+        if isinstance(mod, dict):
+            for r in mod.get("readings") or []:
+                if isinstance(r, dict) and r.get("indicator_id"):
+                    val_by_id[str(r["indicator_id"])] = r.get("raw_value")
+
+    if required_indicator_ids and not (set(required_indicator_ids) <= set(val_by_id.keys())):
+        return False
+    for req_id in require_non_null_ids:
+        if val_by_id.get(req_id) is None:
+            return False
+    return True

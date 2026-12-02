@@ -15,18 +15,24 @@
 
 ```mermaid
 flowchart TD
-    UI["Web Terminal (Starlette + Plotly REST SPA) & Click CLI"] --> Engine["Engine Runner (Sync -> Compute -> Snapshot)"]
-    Engine --> Modules["Decision Modules 1-6 (Broad, SmartMoney, Tech, Dividend, Barbell, Watchlist)"]
+    UI["Web Terminal (Starlette + Modular SVG ES SPA) & Click CLI"] --> Engine["Engine Runner (Sync -> Compute -> Snapshot v6)"]
+    Engine --> Modules["Decision Modules 1-6 (Broad, SmartMoney, Tech, Dividend, Scissors/Regime, Watchlist)"]
+    Engine --> LiqPipe["LiquidityPipeline (All-A & Tech TMT 750D Causal Series)"]
     Modules --> Factors["Capability-Driven Pipelines (BasketPipeline, EquityPipeline, Scoring)"]
-    Factors --> Ops["Vectorized Operators (Trend, Regression, Breadth, Microstructure, Derivatives, Norm)"]
+    LiqPipe --> Ops["Vectorized Operators (Trend, Regression, Breadth, Microstructure, Derivatives, Norm)"]
+    Factors --> Ops
     Factors --> Prov["DataProvider + BasketSynthesizer + UTC Calendar Aligner"]
-    Prov --> Store["Canonical Storage (SQLite WAL Store / Optional DuckDB Store)"]
-    Ingest["IngestionService + Upstream Adapters (DemoScenario / AKShare / HTTP)"] --> Store
-    Ops --> Domain["Immutable Domain Schemas & Enums"]
+    LiqPipe --> Prov
+    Prov --> Store["Canonical Storage (SQLite WAL Store — Live/Demo Physically Isolated)"]
+    Ingest["LiveMarketSource Facade (CalendarPolicy + BreadthBackfill + MarginSync + DerivativesSync)"] --> Store
+    Ops --> Domain["Immutable Domain Schemas, MarketRegime & Contract Validator"]
     Prov --> Domain
 ```
 
-**Strict Boundary Invariant**: `modules/`, `factors/`, and `web/` never import `data/sources/`. Web endpoints read pre-computed snapshots and time-series slices in sub-50ms without running cross-sectional scans on user clicks.
+**Strict Boundary & Modularity Invariants**:
+1. `modules/`, `factors/`, and `web/` never import ingestion implementation mixins directly; web endpoints read pre-computed snapshots and time-series slices in `< 30ms`.
+2. **Contract-Driven Snapshot Validation (`domain/signals.py`)**: `validate_snapshot_contract` dynamically cross-checks `SNAPSHOT_SCHEMA_VERSION`, `turnover_summary.history`, `trigger_summary`, and `100%` of `core_indicator` IDs in `INDICATORS_CATALOG`, auto-invalidating stale SQLite snapshots whenever new indicators are registered.
+3. **Sub-800-Line File Discipline**: Every Python, JS, HTML, and CSS source file under `src/` is modularized below 800 lines (`live_source.py` composed of `live_calendar_policy`, `live_breadth_backfill`, `live_margin_sync`, `live_derivatives_sync`; `catalog/` split into `entries_m1..m5_m6`; frontend split into `hero_panel.js`, `chart_engine.js`, and `charts/{turnover,rrg,time_series,sparkline}_chart.js` served via `NoCacheStaticFiles`).
 
 ---
 

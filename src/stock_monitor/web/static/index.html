@@ -4,7 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>A-Share Quant Regime &amp; Barbell Cockpit</title>
-  <link rel="stylesheet" href="/static/styles.css?v=mod10" />
+  <link rel="stylesheet" href="/static/styles.css" />
+  <link rel="stylesheet" href="/static/styles_charts.css" />
 </head>
 <body>
   <header class="topbar">
@@ -52,6 +53,30 @@
         </div>
         <div id="turnover-pulse-bar" class="turnover-pulse-bar" hidden></div>
         <div id="tech-turnover-bar" class="turnover-pulse-bar tech-turnover-bar" hidden></div>
+      </div>
+    </section>
+
+    <!-- Synchronized All-A & Tech (TMT) Interactive Liquidity Charts (Follows Lookback Window) -->
+    <section id="liquidity-charts-grid" class="charts-grid">
+      <div class="panel">
+        <div class="panel-head">
+          <h3 id="hdr-all-a-liq">全A日总成交额 &amp; 20日均量走势（含科技TMT占比叠柱）</h3>
+          <div class="head-meta-group">
+            <span id="sub-all-a-liq" class="muted-meta">最近 30天 量能走势</span>
+            <a href="/guide#M1.12" class="ind-doc-link" data-doc-link>指标原理 ↗</a>
+          </div>
+        </div>
+        <div id="all-a-turnover-chart" class="svg-chart-host"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-head">
+          <h3 id="hdr-tech-liq">科技(TMT)成交额 &amp; 占全A拥挤度走廊（38.5%红灯线）</h3>
+          <div class="head-meta-group">
+            <span id="sub-tech-liq" class="muted-meta">最近 30天 科技量能与占比</span>
+            <a href="/guide#M3.17" class="ind-doc-link" data-doc-link>指标原理 ↗</a>
+          </div>
+        </div>
+        <div id="tech-turnover-chart" class="svg-chart-host"></div>
       </div>
     </section>
 
@@ -164,6 +189,6 @@
     </section>
   </main>
 
-  <script type="module" src="/static/js/main.js?v=mod10"></script>
+  <script type="module" src="/static/js/main.js"></script>
 </body>
 </html>

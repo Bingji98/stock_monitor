@@ -7,11 +7,13 @@ from pathlib import Path
 import click
 import uvicorn
 
+from stock_monitor.catalog import INDICATORS_CATALOG
 from stock_monitor.config import load_app_config
 from stock_monitor.data.sqlite_store import SQLiteStore
 from stock_monitor.data.universe_store import UniverseStore
 from stock_monitor.domain.enums import AssetClass, BarbellRole, ExchangeCalendar
 from stock_monitor.domain.market_data import infer_board_type
+from stock_monitor.domain.signals import validate_snapshot_contract
 from stock_monitor.domain.universe import AssetSpec
 from stock_monitor.engine.runner import DashboardEngine
 from stock_monitor.web.app import create_app
@@ -60,8 +62,9 @@ def demo_init_cmd(ctx: click.Context, scenario: str, days: int) -> None:
 def status_cmd(ctx: click.Context, scenario: str | None) -> None:
     """Display the latest computed 3D Master Cockpit signal, triggers & liquidity summary."""
     store, _uni, engine = _bootstrap(ctx.obj["config_dir"], ctx.obj["db_path"])
+    core_ids = {s.indicator_id for s in INDICATORS_CATALOG if s.category == "core_indicator"}
     snap_dict = store.load_latest_cockpit_snapshot(scenario=scenario)
-    if snap_dict is None or snap_dict.get("schema_version") != 5:
+    if not validate_snapshot_contract(snap_dict, required_indicator_ids=core_ids):
         snap_dict = engine.seed_demo_and_compute(scenario=scenario or "balanced").to_dict()
 
     trig = snap_dict.get("trigger_summary") or {}
