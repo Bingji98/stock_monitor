@@ -72,6 +72,17 @@ class DashboardEngine:
         snap, _telemetry = self.sync_realtime_and_compute(fast_incremental=False)
         return snap
 
+    def backfill_full_breadth_and_compute(
+        self,
+        *,
+        max_workers: int = 24,
+    ) -> tuple[BarbellCockpitSnapshot, dict[str, Any]]:
+        days = int(self.cfg.ingest.get("default_lookback_days", 850))
+        live_src = LiveMarketSource(lookback_bars=days)
+        telemetry = live_src.backfill_full_market_breadth(self.store, max_workers=max_workers)
+        snap = self.compute_snapshot(scenario="live")
+        return snap, telemetry
+
     def compute_snapshot(
         self,
         scenario: str = "live",

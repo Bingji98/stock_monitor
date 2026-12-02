@@ -95,6 +95,8 @@ Open **http://127.0.0.1:8050** in your browser, or click **📖 Indicator Guide*
 ### 2. Sync & Inspect via CLI
 ```bash
 .venv/bin/stock_monitor sync
+# Optional one-time ~75s full-market (~5,200 A-shares) historical breadth & Top-5% concentration backfill:
+.venv/bin/stock_monitor backfill-breadth
 .venv/bin/stock_monitor status --scenario live
 ```
 

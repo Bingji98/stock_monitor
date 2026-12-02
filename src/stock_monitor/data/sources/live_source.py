@@ -6,6 +6,7 @@ import calendar
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 import json
+import math
 import re
 import time
 from typing import Any, Sequence
@@ -1523,6 +1524,13 @@ class LiveMarketSource:
                 prem_s.loc[overlap] = ex_df.loc[overlap, "prev_limit_up_prem_pct"]
                 if "breadth_source" in ex_df.columns:
                     src_s.loc[overlap] = ex_df.loc[overlap, "breadth_source"]
+                    full_ov = overlap[ex_df.loc[overlap, "breadth_source"].isin(["full_all_a", "live_all_a"])]
+                    if len(full_ov) > 0:
+                        ma20_s.loc[full_ov] = ex_df.loc[full_ov, "ma20_pct"].astype(float)
+                        ma60_s.loc[full_ov] = ex_df.loc[full_ov, "ma60_pct"].astype(float)
+                        ma200_s.loc[full_ov] = ex_df.loc[full_ov, "ma200_pct"].astype(float)
+                        nh60_s.loc[full_ov] = ex_df.loc[full_ov, "nh60_nl60_pct"].astype(float)
+                        nh250_s.loc[full_ov] = ex_df.loc[full_ov, "nh250_nl250_pct"].astype(float)
                 unrevised = overlap.difference(list(pub_margin_dates)) if not is_incremental else overlap
                 if len(unrevised) > 0:
                     margin_pct_s.loc[unrevised] = ex_df.loc[unrevised, "margin_buy_ratio_pct"]
@@ -2035,3 +2043,274 @@ class LiveMarketSource:
             )
         if frames:
             store.upsert_options_daily(pd.concat(frames, ignore_index=True))
+
+    def backfill_full_market_breadth(
+        self,
+        store: SQLiteStore,
+        *,
+        max_workers: int = 24,
+        _fetch_fn: Any = None,
+    ) -> dict[str, Any]:
+        """Fetch 2-chunk `hfq` daily bars across all ~5,200 active A-shares and compute exact daily Top-5% concentration & breadth."""
+        existing_mb = store.read_market_breadth()
+        if not existing_mb.empty:
+            target_dates = existing_mb.index.strftime("%Y-%m-%d").tolist()
+        else:
+            idx_a = store.read_index_bars(["000985.CSI"])
+            target_dates = idx_a["trade_date"].dt.strftime("%Y-%m-%d").tolist() if not idx_a.empty else []
+        if not target_dates:
+            return {"backfilled_days": 0, "active_stocks_scanned": 0}
+
+        need_older_chunk = target_dates[0] < "2024-04-20"
+        limits = httpx.Limits(max_connections=max(32, max_workers + 8), max_keepalive_connections=max(32, max_workers))
+        with httpx.Client(timeout=self.timeout, limits=limits, headers={"User-Agent": "Mozilla/5.0"}) as pool_client:
+            snap_a = self._fetch_all_a_realtime_snapshot(pool_client)
+            if snap_a.empty:
+                return {"backfilled_days": 0, "active_stocks_scanned": 0}
+
+            st_codes: set[str] = set()
+            if "name" in snap_a.columns:
+                st_mask = snap_a["name"].astype(str).str.upper().str.contains("ST", na=False)
+                st_codes = {str(c) for c in snap_a.loc[st_mask, "code"]}
+
+            qq_items: list[tuple[str, float]] = []
+            for raw_c in snap_a["code"].astype(str):
+                pfx = "sh" if raw_c.startswith(("6", "9")) else ("bj" if raw_c.startswith(("4", "8")) else "sz")
+                if raw_c in st_codes:
+                    lim_r = 0.048
+                elif raw_c.startswith(("4", "8", "92")):
+                    lim_r = 0.294
+                elif raw_c.startswith(("688", "689", "300", "301")):
+                    lim_r = 0.195
+                else:
+                    lim_r = 0.096
+                qq_items.append((f"{pfx}{raw_c}", lim_r))
+
+            def _pull_two_chunk(qq: str) -> tuple[str, pd.DataFrame]:
+                frames_q: list[pd.DataFrame] = []
+                try:
+                    r_rec = self._get_with_retry(
+                        pool_client,
+                        f"https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param={qq},day,,,640,hfq",
+                        retries=2,
+                    ).json()
+                    df_rec = _parse_qq_kline_payload(r_rec, qq, fqt="hfq")
+                    if not df_rec.empty:
+                        frames_q.append(df_rec)
+                    if need_older_chunk:
+                        r_old = self._get_with_retry(
+                            pool_client,
+                            f"https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param={qq},day,2022-08-01,2024-04-25,640,hfq",
+                            retries=2,
+                        ).json()
+                        df_old = _parse_qq_kline_payload(r_old, qq, fqt="hfq")
+                        if not df_old.empty:
+                            frames_q.append(df_old)
+                except Exception:
+                    pass
+                if not frames_q:
+                    return qq, pd.DataFrame()
+                merged_q = (
+                    pd.concat(frames_q, ignore_index=True)
+                    .drop_duplicates(subset=["trade_date"], keep="last")
+                    .sort_values("trade_date")
+                    .reset_index(drop=True)
+                )
+                return qq, merged_q
+
+            worker_fn = _fetch_fn if _fetch_fn is not None else _pull_two_chunk
+            qq_list = [q for q, _ in qq_items]
+            lim_lookup = dict(qq_items)
+            pulled: list[tuple[str, float, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]] = []
+            all_dt_set: set[str] = set(target_dates)
+
+            with ThreadPoolExecutor(max_workers=max_workers) as ex:
+                for qq_code, kdf in ex.map(worker_fn, qq_list):
+                    if kdf.empty:
+                        continue
+                    d_arr = kdf["trade_date"].astype(str).to_numpy()
+                    all_dt_set.update(d_arr.tolist())
+                    pulled.append(
+                        (
+                            qq_code,
+                            lim_lookup.get(qq_code, 0.096),
+                            d_arr,
+                            kdf["open"].to_numpy(dtype=float),
+                            kdf["close"].to_numpy(dtype=float),
+                            kdf["high"].to_numpy(dtype=float),
+                            kdf["low"].to_numpy(dtype=float),
+                            kdf["amount"].to_numpy(dtype=float),
+                        )
+                    )
+
+        if not pulled:
+            return {"backfilled_days": 0, "active_stocks_scanned": 0}
+
+        all_dates = sorted(all_dt_set)
+        dt_to_idx = {d: i for i, d in enumerate(all_dates)}
+        n_t = len(all_dates)
+        n_s = len(pulled)
+
+        open_mat = np.full((n_t, n_s), np.nan, dtype=np.float64)
+        close_mat = np.full((n_t, n_s), np.nan, dtype=np.float64)
+        high_mat = np.full((n_t, n_s), np.nan, dtype=np.float64)
+        low_mat = np.full((n_t, n_s), np.nan, dtype=np.float64)
+        amt_mat = np.zeros((n_t, n_s), dtype=np.float64)
+        lim_vec = np.empty(n_s, dtype=np.float64)
+
+        for j, (_qq, lim_v, d_arr, o_a, c_a, h_a, l_a, am_a) in enumerate(pulled):
+            r_idx = np.fromiter((dt_to_idx[d] for d in d_arr), dtype=np.int64, count=len(d_arr))
+            open_mat[r_idx, j] = o_a
+            close_mat[r_idx, j] = c_a
+            high_mat[r_idx, j] = h_a
+            low_mat[r_idx, j] = l_a
+            amt_mat[r_idx, j] = am_a
+            lim_vec[j] = lim_v
+
+        active = (amt_mat > 0.0) & np.isfinite(close_mat) & (close_mat > 0.0)
+        close_df = pd.DataFrame(close_mat)
+        close_ffill = close_df.ffill().to_numpy()
+        prev_close = np.roll(close_ffill, 1, axis=0)
+        prev_close[0, :] = open_mat[0, :]
+
+        valid_ret = active & np.isfinite(prev_close) & (prev_close > 0.0)
+        ret_mat = np.where(valid_ret, close_mat / np.maximum(prev_close, 1e-8) - 1.0, np.nan)
+        high_ret = np.where(valid_ret, high_mat / np.maximum(prev_close, 1e-8) - 1.0, np.nan)
+
+        tot_cnt = active.sum(axis=1).astype(int)
+        adv_cnt = (active & (ret_mat > 1e-6)).sum(axis=1).astype(int)
+        dec_cnt = np.minimum((active & (ret_mat < -1e-6)).sum(axis=1).astype(int), tot_cnt - adv_cnt)
+
+        # Limit-lock-adjusted TRIN across full universe
+        unlocked = active & (high_mat > low_mat * (1.0 + 1e-6))
+        use_mask = np.where(unlocked.any(axis=1)[:, None], unlocked, active)
+        amt_up = np.where(use_mask & (ret_mat > 1e-6), amt_mat, 0.0).sum(axis=1)
+        amt_dn = np.where(use_mask & (ret_mat < -1e-6), amt_mat, 0.0).sum(axis=1)
+        trin_arr = np.clip(
+            (np.maximum(adv_cnt, 1) / np.maximum(dec_cnt, 1)) / (np.maximum(amt_up, 1.0) / np.maximum(amt_dn, 1.0)),
+            0.35,
+            3.5,
+        )
+
+        # Full-market MA20/60/200 & 60D/250D Net New Highs - New Lows
+        ma20_m = close_df.rolling(20, min_periods=5).mean().to_numpy()
+        ma60_m = close_df.rolling(60, min_periods=15).mean().to_numpy()
+        ma200_m = close_df.rolling(200, min_periods=40).mean().to_numpy()
+        hi60_m = close_df.rolling(60, min_periods=15).max().to_numpy()
+        lo60_m = close_df.rolling(60, min_periods=15).min().to_numpy()
+        hi250_m = close_df.rolling(250, min_periods=40).max().to_numpy()
+        lo250_m = close_df.rolling(250, min_periods=40).min().to_numpy()
+
+        denom_cnt = np.maximum(tot_cnt, 1)
+        ma20_arr = 100.0 * (active & np.isfinite(ma20_m) & (close_mat > ma20_m)).sum(axis=1) / denom_cnt
+        ma60_arr = 100.0 * (active & np.isfinite(ma60_m) & (close_mat > ma60_m)).sum(axis=1) / denom_cnt
+        ma200_arr = 100.0 * (active & np.isfinite(ma200_m) & (close_mat > ma200_m)).sum(axis=1) / denom_cnt
+        nh60_arr = (
+            100.0
+            * (
+                (active & np.isfinite(hi60_m) & (close_mat >= hi60_m * (1.0 - 1e-6))).sum(axis=1)
+                - (active & np.isfinite(lo60_m) & (close_mat <= lo60_m * (1.0 + 1e-6))).sum(axis=1)
+            )
+            / denom_cnt
+        )
+        nh250_arr = (
+            100.0
+            * (
+                (active & np.isfinite(hi250_m) & (close_mat >= hi250_m * (1.0 - 1e-6))).sum(axis=1)
+                - (active & np.isfinite(lo250_m) & (close_mat <= lo250_m * (1.0 + 1e-6))).sum(axis=1)
+            )
+            / denom_cnt
+        )
+
+        # Exact Top-5% Turnover Concentration, Median Amihud ILLIQ, and Limit-Up Ecosystem per session
+        top5_arr = np.full(n_t, np.nan, dtype=np.float64)
+        illiq_arr = np.full(n_t, np.nan, dtype=np.float64)
+        zt_mask = active & (ret_mat >= lim_vec[None, :])
+        dt_mask = active & (ret_mat <= -lim_vec[None, :])
+        touch_zt = active & (high_ret >= lim_vec[None, :])
+        zt_cnt = zt_mask.sum(axis=1).astype(int)
+        dt_cnt = dt_mask.sum(axis=1).astype(int)
+        touch_cnt = touch_zt.sum(axis=1).astype(int)
+        broken_arr = np.where(touch_cnt > 0, 100.0 * np.maximum(touch_cnt - zt_cnt, 0) / np.maximum(touch_cnt, 1), 0.0)
+        prev_zt = np.roll(zt_mask, 1, axis=0)
+        prev_zt[0, :] = False
+        prem_arr = np.full(n_t, np.nan, dtype=np.float64)
+
+        tgt_indices = [dt_to_idx[d] for d in target_dates if d in dt_to_idx]
+        for r_i in tgt_indices:
+            act_row = active[r_i]
+            n_act = int(act_row.sum())
+            if n_act <= 0:
+                continue
+            row_amts = amt_mat[r_i, act_row]
+            s_tot = float(row_amts.sum())
+            if s_tot > 0.0:
+                k_top = max(1, int(math.ceil(0.05 * n_act)))
+                top5_sum = float(np.partition(row_amts, -k_top)[-k_top:].sum())
+                top5_arr[r_i] = round(100.0 * top5_sum / s_tot, 4)
+
+            row_rets = ret_mat[r_i, act_row]
+            valid_il = np.isfinite(row_rets) & (row_amts >= 1e6)
+            if valid_il.any():
+                il_vals = np.minimum(np.abs(row_rets[valid_il]) / (row_amts[valid_il] / 1e8), 2.0)
+                illiq_arr[r_i] = round(float(np.median(il_vals)), 6)
+
+            p_zt_mask = prev_zt[r_i] & act_row & np.isfinite(ret_mat[r_i])
+            if p_zt_mask.any():
+                prem_arr[r_i] = round(float(100.0 * np.mean(ret_mat[r_i, p_zt_mask])), 4)
+
+        # Merge onto target_dates while preserving existing margin/turnover/ETF/pairwise_corr columns
+        ex_indexed = existing_mb.copy()
+        if not ex_indexed.empty:
+            ex_indexed.index = ex_indexed.index.strftime("%Y-%m-%d")
+
+        t_idx_arr = np.array([dt_to_idx[d] for d in target_dates], dtype=np.int64)
+        valid_mask = tot_cnt[t_idx_arr] > 0
+        final_dates = [d for d, ok in zip(target_dates, valid_mask) if ok]
+        f_idx = t_idx_arr[valid_mask]
+        if not final_dates:
+            return {"backfilled_days": 0, "active_stocks_scanned": n_s}
+
+        trin_s = pd.Series(trin_arr[f_idx], index=final_dates)
+        log_trin_s = np.log(trin_s)
+        trin_ma10_s = np.exp(log_trin_s.rolling(10, min_periods=1).mean())
+
+        def _ex_col(col_name: str, default_val: Any = np.nan) -> np.ndarray:
+            if not ex_indexed.empty and col_name in ex_indexed.columns:
+                return ex_indexed[col_name].reindex(final_dates).to_numpy()
+            return np.full(len(final_dates), default_val)
+
+        out_df = pd.DataFrame(
+            {
+                "trade_date": final_dates,
+                "adv_count": adv_cnt[f_idx],
+                "dec_count": dec_cnt[f_idx],
+                "total_count": tot_cnt[f_idx],
+                "ma20_pct": np.round(ma20_arr[f_idx], 4),
+                "ma60_pct": np.round(ma60_arr[f_idx], 4),
+                "ma200_pct": np.round(ma200_arr[f_idx], 4),
+                "nh60_nl60_pct": np.round(nh60_arr[f_idx], 4),
+                "nh250_nl250_pct": np.round(nh250_arr[f_idx], 4),
+                "trin": np.round(trin_s.to_numpy(), 4),
+                "log_trin": np.round(log_trin_s.to_numpy(), 4),
+                "trin_ma10": np.round(trin_ma10_s.to_numpy(), 4),
+                "free_float_turnover_pct": _ex_col("free_float_turnover_pct", 2.5),
+                "amihud_illiq": pd.Series(illiq_arr[f_idx]).ffill().bfill().fillna(0.04).to_numpy(),
+                "top5_conc_pct": top5_arr[f_idx],
+                "pairwise_corr": _ex_col("pairwise_corr", 0.30),
+                "margin_buy_ratio_pct": _ex_col("margin_buy_ratio_pct", 8.5),
+                "margin_net_buy_yi": _ex_col("margin_net_buy_yi", np.nan),
+                "broad_etf_net_flow_yi": _ex_col("broad_etf_net_flow_yi", np.nan),
+                "limit_up_count": zt_cnt[f_idx],
+                "limit_down_count": dt_cnt[f_idx],
+                "broken_limit_rate_pct": np.round(broken_arr[f_idx], 2),
+                "prev_limit_up_prem_pct": prem_arr[f_idx],
+                "breadth_source": "full_all_a",
+            }
+        )
+        store.upsert_market_breadth(out_df)
+        return {
+            "backfilled_days": len(final_dates),
+            "active_stocks_scanned": n_s,
+            "date_range": f"{final_dates[0]}..{final_dates[-1]}",
+        }

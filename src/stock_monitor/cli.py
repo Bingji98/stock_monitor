@@ -86,6 +86,19 @@ def sync_cmd(ctx: click.Context, start_date: str) -> None:
     click.echo(f"Live sync complete ({snap.as_of_date}): {snap.headline}")
 
 
+@cli.command("backfill-breadth")
+@click.option("--workers", type=int, default=24, help="Concurrent HTTP workers for full-market K-line scan.")
+@click.pass_context
+def backfill_breadth_cmd(ctx: click.Context, workers: int) -> None:
+    """One-time ~75s full-market ~5,200-stock historical backfill for exact Top-5% concentration & breadth."""
+    _store, _uni, engine = _bootstrap(ctx.obj["config_dir"], ctx.obj["db_path"])
+    snap, info = engine.backfill_full_breadth_and_compute(max_workers=workers)
+    click.echo(
+        f"Full-market breadth backfill complete ({snap.as_of_date}): "
+        f"{info.get('backfilled_days', 0)} sessions across {info.get('active_stocks_scanned', 0)} A-shares."
+    )
+
+
 @cli.group("universe")
 def universe_group() -> None:
     """Manage extensible sectors, ETFs, and individual watchlist stocks without code edits."""

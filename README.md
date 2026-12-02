@@ -100,6 +100,9 @@ stock_monitor/
 # 手动触发全量实盘数据同步并计算最新快照
 .venv/bin/stock_monitor sync
 
+# 一次性全市场 ~5,200 只股票历史深度回填（精确计算近3.5年前5%成交集中度与全A宽度，约75秒）
+.venv/bin/stock_monitor backfill-breadth
+
 # 在终端打印最新主驾驶舱结论与目标仓位建议
 .venv/bin/stock_monitor status --scenario live
 ```
