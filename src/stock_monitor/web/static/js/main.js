@@ -3,12 +3,12 @@
  * Orchestrates API sync, state, i18n, and delegates all visual graphics to `js/charts/*`.
  */
 
-import { renderRRGChart } from "./charts/rrg_chart.js?v=mod7";
-import { renderInteractiveSparkline } from "./charts/sparkline_chart.js?v=mod7";
-import { renderScissorsChart } from "./charts/time_series_chart.js?v=mod7";
-import { el, fmtNum, fmtSigned, scoreColor } from "./dom.js";
-import { I18N, WINDOW_VALUES } from "./i18n.js?v=mod7";
-import { applyDocumentLang, bindLangSwitcher, getLang } from "./lang.js?v=mod7";
+import { renderRRGChart } from "./charts/rrg_chart.js?v=mod8";
+import { renderInteractiveSparkline } from "./charts/sparkline_chart.js?v=mod8";
+import { renderScissorsChart } from "./charts/time_series_chart.js?v=mod8";
+import { el, fmtNum, fmtSigned, scoreColor } from "./dom.js?v=mod8";
+import { I18N, WINDOW_VALUES } from "./i18n.js?v=mod8";
+import { applyDocumentLang, bindLangSwitcher, getLang } from "./lang.js?v=mod8";
 
 let currentPayload = null;
 let availableDates = [];
@@ -333,10 +333,12 @@ function renderModuleIndicators(mod) {
     card.appendChild(head);
 
     const dVal = getReadingDelta(r);
+    const hasPct = r.percentile_3y !== null && r.percentile_3y !== undefined && !Number.isNaN(Number(r.percentile_3y));
+    const pctDisp = hasPct ? `${fmtNum(r.percentile_3y, 0)}%` : "—";
     const valRow = el("div", "ind-val-row");
     valRow.appendChild(el("span", "ind-val", `${fmtNum(r.raw_value, 2)} ${r.unit} ${r.trend_arrow}`));
     valRow.appendChild(
-      el("span", "muted-meta", `${L.deltaFmt(lookbackWin)}: ${fmtSigned(dVal, 2)} | ${L.pct3y}: ${fmtNum(r.percentile_3y, 0)}%`)
+      el("span", "muted-meta", `${L.deltaFmt(lookbackWin)}: ${dVal !== null && dVal !== undefined ? fmtSigned(dVal, 2) : "—"} | ${L.pct3y}: ${pctDisp}`)
     );
     card.appendChild(valRow);
 

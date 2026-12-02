@@ -224,3 +224,56 @@ def test_incremental_equity_margin_auto_backfills_cold_symbols_and_handles_omitt
     assert len(eq_m) == 1
     assert float(eq_m.iloc[0]["rzyezb_pct"]) == pytest.approx(3.01)
     assert pd.isna(eq_m.iloc[0]["rzjme_yi"])
+
+
+def test_stale_pre_margin_snapshot_cache_auto_invalidates_during_lunch_or_off_hours(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """When upgrading via `git pull` on an existing DB whose cached snapshot lacks M1.11/M3.25, `/api/v1/cockpit` must auto-sync."""
+    from datetime import datetime, timedelta, timezone
+    from starlette.testclient import TestClient
+    from stock_monitor.web.app import create_app
+
+    cst = timezone(timedelta(hours=8))
+    lunch_time = datetime(2026, 12, 2, 12, 30, 0, tzinfo=cst)
+    db_path = tmp_path / "stale_upg.db"
+    cfg = load_app_config(Path("config"))
+    store = SQLiteStore(db_path)
+    store.init_schema()
+    uni = UniverseStore(cfg, store)
+    engine = DashboardEngine(cfg=cfg, store=store, universe=uni)
+
+    # Seed old-style snapshot WITHOUT schema_version / M1.11 / M3.25 and clear margin tables
+    snap = engine.seed_demo_and_compute(scenario="balanced", lookback_days=200)
+    stale_dict = snap.to_dict()
+    stale_dict.pop("schema_version", None)
+    stale_dict["modules"]["broad_market"]["readings"] = [
+        r for r in stale_dict["modules"]["broad_market"]["readings"] if r["indicator_id"] != "M1.11"
+    ]
+    with store._connect() as conn:
+        conn.execute("DELETE FROM margin_market_daily")
+        conn.execute("DELETE FROM margin_equity_daily")
+    store.save_cockpit_snapshot("2026-12-02", "live", stale_dict)
+
+    synced: list[bool] = []
+
+    def _fake_live_sync(self: DashboardEngine, *, fast_incremental: bool = False):
+        synced.append(fast_incremental)
+        fresh = self.seed_demo_and_compute(scenario="balanced", lookback_days=200)
+        self.store.save_cockpit_snapshot("2026-12-02", "live", fresh.to_dict())
+        return fresh, {"latest_trade_date": "2026-12-02", "synced_at": "2026-12-02 12:30:05"}
+
+    monkeypatch.setattr(DashboardEngine, "sync_realtime_and_compute", _fake_live_sync)
+    app = create_app(db_path=db_path, default_mode="live", now_fn=lambda: lunch_time)
+    with TestClient(app) as client:
+        # Even without refresh=1 during lunch break, stale schema MUST auto-trigger sync & populate M1.11 / M3.25!
+        r = client.get("/api/v1/cockpit?lang=zh")
+        assert r.status_code == 200
+        payload = r.json()
+        assert payload["cache_hit"] is False
+        assert payload["sync_reason"] == "schema_upgrade_backfill"
+        assert synced == [True]
+        b_ids = {x["indicator_id"]: x["raw_value"] for x in payload["snapshot"]["modules"]["broad_market"]["readings"]}
+        t_ids = {x["indicator_id"]: x["raw_value"] for x in payload["snapshot"]["modules"]["tech_offense"]["readings"]}
+        assert b_ids.get("M1.11") is not None
+        assert t_ids.get("M3.25") is not None

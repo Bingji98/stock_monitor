@@ -22,6 +22,7 @@ from stock_monitor.data.sqlite_store import SQLiteStore, sanitize_for_json
 from stock_monitor.data.universe_store import UniverseStore
 from stock_monitor.domain.enums import AssetClass, BarbellRole, ExchangeCalendar
 from stock_monitor.domain.market_data import infer_board_type
+from stock_monitor.domain.signals import SNAPSHOT_SCHEMA_VERSION
 from stock_monitor.domain.universe import AssetSpec
 from stock_monitor.engine.runner import DashboardEngine
 from stock_monitor.i18n import localize_scenarios, localize_snapshot
@@ -146,48 +147,74 @@ def create_app(
             snap_dict = snap.to_dict()
         return snap_dict
 
+    def _is_live_snapshot_current_schema(snap_payload: dict[str, Any] | None) -> bool:
+        """Detect stale pre-upgrade snapshots (e.g. after `git pull` during lunch/off-hours) or empty margin tables."""
+        if not snap_payload or snap_payload.get("schema_version") != SNAPSHOT_SCHEMA_VERSION:
+            return False
+        mods = snap_payload.get("modules") or {}
+        broad_ids = {r.get("indicator_id"): r.get("raw_value") for r in (mods.get("broad_market") or {}).get("readings", [])}
+        tech_ids = {r.get("indicator_id"): r.get("raw_value") for r in (mods.get("tech_offense") or {}).get("readings", [])}
+        if broad_ids.get("M1.11") is None or tech_ids.get("M3.25") is None:
+            return False
+        if len(store.read_margin_market()) < 60 or len(store.read_margin_equities()) < 60:
+            return False
+        return True
+
     def _get_or_sync_live(*, force_manual: bool = False, auto_refresh: bool = False) -> tuple[dict[str, Any], bool, str]:
         meta = store.load_latest_cockpit_snapshot_meta(scenario="live")
         row_cnt, max_dt = store.get_breadth_stats()
+        schema_ok = _is_live_snapshot_current_schema(meta[0] if meta is not None else None)
 
         if force_manual:
             snap, telemetry = engine.sync_realtime_and_compute(fast_incremental=(meta is not None))
             state_box["last_synced_at"] = str(telemetry.get("synced_at", _now_cst().strftime("%Y-%m-%d %H:%M:%S")))
             return snap.to_dict(), False, "manual_force_sync"
 
-        if meta is not None and not auto_refresh:
+        if meta is not None and schema_ok and not auto_refresh:
             state_box["last_synced_at"] = meta[2].astimezone(_CST).strftime("%Y-%m-%d %H:%M:%S")
             return meta[0], True, "historical_cache"
 
-        use_cache, reason = evaluate_live_cache_policy(
-            row_cnt,
-            max_dt,
-            meta[2] if meta is not None else None,
-            now_cst=_now_cst(),
-            ttl_seconds=30.0,
-        )
-        if use_cache and meta is not None:
-            state_box["last_synced_at"] = meta[2].astimezone(_CST).strftime("%Y-%m-%d %H:%M:%S")
-            return meta[0], True, reason
+        if schema_ok:
+            use_cache, reason = evaluate_live_cache_policy(
+                row_cnt,
+                max_dt,
+                meta[2] if meta is not None else None,
+                now_cst=_now_cst(),
+                ttl_seconds=30.0,
+            )
+            if use_cache and meta is not None:
+                state_box["last_synced_at"] = meta[2].astimezone(_CST).strftime("%Y-%m-%d %H:%M:%S")
+                return meta[0], True, reason
+        else:
+            reason = "schema_upgrade_backfill"
 
         snap, telemetry = engine.sync_realtime_and_compute(fast_incremental=(meta is not None))
         state_box["last_synced_at"] = str(telemetry.get("synced_at", _now_cst().strftime("%Y-%m-%d %H:%M:%S")))
         return snap.to_dict(), False, reason
 
+    _NO_CACHE_HEADERS = {"Cache-Control": "no-cache, no-store, must-revalidate"}
+
     async def index_page(_request: Request) -> HTMLResponse:
         html = (static_dir / "index.html").read_text(encoding="utf-8")
-        return HTMLResponse(html)
+        return HTMLResponse(html, headers=_NO_CACHE_HEADERS)
 
     async def guide_page(_request: Request) -> HTMLResponse:
         html = (static_dir / "guide.html").read_text(encoding="utf-8")
-        return HTMLResponse(html)
+        return HTMLResponse(html, headers=_NO_CACHE_HEADERS)
 
     async def catalog_api(request: Request) -> SafeJSONResponse:
         lang = request.query_params.get("lang", "zh").strip().lower()
         lang_norm = "zh" if lang.startswith("zh") else "en"
         scen = state_box["active_scenario"]
         act_store = _active_engine(scen).store
-        raw_snap = act_store.load_latest_cockpit_snapshot(scenario=scen) or store.load_latest_cockpit_snapshot(scenario="live")
+        raw_snap = act_store.load_latest_cockpit_snapshot(scenario=scen)
+        if scen == "live" and not _is_live_snapshot_current_schema(raw_snap):
+            try:
+                raw_snap, _, _ = _get_or_sync_live(force_manual=False, auto_refresh=False)
+            except Exception:
+                raw_snap = raw_snap or store.load_latest_cockpit_snapshot(scenario="live")
+        elif raw_snap is None:
+            raw_snap = store.load_latest_cockpit_snapshot(scenario="live")
         loc_snap = localize_snapshot(raw_snap, lang_norm) if raw_snap is not None else None
         payload = render_catalog(cfg, lang=lang_norm, snapshot_dict=loc_snap)
         return SafeJSONResponse(payload)

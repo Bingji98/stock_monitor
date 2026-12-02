@@ -3,13 +3,23 @@
  * Powers all 40 indicator cards in Modules 1-5 with hover scanline, date/value tooltip & click-to-pin.
  */
 
-import { mountInteractiveChart, nearestIndexOnX } from "../chart_engine.js?v=mod7";
-import { el, fmtNum, fmtSigned, resolveSessionDate, signalColor, svgEl } from "../dom.js";
+import { mountInteractiveChart, nearestIndexOnX } from "../chart_engine.js?v=mod8";
+import { el, fmtNum, fmtSigned, resolveSessionDate, signalColor, svgEl } from "../dom.js?v=mod8";
 
 export function renderInteractiveSparkline(reading, values, ctx, seriesDates = []) {
   const { L, availableDates, selectedAsOf } = ctx;
   const wrap = el("div", "sparkline-host");
-  if (!values || values.length < 2) return wrap;
+  if (!values || values.length < 2) {
+    const col = signalColor(reading.signal);
+    const svg = svgEl("svg", { viewBox: "0 0 280 52", width: "100%", height: "52" });
+    svg.appendChild(svgEl("line", { x1: "10", y1: "26", x2: "270", y2: "26", stroke: "#334155", "stroke-width": "1", "stroke-dasharray": "3,3" }));
+    svg.appendChild(svgEl("circle", { cx: "256", cy: "26", r: "4.2", fill: col, stroke: "#0b1120", "stroke-width": "1.5" }));
+    const lbl = svgEl("text", { x: "12", y: "21", fill: "#94a3b8", "font-size": "10" });
+    lbl.textContent = L.livePointSnap || "● Live point-in-time feed";
+    svg.appendChild(lbl);
+    wrap.appendChild(svg);
+    return wrap;
+  }
 
   const W = 280, H = 52, PAD_X = 5, PAD_Y = 7;
   const plotW = W - 2 * PAD_X;

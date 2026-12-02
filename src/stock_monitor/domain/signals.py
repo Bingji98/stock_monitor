@@ -96,6 +96,9 @@ class ScoreCard:
         }
 
 
+SNAPSHOT_SCHEMA_VERSION = 3
+
+
 @dataclass(frozen=True)
 class BarbellCockpitSnapshot:
     as_of_date: str
@@ -116,6 +119,7 @@ class BarbellCockpitSnapshot:
 
     def to_dict(self) -> dict[str, Any]:
         return {
+            "schema_version": SNAPSHOT_SCHEMA_VERSION,
             "as_of_date": self.as_of_date,
             "broad_score": self.broad_score,
             "smart_money_score": self.smart_money_score,

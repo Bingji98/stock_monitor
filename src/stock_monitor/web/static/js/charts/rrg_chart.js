@@ -3,8 +3,8 @@
  * Plugs 2D multi-sector rotation trajectories into `mountInteractiveChart`.
  */
 
-import { createLinearScale, distToSegmentSq, mountInteractiveChart } from "../chart_engine.js?v=mod7";
-import { el, fmtNum, fmtSigned, resolveSessionDate, svgEl } from "../dom.js";
+import { createLinearScale, distToSegmentSq, mountInteractiveChart } from "../chart_engine.js?v=mod8";
+import { el, fmtNum, fmtSigned, resolveSessionDate, svgEl } from "../dom.js?v=mod8";
 
 const RRG_PALETTE = ["#38bdf8", "#10b981", "#f59e0b", "#f472b6", "#a78bfa", "#fb7185", "#22d3ee"];
 let persistedLockedSymbol = null;
