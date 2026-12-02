@@ -23,12 +23,13 @@ export function renderTimeSeriesChart(host, opts) {
     selectedAsOf = "",
     L,
     formatTooltip,
+    expanded = false,
   } = opts;
 
   host.replaceChildren();
   if (!values || !values.length) return;
 
-  const W = 620, H = 315, PAD_L = 46, PAD_R = 20, PAD_T = 28, PAD_B = 34;
+  const W = expanded ? 1020 : 620, H = expanded ? 440 : 315, PAD_L = 46, PAD_R = 20, PAD_T = 28, PAD_B = 34;
   const plotW = W - PAD_L - PAD_R;
   const plotH = H - PAD_T - PAD_B;
 
@@ -47,7 +48,7 @@ export function renderTimeSeriesChart(host, opts) {
   mountInteractiveChart(host, {
     width: W,
     height: H,
-    cssHeight: 315,
+    cssHeight: H,
     footerSlot: hintNode,
     showCrosshairV: true,
     padTop: PAD_T,
@@ -144,7 +145,7 @@ export function renderTimeSeriesChart(host, opts) {
 /**
  * Specialization for `#scissors-chart` (Module 5 M5.31 Hard Tech minus Dividend 20D Spread).
  */
-export function renderScissorsChart(host, barbellMod, ctx) {
+export function renderScissorsChart(host, barbellMod, ctx, opts = {}) {
   const { L, lookbackWin, availableDates, selectedAsOf } = ctx;
   const m31 = (barbellMod.readings || []).find((r) => r.indicator_id === "M5.31");
   const allVals = (m31 && m31.extra && m31.extra.history_values) || [];
@@ -173,6 +174,7 @@ export function renderScissorsChart(host, barbellMod, ctx) {
     availableDates,
     selectedAsOf,
     L,
+    expanded: !!opts.expanded,
     formatTooltip({ val, dateLabel, svgX, svgY, isPinned }) {
       const rows = [];
       if (dateLabel) rows.push([L.tipDate, dateLabel]);

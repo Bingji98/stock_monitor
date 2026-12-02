@@ -178,6 +178,10 @@ export const I18N = {
       `电子 ${elAmt}亿 · 计算机 ${cpAmt}亿 · 通信 ${cmAmt}亿` + (starAmt !== null ? ` ｜ 科创50 ${starAmt}亿` : ""),
     navGuide: "📖 指标解释",
     cardDocLink: "指标原理 ↗",
+    seriesAll: "全部",
+    zoomBtn: "⛶ 放大",
+    zoomClose: "✕ 关闭大图 (ESC)",
+    zoomHint: "放大至全屏查看完整纵轴刻度与曲线细节",
   },
   en: {
     title: "A-Share Live Quant Regime & Barbell Cockpit",
@@ -340,6 +344,10 @@ export const I18N = {
       `Elec ${elAmt}B · Comp ${cpAmt}B · Comm ${cmAmt}B` + (starAmt !== null ? ` | STAR50 ${starAmt}B` : ""),
     navGuide: "📖 Indicator Guide",
     cardDocLink: "Formula & Guide ↗",
+    seriesAll: "All",
+    zoomBtn: "⛶ Zoom",
+    zoomClose: "✕ Close (ESC)",
+    zoomHint: "Expand to full-page interactive view",
   },
 };
 

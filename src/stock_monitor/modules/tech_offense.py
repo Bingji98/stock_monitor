@@ -153,13 +153,23 @@ def evaluate_tech_offense_module(
         signal=c_sig,
         interpretation=c_txt,
         extra={"sub_sector_shares_pct": sub_shares, "is_overcrowded": tmt_overcrowded},
+        sub_series=[
+            {"key": "tmt_share", "label_zh": "TMT占比", "label_en": "TMT Share", "unit": "%", "color": "#38bdf8", "series": tmt_share_s},
+            {"key": "tmt_ma20", "label_zh": "20日均占比", "label_en": "20D Mean", "unit": "%", "color": "#f59e0b", "series": tmt_share_s.rolling(20, min_periods=5).mean() if not tmt_share_s.empty else pd.Series(dtype=float)},
+        ],
     )
 
     # M3.18: Sub-Sector Internal MA20/MA60 Breadth & Narrow-Leadership Divergence
     if not sw_tbl.empty:
         tech_ma20_s = sw_tbl[sw_tbl["sector_name"].isin(tmt_names)].groupby("trade_date")["ma20_pct"].mean().sort_index()
+        tech_ma60_s = (
+            sw_tbl[sw_tbl["sector_name"].isin(tmt_names)].groupby("trade_date")["ma60_pct"].mean().sort_index()
+            if "ma60_pct" in sw_tbl.columns
+            else tech_ma20_s.rolling(3, min_periods=1).mean()
+        )
     else:
         tech_ma20_s = pd.Series(dtype=float)
+        tech_ma60_s = pd.Series(dtype=float)
     div_sectors = [d["name"] for d in sub_diags if d.get("narrow_leadership_divergence")]
     cur_t_ma20 = float(tech_ma20_s.dropna().iloc[-1]) if not tech_ma20_s.dropna().empty else 50.0
     if div_sectors:
@@ -182,6 +192,10 @@ def evaluate_tech_offense_module(
         signal=br_sig,
         interpretation=br_txt,
         extra={"divergent_sectors": div_sectors},
+        sub_series=[
+            {"key": "ma20", "label_zh": "科技MA20", "label_en": "Tech MA20", "unit": "%", "color": "#38bdf8", "series": tech_ma20_s},
+            {"key": "ma60", "label_zh": "科技MA60", "label_en": "Tech MA60", "unit": "%", "color": "#f59e0b", "series": tech_ma60_s},
+        ],
     )
 
     # M3.19: Excess Relative Strength (RS = Tech Composite / CSI 300) & 20D BIAS
@@ -214,6 +228,10 @@ def evaluate_tech_offense_module(
         signal=rs_sig,
         interpretation=rs_txt,
         extra={"bias_20d_pct": round(cur_bias, 2)},
+        sub_series=[
+            {"key": "rs", "label_zh": "超额RS", "label_en": "Excess RS", "unit": "idx", "color": "#38bdf8", "series": rs_s},
+            {"key": "bias", "label_zh": "20日乖离率", "label_en": "20D BIAS", "unit": "%", "color": "#f59e0b", "series": bias_s, "axis_mode": "zero_centered", "min_span": 10.0},
+        ],
     )
 
     # M3.20: Right-Skewed RSRS & LLT Low-Lag Trendline
@@ -221,9 +239,11 @@ def evaluate_tech_offense_module(
         rsrs_df = compute_right_skewed_rsrs(tech_high, tech_low, ols_window=18, zscore_window=min(250, max(60, len(tech_close) - 20)))
         rsrs_s = rsrs_df["right_skewed_rsrs"]
         llt_s = compute_llt(tech_close, 20)
-        llt_slope = float(100.0 * (llt_s.iloc[-1] / llt_s.iloc[-6] - 1.0)) if len(llt_s) >= 6 else 0.0
+        llt_slope_s = 100.0 * (llt_s / safe_denom(llt_s.shift(5)) - 1.0)
+        llt_slope = float(llt_slope_s.iloc[-1]) if len(llt_s) >= 6 else 0.0
     else:
         rsrs_s = pd.Series(dtype=float)
+        llt_slope_s = pd.Series(dtype=float)
         llt_slope = 0.0
     cur_rsrs = float(rsrs_s.dropna().iloc[-1]) if not rsrs_s.dropna().empty else 0.0
     t_sig = (
@@ -244,6 +264,10 @@ def evaluate_tech_offense_module(
         signal=t_sig,
         interpretation=f"Right-skewed RSRS {cur_rsrs:+.2f}, 5D LLT trend slope {llt_slope:+.2f}%.",
         extra={"llt_slope_5d_pct": round(llt_slope, 2)},
+        sub_series=[
+            {"key": "rsrs", "label_zh": "右偏RSRS", "label_en": "RSRS (z)", "unit": "z", "color": "#38bdf8", "series": rsrs_s},
+            {"key": "llt_slope", "label_zh": "LLT 5日斜率", "label_en": "LLT 5D %", "unit": "%", "color": "#10b981", "series": llt_slope_s, "axis_mode": "zero_centered", "min_span": 6.0},
+        ],
     )
 
     # M3.21: JdK RRG 4-Quadrant & 20D Sharpe Momentum Intra-Tech Ranking
@@ -281,9 +305,11 @@ def evaluate_tech_offense_module(
     # M3.22: STAR 50 ETF Front-Month Option (588000) ATM IV, PCR & Call Skew
     opt_star = provider.get_options("588000.SH")
     star_iv = opt_star["ivix"] if not opt_star.empty else pd.Series(dtype=float)
+    star_pcr_s = opt_star["volume_pcr"] if not opt_star.empty and "volume_pcr" in opt_star.columns else pd.Series(dtype=float)
+    star_skew_s = opt_star["skew_25d"] if not opt_star.empty and "skew_25d" in opt_star.columns else pd.Series(dtype=float)
     cur_s_iv = float(star_iv.dropna().iloc[-1]) if not star_iv.dropna().empty else 25.0
-    cur_s_pcr = float(opt_star["volume_pcr"].dropna().iloc[-1]) if not opt_star.empty and not opt_star["volume_pcr"].dropna().empty else 0.85
-    cur_s_skew = float(opt_star["skew_25d"].dropna().iloc[-1]) if not opt_star.empty and not opt_star["skew_25d"].dropna().empty else 1.0
+    cur_s_pcr = float(star_pcr_s.dropna().iloc[-1]) if not star_pcr_s.dropna().empty else 0.85
+    cur_s_skew = float(star_skew_s.dropna().iloc[-1]) if not star_skew_s.dropna().empty else 1.0
     if cur_s_skew >= 8.5 and cur_s_iv >= 32.0:
         so_sig = SignalState.BEARISH_EXIT
         so_txt = f"STAR50 Option Call Skew elevated ({cur_s_skew:+.1f}, Front ATM IV {cur_s_iv:.1f}%): call crowding alert."
@@ -305,6 +331,11 @@ def evaluate_tech_offense_module(
         interpretation=so_txt,
         extra={"volume_pcr": round(cur_s_pcr, 2), "skew_25d": round(cur_s_skew, 2)},
         allow_static_signal=True,
+        sub_series=[
+            {"key": "ivix", "label_zh": "科创隐波iVIX", "label_en": "STAR iVIX", "unit": "%", "color": "#38bdf8", "series": star_iv},
+            {"key": "pcr", "label_zh": "成交PCR", "label_en": "Vol PCR", "unit": "x", "color": "#f59e0b", "series": star_pcr_s, "axis_mode": "pivot_anchored", "pivot": 1.0, "min_span": 0.4},
+            {"key": "skew", "label_zh": "25D看涨偏度", "label_en": "25D Skew", "unit": "%", "color": "#a78bfa", "series": star_skew_s, "axis_mode": "zero_centered", "min_span": 8.0},
+        ],
     )
 
     # M3.23: Global Tech Supply-Chain Mapping (UTC-Causal US SOX & GFEX Silicon SI)
@@ -330,6 +361,10 @@ def evaluate_tech_offense_module(
         signal=gl_sig,
         interpretation=f"Causal US SOX 5D {sox_5d:+.1f}% (40D corr {sox_corr:+.2f}), GFEX Silicon 20D {si_20d:+.1f}%.",
         extra={"sox_corr_40d": round(sox_corr, 2), "gfex_silicon_20d_pct": round(si_20d, 2)},
+        sub_series=[
+            {"key": "soxx", "label_zh": "美股SOXX", "label_en": "US SOXX", "unit": "pts", "color": "#38bdf8", "series": sox_aligned},
+            {"key": "si", "label_zh": "工业硅SI", "label_en": "GFEX Silicon", "unit": "yuan", "color": "#f59e0b", "series": si_df["front_price"] if not si_df.empty else pd.Series(dtype=float), "min_span": 600.0},
+        ],
     )
 
     # M3.24: Tech 20D Volume-Price Correlation (VPC) & Intra-Tech Return Dispersion
@@ -449,6 +484,10 @@ def evaluate_tech_offense_module(
             "sub_sector_margin_net_5d_yi": sub_mrg_net5,
         },
         allow_static_signal=True,
+        sub_series=[
+            {"key": "tech_mrg", "label_zh": "科技融资比", "label_en": "Tech Margin %", "unit": "%", "color": "#38bdf8", "series": tech_mrg_s},
+            {"key": "tech_net5", "label_zh": "5日科技净买", "label_en": "5D Net Buy", "unit": "yi", "color": "#f59e0b", "series": tech_mrg_df["rzjme_5d_yi"] if not tech_mrg_df.empty else pd.Series(dtype=float), "axis_mode": "zero_centered", "min_span": 20.0},
+        ],
     )
 
     readings = (r_crowd, r_breadth, r_rs, r_rsrs, r_rrg, r_star_opt, r_glob, r_vpc, r_tmrg)

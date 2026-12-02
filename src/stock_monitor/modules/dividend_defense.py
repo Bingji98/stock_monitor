@@ -90,6 +90,11 @@ def evaluate_dividend_defense_module(
             "dividend_yield_pct_3y": round(dy_pct, 1) if dy_pct is not None else None,
             "spread_vs_cn30y_pct": round(cur_s30, 2),
         },
+        sub_series=[
+            {"key": "spread10", "label_zh": "红利-10Y利差", "label_en": "DY-CN10Y", "unit": "%", "color": "#38bdf8", "series": spread_10y},
+            {"key": "spread30", "label_zh": "红利-30Y利差", "label_en": "DY-CN30Y", "unit": "%", "color": "#10b981", "series": spread_30y if not div_bars.empty and "div_yield_ttm" in div_bars.columns else pd.Series(dtype=float)},
+            {"key": "dy", "label_zh": "红利股息率", "label_en": "Div Yield", "unit": "%", "color": "#f59e0b", "series": dy_s if not div_bars.empty and "div_yield_ttm" in div_bars.columns else pd.Series(dtype=float)},
+        ],
     )
 
     # M4.25: Dividend Turnover Share % of All-A & Relative Turnover
@@ -155,10 +160,15 @@ def evaluate_dividend_defense_module(
         signal=v_sig,
         interpretation=v_txt,
         extra={"rsi_14": round(cur_rsi, 1), "rsi_bearish_divergence": rsi_top_div},
+        sub_series=[
+            {"key": "rvol", "label_zh": "20日波动率", "label_en": "20D Vol", "unit": "%", "color": "#38bdf8", "series": rvol_s},
+            {"key": "rsi", "label_zh": "RSI(14)", "label_en": "RSI(14)", "unit": "pts", "color": "#f59e0b", "series": rsi_s, "axis_mode": "bounded_pct", "min_span": 25.0, "hard_min": 0.0, "hard_max": 100.0},
+        ],
     )
 
     # M4.27: Dividend Internal MA20 Shrinkage & Stable-vs-Cyclical Sub-Bucket Split
     ma20_s = div_bars["ma20_breadth_pct"] if not div_bars.empty and "ma20_breadth_pct" in div_bars.columns else pd.Series(dtype=float)
+    ma60_d_s = div_bars["ma60_breadth_pct"] if not div_bars.empty and "ma60_breadth_pct" in div_bars.columns else pd.Series(dtype=float)
     cur_d_ma20 = float(ma20_s.dropna().iloc[-1]) if not ma20_s.dropna().empty else 55.0
     buckets = provider.get_sub_bucket_closes(div_sym)
     if {"stable", "cyclical"} <= set(buckets.columns) and len(buckets) >= 21:
@@ -185,21 +195,25 @@ def evaluate_dividend_defense_module(
         signal=sh_sig,
         interpretation=sh_txt,
         extra={"stable_minus_cyclical_20d_pct": round(split_diff, 2)},
+        sub_series=[
+            {"key": "ma20", "label_zh": "红利MA20", "label_en": "Div MA20", "unit": "%", "color": "#38bdf8", "series": ma20_s},
+            {"key": "ma60", "label_zh": "红利MA60", "label_en": "Div MA60", "unit": "%", "color": "#f59e0b", "series": ma60_d_s},
+        ],
     )
 
     # M4.28: Cyclical Dividend Commodity Trap Guard (JM Coking Coal, J Coke, SC Crude)
     broken_comms: list[str] = []
-    jm_s = pd.Series(dtype=float)
+    comm_series: dict[str, pd.Series] = {}
     for c_sym in ("JM", "J", "SC"):
         cdf = provider.get_futures(c_sym)
         if not cdf.empty and len(cdf) >= 25:
             px = cdf["front_price"]
-            if c_sym == "JM":
-                jm_s = px
+            comm_series[c_sym] = px
             ma20_c = compute_sma(px, 20)
             ret20_c = float(px.iloc[-1] / px.iloc[-21] - 1.0)
             if float(px.iloc[-1]) < float(ma20_c.iloc[-1]) and ret20_c < -0.06:
                 broken_comms.append(f"{c_sym} ({ret20_c * 100:+.1f}%)")
+    jm_s = comm_series.get("JM", pd.Series(dtype=float))
     trap_triggered = len(broken_comms) >= 2
     cm_sig = SignalState.BEARISH_EXIT if trap_triggered else SignalState.WARNING if len(broken_comms) == 1 else SignalState.NEUTRAL_HOLD
     cm_txt = (
@@ -218,6 +232,11 @@ def evaluate_dividend_defense_module(
         signal=cm_sig,
         interpretation=cm_txt,
         extra={"broken_commodities": broken_comms},
+        sub_series=[
+            {"key": "jm", "label_zh": "焦煤JM", "label_en": "Coking Coal JM", "unit": "pts", "color": "#38bdf8", "series": jm_s},
+            {"key": "j", "label_zh": "焦炭J", "label_en": "Coke J", "unit": "pts", "color": "#f59e0b", "series": comm_series.get("J", pd.Series(dtype=float)), "min_span": 150.0},
+            {"key": "sc", "label_zh": "原油SC", "label_en": "Crude SC", "unit": "yuan", "color": "#10b981", "series": comm_series.get("SC", pd.Series(dtype=float)), "min_span": 40.0},
+        ],
     )
 
     # M4.29: Hang Seng AH-Premium Index (HSAHP) & A-vs-HK Dividend Selection

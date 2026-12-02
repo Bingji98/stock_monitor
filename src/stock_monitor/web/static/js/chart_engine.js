@@ -149,7 +149,7 @@ export function mountInteractiveChart(host, spec) {
 
     const rowsHost = el("div", "chart-tooltip-rows");
     const rowPool = [];
-    for (let i = 0; i < 5; i++) {
+    function appendPoolRow() {
       const r = el("div", "chart-tooltip-row");
       const kSpan = el("span", "");
       const vStrong = el("strong", "");
@@ -159,6 +159,7 @@ export function mountInteractiveChart(host, spec) {
       rowsHost.appendChild(r);
       rowPool.push({ row: r, kSpan, vStrong });
     }
+    for (let i = 0; i < 8; i++) appendPoolRow();
 
     const badge = el("div", "chart-tooltip-action");
     badge.style.display = "none";
@@ -170,7 +171,7 @@ export function mountInteractiveChart(host, spec) {
     box.appendChild(pin);
     host.appendChild(box);
 
-    tipRefs = { box, dot, titleTxt, rowPool, badge, pin };
+    tipRefs = { box, dot, titleTxt, rowsHost, rowPool, appendPoolRow, badge, pin };
     return tipRefs;
   }
 
@@ -222,6 +223,9 @@ export function mountInteractiveChart(host, spec) {
       refs.titleTxt.textContent = info.title || "";
 
       const rows = info.rows || [];
+      while (refs.rowPool.length < rows.length) {
+        refs.appendPoolRow();
+      }
       for (let i = 0; i < refs.rowPool.length; i++) {
         const slot = refs.rowPool[i];
         if (i < rows.length && rows[i]) {

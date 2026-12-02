@@ -372,3 +372,202 @@
 .rrg-lock-icon {
   font-size: 0.72rem;
 }
+
+/* --- Multi-Series Switcher Toolbar & Semantic Y-Axis --- */
+.ind-chart-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.35rem;
+  margin: 0.25rem 0 0.22rem;
+  flex-wrap: wrap;
+}
+
+.ind-series-pills {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.24rem;
+}
+
+.ind-axis-tag {
+  font-size: 0.68rem;
+  color: #64748b;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.series-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.24rem;
+  padding: 0.14rem 0.44rem;
+  border-radius: 999px;
+  border: 1px solid #334155;
+  background: rgba(15, 23, 42, 0.75);
+  color: #cbd5e1;
+  font-size: 0.69rem;
+  line-height: 1.25;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.series-pill:hover {
+  border-color: #64748b;
+  color: #f8fafc;
+}
+
+.series-pill.active {
+  border-color: #38bdf8;
+  background: rgba(56, 189, 248, 0.18);
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.series-pill-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.btn-chart-zoom {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0.14rem 0.46rem;
+  border-radius: 5px;
+  border: 1px solid #334155;
+  background: rgba(30, 41, 59, 0.72);
+  color: #93c5fd;
+  font-size: 0.69rem;
+  cursor: pointer;
+  transition: all 0.14s ease;
+  white-space: nowrap;
+}
+
+.btn-chart-zoom:hover {
+  border-color: #38bdf8;
+  background: rgba(56, 189, 248, 0.16);
+  color: #ffffff;
+}
+
+.axis-tick-label {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  user-select: none;
+}
+
+/* --- Universal Full-Page Chart Zoom Modal --- */
+.modal-scroll-lock {
+  overflow: hidden;
+}
+
+.chart-zoom-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 9200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.5rem;
+}
+
+.chart-zoom-modal[hidden] {
+  display: none !important;
+}
+
+.chart-zoom-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(3, 7, 18, 0.84);
+  backdrop-filter: blur(5px);
+}
+
+.chart-zoom-dialog {
+  position: relative;
+  z-index: 1;
+  width: min(96vw, 1280px);
+  max-height: 92vh;
+  overflow-y: auto;
+  background: #0f172a;
+  border: 1px solid #334155;
+  border-radius: 12px;
+  box-shadow: 0 25px 60px rgba(0, 0, 0, 0.65);
+  padding: 1.15rem 1.35rem 1.35rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.chart-zoom-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  border-bottom: 1px solid #1e293b;
+  padding-bottom: 0.75rem;
+}
+
+.chart-zoom-titles {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  max-width: 62%;
+}
+
+.chart-zoom-title {
+  margin: 0;
+  font-size: 1.08rem;
+  color: #f8fafc;
+}
+
+.chart-zoom-sub {
+  font-size: 0.8rem;
+  line-height: 1.4;
+}
+
+.chart-zoom-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  flex-wrap: wrap;
+}
+
+.chart-zoom-winbar {
+  display: flex;
+  align-items: center;
+  gap: 0.26rem;
+  flex-wrap: wrap;
+}
+
+.btn-modal-close {
+  padding: 0.28rem 0.68rem;
+  border-radius: 6px;
+  border: 1px solid #475569;
+  background: #1e293b;
+  color: #f1f5f9;
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+
+.btn-modal-close:hover {
+  border-color: #ef4444;
+  background: rgba(239, 68, 68, 0.2);
+  color: #ffffff;
+}
+
+.chart-zoom-stage {
+  width: 100%;
+  min-height: 430px;
+}
+
+.chart-zoom-stage .ind-chart-toolbar {
+  margin-bottom: 0.55rem;
+}
+
+.chart-zoom-stage .series-pill {
+  font-size: 0.78rem;
+  padding: 0.22rem 0.6rem;
+}
+

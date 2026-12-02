@@ -7,6 +7,7 @@ import { renderRRGChart } from "./charts/rrg_chart.js";
 import { renderInteractiveSparkline } from "./charts/sparkline_chart.js";
 import { renderScissorsChart } from "./charts/time_series_chart.js";
 import { renderAllATurnoverChart, renderTechTurnoverChart } from "./charts/turnover_chart.js";
+import { ensureChartModal, openChartModal } from "./chart_modal.js";
 import { el, fmtNum, fmtSigned, scoreColor } from "./dom.js";
 import { renderHeroPanel } from "./hero_panel.js";
 import { I18N, WINDOW_VALUES } from "./i18n.js";
@@ -75,6 +76,10 @@ function applyStaticLabels() {
   document.querySelectorAll("[data-doc-link]").forEach((a) => {
     a.textContent = L.cardDocLink;
   });
+  document.querySelectorAll("[data-zoom-btn]").forEach((b) => {
+    b.textContent = L.zoomBtn || "⛶ 放大";
+  });
+  ensureChartModal(L);
 
   const winSel = document.getElementById("window-select");
   if (winSel) {
@@ -400,7 +405,70 @@ async function deleteAsset(symbol) {
   await fetchCockpit(selectedAsOf, false);
 }
 
+function bindTopChartZoomHandlers() {
+  const specs = [
+    {
+      btnId: "zoom-all-a-btn",
+      hostId: "all-a-turnover-chart",
+      docHref: "/guide#M1.12",
+      getTitle: (L) => L.hdrAllALiq,
+      getSub: (L, w) => L.subAllALiqFmt(w),
+      render: (stage, snap, ctx) => renderAllATurnoverChart(stage, snap.turnover_summary, ctx, { expanded: true }),
+    },
+    {
+      btnId: "zoom-tech-btn",
+      hostId: "tech-turnover-chart",
+      docHref: "/guide#M3.17",
+      getTitle: (L) => L.hdrTechLiq,
+      getSub: (L, w) => L.subTechLiqFmt(w),
+      render: (stage, snap, ctx) => renderTechTurnoverChart(stage, snap.turnover_summary, ctx, { expanded: true }),
+    },
+    {
+      btnId: "zoom-rrg-btn",
+      hostId: "rrg-chart",
+      docHref: "/guide#M6.A",
+      getTitle: (L) => L.hdrRrg,
+      getSub: (L, w) => L.subRrgFmt(w),
+      render: (stage, snap, ctx) => renderRRGChart(stage, snap.sector_rankings || [], ctx, { expanded: true }),
+    },
+    {
+      btnId: "zoom-scissors-btn",
+      hostId: "scissors-chart",
+      docHref: "/guide#M5.31",
+      getTitle: (L) => L.hdrScissors,
+      getSub: (L, w) => L.subScissorsFmt(w),
+      render: (stage, snap, ctx) => renderScissorsChart(stage, snap.modules.barbell, ctx, { expanded: true }),
+    },
+  ];
+
+  specs.forEach((sp) => {
+    const openFn = () => {
+      if (!currentPayload) return;
+      const L = t();
+      openChartModal({
+        title: sp.getTitle(L),
+        subtitle: sp.getSub(L, lookbackWin),
+        getSubtitle: (mw) => sp.getSub(L, mw),
+        docHref: sp.docHref,
+        initialWin: lookbackWin,
+        showWindowSelector: true,
+        L,
+        renderBody(stageEl, modalWin) {
+          const snap = currentPayload.snapshot;
+          const mCtx = { ...buildChartContext(), lookbackWin: modalWin };
+          sp.render(stageEl, snap, mCtx);
+        },
+      });
+    };
+    const btn = document.getElementById(sp.btnId);
+    if (btn) btn.addEventListener("click", openFn);
+    const host = document.getElementById(sp.hostId);
+    if (host) host.addEventListener("dblclick", openFn);
+  });
+}
+
 // --- Event Bindings ---
+bindTopChartZoomHandlers();
 document.getElementById("sync-live-btn").addEventListener("click", triggerManualLiveSync);
 bindLangSwitcher(switchLanguage);
 

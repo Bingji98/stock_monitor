@@ -63,8 +63,9 @@ function fmtSignedYiDisp(yiVal, isEn) {
   return `${r >= 0 ? "+" : "-"}${Math.abs(r).toLocaleString("en-US")}亿`;
 }
 
-export function renderAllATurnoverChart(host, turnoverSummary, ctx) {
+export function renderAllATurnoverChart(host, turnoverSummary, ctx, opts = {}) {
   host.replaceChildren();
+  const expanded = !!opts.expanded;
   const { L, lookbackWin, availableDates, selectedAsOf, lang } = ctx;
   const isEn = lang === "en";
   const win = sliceLiquidityWindow(turnoverSummary, lookbackWin);
@@ -73,8 +74,8 @@ export function renderAllATurnoverChart(host, turnoverSummary, ctx) {
     return;
   }
 
-  const W = 640;
-  const H = 268;
+  const W = expanded ? 1020 : 640;
+  const H = expanded ? 430 : 268;
   const padL = 56;
   const padR = 20;
   const padT = 18;
@@ -229,8 +230,9 @@ export function renderAllATurnoverChart(host, turnoverSummary, ctx) {
   });
 }
 
-export function renderTechTurnoverChart(host, turnoverSummary, ctx) {
+export function renderTechTurnoverChart(host, turnoverSummary, ctx, opts = {}) {
   host.replaceChildren();
+  const expanded = !!opts.expanded;
   const { L, lookbackWin, availableDates, selectedAsOf, lang } = ctx;
   const isEn = lang === "en";
   const win = sliceLiquidityWindow(turnoverSummary, lookbackWin);
@@ -239,14 +241,14 @@ export function renderTechTurnoverChart(host, turnoverSummary, ctx) {
     return;
   }
 
-  const W = 640;
-  const H = 268;
+  const W = expanded ? 1020 : 640;
+  const H = expanded ? 430 : 268;
   const padL = 56;
   const padR = 20;
   const topY0 = 16;
-  const topY1 = 136;
-  const botY0 = 154;
-  const botY1 = 234;
+  const topY1 = expanded ? 220 : 136;
+  const botY0 = expanded ? 246 : 154;
+  const botY1 = expanded ? 392 : 234;
   const padB = H - botY1;
   const plotW = W - padL - padR;
   const n = win.n;

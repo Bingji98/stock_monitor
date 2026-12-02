@@ -72,6 +72,12 @@ def evaluate_smart_money_module(
         signal=b_sig,
         interpretation=b_txt,
         extra={"contracts_ann_basis": latest_all_basis},
+        sub_series=[
+            {"key": "im", "label_zh": "IM基差", "label_en": "IM Basis", "unit": "%", "color": "#38bdf8", "series": basis_map.get("IM", pd.Series(dtype=float))},
+            {"key": "ic", "label_zh": "IC基差", "label_en": "IC Basis", "unit": "%", "color": "#a78bfa", "series": basis_map.get("IC", pd.Series(dtype=float))},
+            {"key": "if", "label_zh": "IF基差", "label_en": "IF Basis", "unit": "%", "color": "#f59e0b", "series": basis_map.get("IF", pd.Series(dtype=float))},
+            {"key": "ih", "label_zh": "IH基差", "label_en": "IH Basis", "unit": "%", "color": "#10b981", "series": basis_map.get("IH", pd.Series(dtype=float))},
+        ],
     )
 
     # M2.10: Term Structure Slope (Far Quarter - Front Month)
@@ -167,6 +173,10 @@ def evaluate_smart_money_module(
         interpretation=ns_txt,
         extra={"vol_oi_ratio": round(cur_spec, 2)},
         allow_static_signal=True,
+        sub_series=[
+            {"key": "nsr", "label_zh": "前20净空比", "label_en": "Net Short %", "unit": "%", "color": "#38bdf8", "series": nsr_s},
+            {"key": "spec", "label_zh": "投机度Vol/OI", "label_en": "Vol/OI", "unit": "x", "color": "#f59e0b", "series": spec_s if not im_df.empty else pd.Series(dtype=float), "axis_mode": "pivot_anchored", "pivot": 1.0, "min_span": 0.5},
+        ],
     )
 
     # M2.13: Stock-Bond Correlation (CSI300 vs 30Y TL) & Yield Curve Regime (CN30Y - CN10Y)
@@ -230,6 +240,11 @@ def evaluate_smart_money_module(
     else:
         sb_sig = SignalState.NEUTRAL_HOLD
         sb_txt = f"CSI300-TL 40D correlation {cur_corr:+.2f}; bond curve in {curve_regime}."
+    slope_30_10 = (
+        (cn30_mac - cn10_mac.reindex(cn30_mac.index).ffill()) * 100.0
+        if not cn30_mac.dropna().empty and not cn10_mac.dropna().empty
+        else pd.Series(dtype=float)
+    )
     r_sb = build_indicator_reading(
         indicator_id="M2.13",
         name="Stock-Bond Correlation (CSI300 vs 30Y TL) & Curve",
@@ -241,6 +256,10 @@ def evaluate_smart_money_module(
         signal=sb_sig,
         interpretation=sb_txt,
         extra={"is_double_kill": is_double_kill, "curve_regime": curve_regime},
+        sub_series=[
+            {"key": "sb_corr", "label_zh": "股债40D相关性", "label_en": "Stock-Bond Corr", "unit": "corr", "color": "#38bdf8", "series": sb_corr},
+            {"key": "curve_bp", "label_zh": "30Y-10Y利差(bp)", "label_en": "30Y-10Y (bp)", "unit": "bp", "color": "#f59e0b", "series": slope_30_10, "min_span": 15.0},
+        ],
     )
 
     # M2.14: Commodity Macro (Industrial/Gold Ratio, Backwardation %, HC/RB)
@@ -267,6 +286,11 @@ def evaluate_smart_money_module(
         if cur_back < 30.0 and not ind_up
         else SignalState.NEUTRAL_HOLD
     )
+    hc_rb_s = (
+        hc_df["front_price"] / safe_denom(rb_df["front_price"].reindex(hc_df.index).ffill())
+        if not hc_df.empty and not rb_df.empty
+        else pd.Series(dtype=float)
+    )
     r_comm = build_indicator_reading(
         indicator_id="M2.14",
         name="Industrial/Gold Ratio, Backwardation % & HC/RB",
@@ -278,14 +302,21 @@ def evaluate_smart_money_module(
         signal=cm_sig,
         interpretation=f"Industrial backwardation {cur_back:.0f}%, HC/RB manufacturing-vs-property ratio {hc_rb:.3f}.",
         extra={"backwardation_pct": round(cur_back, 1), "hc_rb_ratio": round(hc_rb, 3)},
+        sub_series=[
+            {"key": "ind_gold", "label_zh": "工业品/沪金比", "label_en": "Ind/Gold", "unit": "ratio", "color": "#38bdf8", "series": ind_gold},
+            {"key": "back_pct", "label_zh": "近月升水占比", "label_en": "Backwardation %", "unit": "%", "color": "#f59e0b", "series": back_pct_s, "axis_mode": "bounded_pct", "min_span": 30.0, "hard_min": 0.0, "hard_max": 100.0},
+            {"key": "hc_rb", "label_zh": "热卷/螺纹比", "label_en": "HC/RB", "unit": "ratio", "color": "#10b981", "series": hc_rb_s, "min_span": 0.08},
+        ],
     )
 
     # M2.15: CSI300 ETF Front-Month ATM IV, PCR & 25D Skew
     opt_300 = provider.get_options("510300.SH")
     ivix_s = opt_300["ivix"] if not opt_300.empty else pd.Series(dtype=float)
+    pcr_300_s = opt_300["volume_pcr"] if not opt_300.empty and "volume_pcr" in opt_300.columns else pd.Series(dtype=float)
+    skew_300_s = opt_300["skew_25d"] if not opt_300.empty and "skew_25d" in opt_300.columns else pd.Series(dtype=float)
     cur_iv = float(ivix_s.dropna().iloc[-1]) if not ivix_s.dropna().empty else 18.0
-    cur_pcr = float(opt_300["volume_pcr"].dropna().iloc[-1]) if not opt_300.empty and not opt_300["volume_pcr"].dropna().empty else 0.9
-    cur_skew = float(opt_300["skew_25d"].dropna().iloc[-1]) if not opt_300.empty and not opt_300["skew_25d"].dropna().empty else 0.0
+    cur_pcr = float(pcr_300_s.dropna().iloc[-1]) if not pcr_300_s.dropna().empty else 0.9
+    cur_skew = float(skew_300_s.dropna().iloc[-1]) if not skew_300_s.dropna().empty else 0.0
     if cur_iv > 26.0 and cur_pcr > 1.25 and cur_skew < -3.0:
         opt_sig = SignalState.BULLISH_ENTRY
         opt_txt = f"Put protection surge (Front ATM IV {cur_iv:.1f}%, PCR {cur_pcr:.2f}, Skew {cur_skew:+.1f}); contrarian fear zone."
@@ -307,6 +338,11 @@ def evaluate_smart_money_module(
         interpretation=opt_txt,
         extra={"volume_pcr": round(cur_pcr, 2), "skew_25d": round(cur_skew, 2)},
         allow_static_signal=True,
+        sub_series=[
+            {"key": "ivix", "label_zh": "隐波iVIX", "label_en": "ATM iVIX", "unit": "%", "color": "#38bdf8", "series": ivix_s},
+            {"key": "pcr", "label_zh": "成交PCR", "label_en": "Vol PCR", "unit": "x", "color": "#f59e0b", "series": pcr_300_s, "axis_mode": "pivot_anchored", "pivot": 1.0, "min_span": 0.4},
+            {"key": "skew", "label_zh": "25D偏度", "label_en": "25D Skew", "unit": "%", "color": "#a78bfa", "series": skew_300_s, "axis_mode": "zero_centered", "min_span": 6.0},
+        ],
     )
 
     # M2.16: Offshore Lead Compass (5D Composite Return of HKEX HSTECH & SGX A50 + USD/CNH)
@@ -338,6 +374,11 @@ def evaluate_smart_money_module(
         interpretation=f"Offshore 5D composite {cur_off_5d:+.2f}% (HSTECH {hstech_5d:+.1f}%, A50 {a50_5d:+.1f}%), USD/CNH {cnh_cur:.3f}.",
         extra={"hstech_5d_pct": round(hstech_5d, 2), "a50_5d_pct": round(a50_5d, 2), "usdcnh": round(cnh_cur, 4)},
         allow_static_signal=True,
+        sub_series=[
+            {"key": "comp", "label_zh": "外盘5日合成", "label_en": "Offshore 5D", "unit": "%", "color": "#38bdf8", "series": off_comp_s},
+            {"key": "hstech5d", "label_zh": "恒科5日%", "label_en": "HSTECH 5D", "unit": "%", "color": "#f59e0b", "series": hstech_5d_s},
+            {"key": "a50_5d", "label_zh": "A50 5日%", "label_en": "A50 5D", "unit": "%", "color": "#10b981", "series": a50_5d_s},
+        ],
     )
 
     # M2.17: China-US 10Y Yield Spread (CN10Y - Causal US10Y) & Global Discount Rate Anchor
@@ -371,6 +412,11 @@ def evaluate_smart_money_module(
         signal=sp_us_sig,
         interpretation=sp_us_txt,
         extra={"us10y_pct": round(cur_us10, 2), "us10y_20d_change_pct": round(us10_20d_chg, 2)},
+        sub_series=[
+            {"key": "spread", "label_zh": "中美10Y利差", "label_en": "CN-US Spread", "unit": "%", "color": "#38bdf8", "series": cn_us_spread},
+            {"key": "cn10y", "label_zh": "中债10Y", "label_en": "CN10Y", "unit": "%", "color": "#10b981", "series": cn10y_s},
+            {"key": "us10y", "label_zh": "美债10Y", "label_en": "US10Y", "unit": "%", "color": "#f43f5e", "series": us10y_s},
+        ],
     )
 
     readings = (r_basis, r_slope, r_oi, r_nsr, r_sb, r_comm, r_opt, r_off, r_cn_us)

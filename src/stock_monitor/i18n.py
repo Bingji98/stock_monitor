@@ -6,6 +6,7 @@ import copy
 from typing import Any
 
 from stock_monitor.catalog import get_indicator_names_zh
+from stock_monitor.domain.chart_spec import localize_axis_spec_dict
 
 SCENARIOS_ZH: dict[str, str] = {
     "balanced": "哑铃均衡震荡态（科技与红利双端均衡轮动）",
@@ -201,6 +202,24 @@ def localize_snapshot(snapshot: dict[str, Any], lang: str = "en") -> dict[str, A
                 r["unit"] = "万亿"
             r["name"] = INDICATOR_NAMES_ZH.get(iid, r.get("name", ""))
             r["interpretation"] = _fmt_zh_reading(r)
+            ex_r = r.get("extra")
+            if isinstance(ex_r, dict):
+                if isinstance(ex_r.get("axis_spec"), dict):
+                    ex_r["axis_spec"] = localize_axis_spec_dict(ex_r["axis_spec"], "zh")
+                    if iid == "M1.12":
+                        ex_r["axis_spec"]["unit"] = "万亿"
+                if isinstance(ex_r.get("series_list"), list):
+                    for tr in ex_r["series_list"]:
+                        if isinstance(tr, dict):
+                            tr["label"] = tr.get("label_zh", tr.get("label", ""))
+                            if tr.get("unit") == "Tn":
+                                tr["unit"] = "万亿"
+                            elif tr.get("unit") == "yi":
+                                tr["unit"] = "亿"
+                            if isinstance(tr.get("axis_spec"), dict):
+                                tr["axis_spec"] = localize_axis_spec_dict(tr["axis_spec"], "zh")
+                                if tr["unit"] in ("万亿", "亿"):
+                                    tr["axis_spec"]["unit"] = tr["unit"]
 
         for chk in mod.get("checklist") or []:
             rid = chk.get("rule_id", "")

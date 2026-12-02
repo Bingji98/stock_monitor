@@ -8,9 +8,10 @@ import pandas as pd
 
 from stock_monitor.config import AppConfig
 from stock_monitor.data.provider import MarketDataProvider
+from stock_monitor.domain.chart_spec import get_indicator_axis_spec
 from stock_monitor.domain.enums import RegimeAllocation, SignalState
 from stock_monitor.domain.signals import IndicatorReading, ScoreCard
-from stock_monitor.factors.scoring import build_indicator_reading
+from stock_monitor.factors.scoring import build_indicator_reading, reconstruct_module_score_series
 from stock_monitor.operators.microstructure import compute_realized_vol_ann
 from stock_monitor.operators.normalization import safe_denom
 
@@ -69,6 +70,10 @@ def evaluate_barbell_module(
         signal=sc_sig,
         interpretation=sc_txt,
         extra={"scissors_60d_pct": round(cur_60_diff, 2)},
+        sub_series=[
+            {"key": "scissors_20d", "label_zh": "20日剪刀差", "label_en": "20D Scissors", "unit": "%", "color": "#f59e0b", "series": ret20_diff},
+            {"key": "scissors_60d", "label_zh": "60日剪刀差", "label_en": "60D Scissors", "unit": "%", "color": "#38bdf8", "series": ret60_diff if not tech_close.empty and not div_close.empty else pd.Series(dtype=float)},
+        ],
     )
 
     # M5.32: TMT / Dividend Turnover Crowding Ratio
@@ -112,6 +117,7 @@ def evaluate_barbell_module(
         if def_votes >= 2
         else "Balanced"
     )
+    tl_fut_df = provider.get_futures("TL")
     r_compass = build_indicator_reading(
         indicator_id="M5.33",
         name="Futures Style Compass (IM/IH Ratio + Basis + 30Y TL)",
@@ -123,6 +129,10 @@ def evaluate_barbell_module(
         signal=SignalState.BULLISH_ENTRY if compass_vote.startswith("Growth") else SignalState.NEUTRAL_HOLD,
         interpretation=f"Derivatives vote: {compass_vote} (IH-IM basis spread {ih_im_b_diff:+.2f}%, 30Y TL rising={tl_up}).",
         extra={"compass_vote": compass_vote, "ih_im_basis_spread": ih_im_b_diff},
+        sub_series=[
+            {"key": "im_ih", "label_zh": "IM/IH比价", "label_en": "IM/IH Ratio", "unit": "ratio", "color": "#38bdf8", "series": im_ih_ratio},
+            {"key": "tl30", "label_zh": "30Y国债TL", "label_en": "30Y TL", "unit": "pts", "color": "#10b981", "series": tl_fut_df["front_price"] if not tl_fut_df.empty else pd.Series(dtype=float), "min_span": 2.5},
+        ],
     )
 
     # M5.34: Master 3D Cockpit & Barbell Regime Allocation Decision
@@ -198,25 +208,71 @@ def evaluate_barbell_module(
         "div_triggered_rule_ids": trig_ids,
     }
 
-    r_master = _make_master_reading(
-        indicator_id="M5.34",
-        name="Master 3D Composite Score & Regime State",
-        module="barbell",
-        raw_value=cockpit_score,
-        unit="pts",
-        signal=m_state,
-        interpretation=headline,
-        extra={
-            "regime": regime.value,
-            "systemic_env_score": round(sys_env, 2),
-            "triggers": {
-                "is_double_kill": is_double_kill,
-                "tmt_overcrowded": tmt_overcrowded,
-                "div_exit_triggered": div_exit,
-                "missing_modules": missing_mods,
-            },
+    broad_hist = reconstruct_module_score_series(broad_card, pct_window=win_pct)
+    smart_hist = reconstruct_module_score_series(smart_card, pct_window=win_pct)
+    tech_hist = reconstruct_module_score_series(tech_card, pct_window=win_pct)
+    div_hist = reconstruct_module_score_series(div_card, pct_window=win_pct)
+
+    master_extra = {
+        "regime": regime.value,
+        "systemic_env_score": round(sys_env, 2),
+        "triggers": {
+            "is_double_kill": is_double_kill,
+            "tmt_overcrowded": tmt_overcrowded,
+            "div_exit_triggered": div_exit,
+            "missing_modules": missing_mods,
         },
-    )
+    }
+    if not broad_hist.empty and not smart_hist.empty and not tech_hist.empty and not div_hist.empty:
+        score_panel = pd.DataFrame(
+            {"broad": broad_hist, "smart": smart_hist, "tech": tech_hist, "div": div_hist}
+        ).sort_index().ffill().dropna()
+        if len(score_panel) >= 5:
+            sys_s = 0.55 * score_panel["broad"] + 0.45 * score_panel["smart"]
+            master_s = (0.35 * sys_s + 0.35 * score_panel["tech"] + 0.30 * score_panel["div"]).round(2)
+            master_s.iloc[-1] = cockpit_score
+            r_master = build_indicator_reading(
+                indicator_id="M5.34",
+                name="Master 3D Composite Score & Regime State",
+                module="barbell",
+                series=master_s,
+                unit="pts",
+                pct_window=win_pct,
+                min_periods=min_p,
+                signal=m_state,
+                interpretation=headline,
+                extra=master_extra,
+                allow_static_signal=True,
+                sub_series=[
+                    {"key": "master", "label_zh": "总控综合分", "label_en": "Master Score", "unit": "pts", "color": "#38bdf8", "series": master_s},
+                    {"key": "broad", "label_zh": "大盘分", "label_en": "Broad", "unit": "pts", "color": "#94a3b8", "series": score_panel["broad"]},
+                    {"key": "smart", "label_zh": "聪明钱分", "label_en": "Smart Money", "unit": "pts", "color": "#a78bfa", "series": score_panel["smart"]},
+                    {"key": "tech", "label_zh": "硬科技分", "label_en": "Hard Tech", "unit": "pts", "color": "#f59e0b", "series": score_panel["tech"]},
+                    {"key": "div", "label_zh": "红利分", "label_en": "Dividend", "unit": "pts", "color": "#10b981", "series": score_panel["div"]},
+                ],
+            )
+        else:
+            r_master = _make_master_reading(
+                indicator_id="M5.34",
+                name="Master 3D Composite Score & Regime State",
+                module="barbell",
+                raw_value=cockpit_score,
+                unit="pts",
+                signal=m_state,
+                interpretation=headline,
+                extra=master_extra,
+            )
+    else:
+        r_master = _make_master_reading(
+            indicator_id="M5.34",
+            name="Master 3D Composite Score & Regime State",
+            module="barbell",
+            raw_value=cockpit_score,
+            unit="pts",
+            signal=m_state,
+            interpretation=headline,
+            extra=master_extra,
+        )
 
     # M5.35: Tech vs Dividend 20D Volatility Comparison & 1:1 Equal-Capital Euler Variance Share (Audit D6)
     rho_20 = 0.0
@@ -267,6 +323,11 @@ def evaluate_barbell_module(
             "risk_parity_dividend_pct": round(rp_div_pct, 2),
             "active_tech_risk_contrib_pct": round(tech_risk_contrib, 2),
         },
+        sub_series=[
+            {"key": "rp_tech", "label_zh": "等波倒数比", "label_en": "Inv-Vol %", "unit": "%", "color": "#38bdf8", "series": rp_tech_s},
+            {"key": "vol_tech", "label_zh": "科技20D波动率", "label_en": "Tech Vol %", "unit": "%", "color": "#f59e0b", "series": vol_t_s if not tech_close.empty and not div_close.empty else pd.Series(dtype=float)},
+            {"key": "vol_div", "label_zh": "红利20D波动率", "label_en": "Div Vol %", "unit": "%", "color": "#10b981", "series": vol_d_s if not tech_close.empty and not div_close.empty else pd.Series(dtype=float)},
+        ],
     )
 
     readings = (r_scissors, r_cr, r_compass, r_master, r_rp)
@@ -298,6 +359,8 @@ def _make_master_reading(
     extra: dict[str, Any],
 ) -> IndicatorReading:
     # Point-in-time synthesis score: never fabricate fake 3Y percentiles, Z-scores, or 0.0 deltas (Audit D5)
+    ex_out = dict(extra)
+    ex_out["axis_spec"] = get_indicator_axis_spec(indicator_id, unit).to_dict(lang="en")
     return IndicatorReading(
         indicator_id=indicator_id,
         name=name,
@@ -310,5 +373,5 @@ def _make_master_reading(
         delta_20d=None,
         signal=signal,
         interpretation=interpretation,
-        extra=extra,
+        extra=ex_out,
     )

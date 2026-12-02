@@ -582,13 +582,26 @@ class LiveDerivativesSyncMixin:
             store.upsert_futures_daily(pd.concat(fut_frames, ignore_index=True))
 
     def _ingest_options(self, client: httpx.Client, store: SQLiteStore, lmt: int = 850) -> None:
-        """Ingest live SSE ETF options (510300, 510500, 588000) & CFFEX MO (000852) without fabricating fake 0.95 history (Audit C4)."""
+        """Ingest real CFFEX IO/MO & Sina 588000 option history plus live SSE ETF Greeks (never fake 0.95 history)."""
         live_opt = self._fetch_sse_options_live(client)
         idx_map = {
             "510300.SH": "000300.SH",
             "000852.SH": "000852.SH",
             "588000.SH": "000688.SH",
         }
+        # Union of target dates across underlyings for one-shot concurrent historical backfill
+        union_dts: list[str] = []
+        for idx_sym in idx_map.values():
+            ib = store.read_index_bars([idx_sym])
+            if not ib.empty:
+                ib_dts = ib.sort_values("trade_date")["trade_date"].dt.strftime("%Y-%m-%d").tolist()
+                union_dts.extend(ib_dts[-max(lmt, 1) :] if lmt < self.lookback_bars else ib_dts)
+        backfilled = (
+            self._backfill_missing_options_history(client, store, sorted(set(union_dts)))
+            if hasattr(self, "_backfill_missing_options_history") and union_dts
+            else {}
+        )
+
         existing_opt = store.read_options_daily(list(idx_map.keys()))
         frames: list[pd.DataFrame] = []
         for und, idx_sym in idx_map.items():
@@ -605,12 +618,12 @@ class LiveDerivativesSyncMixin:
             oi_pcr_s = pd.Series(np.nan, index=dts.index, dtype=float)
             skew_s = pd.Series(np.nan, index=dts.index, dtype=float)
 
+            dt_to_pos = {d: pos for pos, d in enumerate(dts)}
             if not existing_opt.empty:
                 sub_ex = existing_opt[existing_opt["underlying"] == und].copy()
                 if not sub_ex.empty:
                     sub_ex["dt"] = sub_ex["trade_date"].dt.strftime("%Y-%m-%d")
                     sub_ex = sub_ex.drop_duplicates("dt").set_index("dt")
-                    dt_to_pos = {d: pos for pos, d in enumerate(dts)}
                     for d_prev, row_prev in sub_ex.iterrows():
                         if d_prev in dt_to_pos:
                             p_idx = dt_to_pos[d_prev]
@@ -618,6 +631,18 @@ class LiveDerivativesSyncMixin:
                             pcr_s.iloc[p_idx] = row_prev["volume_pcr"]
                             oi_pcr_s.iloc[p_idx] = row_prev["oi_pcr"]
                             skew_s.iloc[p_idx] = row_prev["skew_25d"]
+
+            for d_str, p_idx in dt_to_pos.items():
+                bf = backfilled.get((und, d_str))
+                if bf:
+                    if "ivix" in bf and pd.isna(iv_s.iloc[p_idx]):
+                        iv_s.iloc[p_idx] = float(bf["ivix"])
+                    if "volume_pcr" in bf and pd.isna(pcr_s.iloc[p_idx]):
+                        pcr_s.iloc[p_idx] = float(bf["volume_pcr"])
+                    if "oi_pcr" in bf and pd.isna(oi_pcr_s.iloc[p_idx]):
+                        oi_pcr_s.iloc[p_idx] = float(bf["oi_pcr"])
+                    if "skew_25d" in bf and pd.isna(skew_s.iloc[p_idx]):
+                        skew_s.iloc[p_idx] = float(bf["skew_25d"])
 
             info = dict(live_opt.get(und, {}))
             if und == "000852.SH" and not info:

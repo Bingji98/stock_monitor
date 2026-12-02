@@ -16,11 +16,12 @@ function classifyQuadrant(rx, ry, L) {
   return { label: L.quads[3], color: "#38bdf8" };
 }
 
-export function renderRRGChart(host, sectors, ctx) {
+export function renderRRGChart(host, sectors, ctx, opts = {}) {
+  const expanded = !!opts.expanded;
   const { L, lookbackWin, availableDates, selectedAsOf, getWinRet } = ctx;
   host.replaceChildren();
 
-  const W = 620, H = 315, PAD_L = 44, PAD_R = 26, PAD_T = 26, PAD_B = 38;
+  const W = expanded ? 1020 : 620, H = expanded ? 460 : 315, PAD_L = 44, PAD_R = 26, PAD_T = 26, PAD_B = 38;
   const plotW = W - PAD_L - PAD_R;
   const plotH = H - PAD_T - PAD_B;
 
@@ -49,7 +50,7 @@ export function renderRRGChart(host, sectors, ctx) {
   const controller = mountInteractiveChart(host, {
     width: W,
     height: H,
-    cssHeight: 315,
+    cssHeight: H,
     headerSlot: legendBar,
     footerSlot: hintNode,
     pinMode: "series",

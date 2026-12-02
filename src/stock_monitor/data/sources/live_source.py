@@ -56,6 +56,7 @@ from stock_monitor.data.sources.live_margin_sync import (
     _DUAL_LISTED_AH_PAIRS,
     _TMT_SECTOR_SAMPLE_MAP,
 )
+from stock_monitor.data.sources.live_options_backfill import LiveOptionsBackfillMixin
 from stock_monitor.data.sqlite_store import SQLiteStore
 from stock_monitor.domain.enums import AssetClass
 from stock_monitor.domain.universe import AssetSpec
@@ -70,7 +71,7 @@ _INDEX_QQ_CODES: dict[str, str] = {
 }
 
 
-class LiveMarketSource(LiveBreadthBackfillMixin, LiveMarginSyncMixin, LiveDerivativesSyncMixin):
+class LiveMarketSource(LiveBreadthBackfillMixin, LiveMarginSyncMixin, LiveDerivativesSyncMixin, LiveOptionsBackfillMixin):
     """High-concurrency live China A-share, futures, options & macro ingestion adapter."""
 
     def __init__(self, lookback_bars: int = 850, timeout: float = 8.0) -> None:

@@ -1,4 +1,4 @@
-"""Standardized causal reading construction and polarity-aware module score aggregation."""
+"""Standardized causal reading construction, multi-series alignment, and polarity-aware module score aggregation."""
 
 from __future__ import annotations
 
@@ -8,8 +8,10 @@ from typing import Any, Sequence
 import numpy as np
 import pandas as pd
 
+from stock_monitor.catalog import INDICATORS_BY_ID
+from stock_monitor.domain.chart_spec import get_indicator_axis_spec, make_trace_axis_spec
 from stock_monitor.domain.enums import SignalState
-from stock_monitor.domain.signals import IndicatorReading
+from stock_monitor.domain.signals import IndicatorReading, ScoreCard
 from stock_monitor.operators.normalization import rolling_percentile_causal, rolling_zscore_causal
 
 
@@ -20,6 +22,17 @@ def _clean_float(val: Any) -> float | None:
     if math.isnan(f) or math.isinf(f):
         return None
     return round(f, 4)
+
+
+def _series_to_date_map(s: pd.Series) -> dict[str, float | None]:
+    if s is None or s.empty:
+        return {}
+    idx_strs = [d.strftime("%Y-%m-%d") for d in pd.to_datetime(s.index)]
+    vals = s.astype(float).to_numpy()
+    out: dict[str, float | None] = {}
+    for dt_s, v in zip(idx_strs, vals):
+        out[dt_s] = _clean_float(v)
+    return out
 
 
 def build_indicator_reading(
@@ -35,9 +48,13 @@ def build_indicator_reading(
     interpretation: str = "",
     extra: dict[str, Any] | None = None,
     allow_static_signal: bool = False,
+    sub_series: Sequence[dict[str, Any]] | None = None,
 ) -> IndicatorReading:
-    """Build a standardized IndicatorReading from a causal time series."""
+    """Build a standardized IndicatorReading with physical AxisSpec & optional multi-series traces."""
+    primary_axis_dict = get_indicator_axis_spec(indicator_id, unit).to_dict(lang="en")
     if series.empty:
+        ex_empty = dict(extra or {})
+        ex_empty["axis_spec"] = primary_axis_dict
         return IndicatorReading(
             indicator_id=indicator_id,
             name=name,
@@ -46,7 +63,7 @@ def build_indicator_reading(
             unit=unit,
             signal=SignalState.WARMUP,
             interpretation="No data available (warmup)",
-            extra=extra or {},
+            extra=ex_empty,
         )
 
     s = series.astype(float)
@@ -76,6 +93,9 @@ def build_indicator_reading(
     # Embed 1:1 paired dates and values up to 750 sessions (~3 trading years)
     clean_s = s.dropna()
     tail_s = clean_s.iloc[-750:]
+    hist_dates = [d.strftime("%Y-%m-%d") for d in pd.to_datetime(tail_s.index)]
+    hist_vals = [round(float(v), 4) for v in tail_s.to_numpy()]
+
     extra_payload = dict(extra or {})
     extra_payload["obs_count"] = int(len(clean_s))
     extra_payload["delta_7d"] = d7
@@ -85,8 +105,51 @@ def build_indicator_reading(
     extra_payload["delta_180d"] = d180
     extra_payload["delta_250d"] = d250
     extra_payload["delta_750d"] = d750
-    extra_payload["history_dates"] = [d.strftime("%Y-%m-%d") for d in pd.to_datetime(tail_s.index)]
-    extra_payload["history_values"] = [round(float(v), 4) for v in tail_s.to_numpy()]
+    extra_payload["history_dates"] = hist_dates
+    extra_payload["history_values"] = hist_vals
+    extra_payload["axis_spec"] = primary_axis_dict
+
+    if sub_series and hist_dates:
+        built_traces: list[dict[str, Any]] = []
+        for idx_tr, tr in enumerate(sub_series):
+            tr_s = tr.get("series")
+            dmap = _series_to_date_map(tr_s) if isinstance(tr_s, pd.Series) else {}
+            aligned_vals = [dmap.get(dt_s) for dt_s in hist_dates]
+            if not any(v is not None for v in aligned_vals):
+                continue
+            tr_unit = str(tr.get("unit", unit))
+            has_custom_axis = any(k in tr for k in ("axis_mode", "min_span", "pivot", "hard_min", "hard_max"))
+            if "axis_spec" in tr and isinstance(tr["axis_spec"], dict):
+                tr_axis = tr["axis_spec"]
+            elif idx_tr == 0 or (tr_unit == unit and not has_custom_axis):
+                tr_axis = primary_axis_dict
+            else:
+                non_null = [float(v) for v in aligned_vals if v is not None]
+                obs_span = (max(non_null) - min(non_null)) if len(non_null) >= 2 else 1.0
+                tr_axis = make_trace_axis_spec(
+                    mode=tr.get("axis_mode", "level_band"),
+                    unit=tr_unit,
+                    min_span=float(tr.get("min_span", max(0.2, round(obs_span * 0.25, 3)))),
+                    pivot=tr.get("pivot"),
+                    hard_min=tr.get("hard_min"),
+                    hard_max=tr.get("hard_max"),
+                )
+            lbl_en = str(tr.get("label_en") or tr.get("label") or tr.get("key", f"S{idx_tr+1}"))
+            lbl_zh = str(tr.get("label_zh") or lbl_en)
+            built_traces.append(
+                {
+                    "key": str(tr.get("key", f"s{idx_tr+1}")),
+                    "label": lbl_en,
+                    "label_zh": lbl_zh,
+                    "label_en": lbl_en,
+                    "unit": tr_unit,
+                    "color": str(tr.get("color", "#38bdf8")),
+                    "values": aligned_vals,
+                    "axis_spec": tr_axis,
+                }
+            )
+        if len(built_traces) >= 2:
+            extra_payload["series_list"] = built_traces
 
     return IndicatorReading(
         indicator_id=indicator_id,
@@ -102,6 +165,45 @@ def build_indicator_reading(
         interpretation=effective_interp,
         extra=extra_payload,
     )
+
+
+def reconstruct_module_score_series(
+    card: ScoreCard,
+    *,
+    pct_window: int = 750,
+    min_periods: int = 20,
+) -> pd.Series:
+    """Reconstruct causal 0-100 daily module score history from its constituent readings."""
+    score_cols: dict[str, pd.Series] = {}
+    for r in card.readings:
+        dts = r.extra.get("history_dates") or []
+        vals = r.extra.get("history_values") or []
+        if len(dts) < 5 or len(dts) != len(vals):
+            continue
+        s = pd.Series(vals, index=pd.to_datetime(dts), dtype=float)
+        eff_min = min(min_periods, max(5, len(s) // 4))
+        pct_s = rolling_percentile_causal(s, window=pct_window, min_periods=eff_min)
+        spec = INDICATORS_BY_ID.get(r.indicator_id)
+        pol = spec.polarity if spec is not None else "momentum_up"
+        if pol == "inverse_risk":
+            sc_s = 100.0 - pct_s
+        elif pol == "sweet_spot":
+            sc_s = (100.0 - 1.75 * (pct_s - 50.0).abs()).clip(0.0, 100.0)
+        else:
+            sc_s = pct_s
+        score_cols[r.indicator_id] = sc_s
+
+    if not score_cols:
+        return pd.Series(dtype=float)
+    panel = pd.DataFrame(score_cols).sort_index()
+    raw_hist = panel.mean(axis=1, skipna=True).dropna()
+    if raw_hist.empty:
+        return pd.Series(dtype=float)
+    if card.score is not None and not math.isnan(float(card.score)):
+        adjusted = raw_hist.clip(0.0, 100.0).copy()
+        adjusted.iloc[-1] = float(card.score)
+        return adjusted.round(2)
+    return raw_hist.clip(0.0, 100.0).round(2)
 
 
 def aggregate_weighted_scores(

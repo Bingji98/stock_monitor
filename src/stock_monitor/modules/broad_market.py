@@ -103,6 +103,11 @@ def evaluate_broad_market_module(
                 "pe_ttm": round(cur_pe, 2) if cur_pe is not None else None,
                 "pe_percentile_3y": round(pe_pct, 1) if pe_pct is not None else None,
             },
+            sub_series=[
+                {"key": "erp", "label_zh": "ERP利差", "label_en": "ERP Spread", "unit": "%", "color": "#38bdf8", "series": erp_s},
+                {"key": "pe", "label_zh": "全A PE", "label_en": "All-A PE", "unit": "x", "color": "#f59e0b", "series": pe_s if not all_a.empty and "pe_ttm" in all_a.columns else pd.Series(dtype=float), "min_span": 2.5},
+                {"key": "cn10y", "label_zh": "10Y国债", "label_en": "CN10Y", "unit": "%", "color": "#a78bfa", "series": cn10y.reindex(mb.index).ffill() if not mb.empty else cn10y, "min_span": 0.4},
+            ],
         )
 
     # M1.02: A-Share Adjusted Log-TRIN & 10D TRIN MA (Contrarian Capitulation Gauge)
@@ -129,13 +134,19 @@ def evaluate_broad_market_module(
         signal=trin_sig,
         interpretation=trin_txt,
         extra={"latest_log_trin": round(cur_log_trin, 3)},
+        sub_series=[
+            {"key": "trin10", "label_zh": "10日几何TRIN", "label_en": "10D Geo-TRIN", "unit": "x", "color": "#38bdf8", "series": trin_ma10},
+            {"key": "trin1", "label_zh": "单日TRIN", "label_en": "Daily TRIN", "unit": "x", "color": "#94a3b8", "series": mb["trin"] if "trin" in mb.columns else pd.Series(dtype=float)},
+        ],
     )
 
     # M1.03: Multi-Horizon MA Breadth Matrix (MA20 / MA60 / MA200 %)
     ma20_s = mb["ma20_pct"] if not mb.empty else pd.Series(dtype=float)
+    ma60_s = mb["ma60_pct"] if not mb.empty else pd.Series(dtype=float)
+    ma200_s = mb["ma200_pct"] if not mb.empty else pd.Series(dtype=float)
     cur_ma20 = float(ma20_s.iloc[-1]) if not ma20_s.empty else 50.0
-    cur_ma60 = float(mb["ma60_pct"].iloc[-1]) if not mb.empty else 50.0
-    cur_ma200 = float(mb["ma200_pct"].iloc[-1]) if not mb.empty else 50.0
+    cur_ma60 = float(ma60_s.iloc[-1]) if not ma60_s.empty else 50.0
+    cur_ma200 = float(ma200_s.iloc[-1]) if not ma200_s.empty else 50.0
     if cur_ma20 <= th["ma20_breadth_ice"]:
         b_sig = SignalState.BULLISH_ENTRY
         b_txt = f"All-A MA20 breadth washed out at {cur_ma20:.1f}% (<{th['ma20_breadth_ice']}% ice point); high-odds rebound window."
@@ -156,6 +167,11 @@ def evaluate_broad_market_module(
         signal=b_sig,
         interpretation=b_txt,
         extra={"ma60_pct": round(cur_ma60, 1), "ma200_pct": round(cur_ma200, 1)},
+        sub_series=[
+            {"key": "ma20", "label_zh": "MA20", "label_en": "MA20", "unit": "%", "color": "#38bdf8", "series": ma20_s},
+            {"key": "ma60", "label_zh": "MA60", "label_en": "MA60", "unit": "%", "color": "#f59e0b", "series": ma60_s},
+            {"key": "ma200", "label_zh": "MA200", "label_en": "MA200", "unit": "%", "color": "#a78bfa", "series": ma200_s},
+        ],
     )
 
     # M1.04: Size-Normalized McClellan Oscillator (with 5D slope divergence check)
@@ -204,6 +220,10 @@ def evaluate_broad_market_module(
         signal=nh_sig,
         interpretation=f"60D NH-NL={cur_nh60:+.1f}%, 250D NH-NL={cur_nh250:+.1f}%.",
         extra={"nh250_nl250_pct": round(cur_nh250, 2)},
+        sub_series=[
+            {"key": "nh60", "label_zh": "60日NH-NL", "label_en": "60D NH-NL", "unit": "%", "color": "#38bdf8", "series": nh_s},
+            {"key": "nh250", "label_zh": "250日NH-NL", "label_en": "250D NH-NL", "unit": "%", "color": "#f59e0b", "series": mb["nh250_nl250_pct"] if not mb.empty else pd.Series(dtype=float)},
+        ],
     )
 
     # M1.06: Free-Float Turnover % & Amihud Illiquidity Fragility
@@ -237,12 +257,17 @@ def evaluate_broad_market_module(
         signal=liq_sig,
         interpretation=liq_txt,
         extra={"amihud_illiq_percentile": round(illiq_pct, 1)},
+        sub_series=[
+            {"key": "turnover", "label_zh": "换手率", "label_en": "Turnover", "unit": "%", "color": "#38bdf8", "series": turn_s},
+            {"key": "illiq", "label_zh": "非流动性", "label_en": "Amihud ILLIQ", "unit": "idx", "color": "#f43f5e", "series": illiq_s * 100.0 if not illiq_s.empty else pd.Series(dtype=float), "min_span": 1.5, "hard_min": 0.0},
+        ],
     )
 
     # M1.07: Top 5% Turnover Concentration & Mean Pairwise Correlation
     conc_s = mb["top5_conc_pct"] if not mb.empty and "top5_conc_pct" in mb.columns else pd.Series(dtype=float)
+    pcorr_col = mb["pairwise_corr"] if not mb.empty and "pairwise_corr" in mb.columns else pd.Series(dtype=float)
     cur_conc = float(conc_s.dropna().iloc[-1]) if not conc_s.dropna().empty else None
-    cur_corr = float(mb["pairwise_corr"].dropna().iloc[-1]) if not mb.empty and not mb["pairwise_corr"].dropna().empty else 0.3
+    cur_corr = float(pcorr_col.dropna().iloc[-1]) if not pcorr_col.dropna().empty else 0.3
     if cur_conc is not None and cur_conc >= th["top5_conc_crowded"]:
         c_sig = SignalState.WARNING
         c_txt = f"Top 5% stocks absorb {cur_conc:.1f}% of All-A turnover (>={th['top5_conc_crowded']}% crowding alert)."
@@ -264,6 +289,10 @@ def evaluate_broad_market_module(
         interpretation=c_txt,
         extra={"pairwise_corr": round(cur_corr, 3)},
         allow_static_signal=True,
+        sub_series=[
+            {"key": "top5", "label_zh": "前5%集中度", "label_en": "Top 5% Conc", "unit": "%", "color": "#38bdf8", "series": conc_s},
+            {"key": "corr", "label_zh": "个股相关性", "label_en": "Pairwise Corr", "unit": "corr", "color": "#f59e0b", "series": pcorr_col, "min_span": 0.25, "hard_min": 0.0, "hard_max": 1.0},
+        ],
     )
 
     # M1.08: Margin Buy Ratio %, Margin Net Buy, Broad ETF Share Flow & Limit-Up Ecosystem
@@ -306,6 +335,11 @@ def evaluate_broad_market_module(
             "broken_limit_rate_pct": round(cur_brk, 1) if cur_brk is not None else None,
             "prev_limit_up_prem_pct": round(cur_prm, 2) if cur_prm is not None else None,
         },
+        sub_series=[
+            {"key": "margin_buy", "label_zh": "融资买入占比", "label_en": "Margin Buy %", "unit": "%", "color": "#38bdf8", "series": mrg_s},
+            {"key": "margin_net", "label_zh": "单日融资净买", "label_en": "Margin Net", "unit": "yi", "color": "#f59e0b", "series": mrg_net_col, "axis_mode": "zero_centered", "min_span": 40.0},
+            {"key": "broken_rate", "label_zh": "涨停炸板率", "label_en": "Broken Limit %", "unit": "%", "color": "#f43f5e", "series": brk_col},
+        ],
     )
 
     # M1.09: Huatai Kernel Bull-Bear Ratio (20D Realized Vol / 20D Mean Free-Float Turnover)
@@ -373,6 +407,10 @@ def evaluate_broad_market_module(
         signal=z_sig,
         interpretation=z_txt,
         extra={"mcclellan_summation_index": round(cur_msi, 1), "zbt_thrust_fired": zbt_thrust},
+        sub_series=[
+            {"key": "zbt", "label_zh": "ZBT冲量", "label_en": "ZBT %", "unit": "%", "color": "#38bdf8", "series": zbt_s},
+            {"key": "msi", "label_zh": "250日麦克连累积", "label_en": "250D Summation", "unit": "pts", "color": "#a78bfa", "series": msi_s, "axis_mode": "zero_centered", "min_span": 500.0},
+        ],
     )
 
     # M1.11: All-A Margin Balance / Circulating Cap Ratio (`RZYEZB`) & 5D Net Flow (T+1 Causal)
@@ -435,6 +473,10 @@ def evaluate_broad_market_module(
             "margin_obs_date": obs_dt_str,
         },
         allow_static_signal=True,
+        sub_series=[
+            {"key": "rzyezb", "label_zh": "融资占流通比", "label_en": "Margin/Cap %", "unit": "%", "color": "#38bdf8", "series": m_cap_s},
+            {"key": "net5d", "label_zh": "5日融资净买", "label_en": "5D Net Flow", "unit": "yi", "color": "#f59e0b", "series": m_mkt_df["rzjme_5d_yi"] if not m_mkt_df.empty else pd.Series(dtype=float), "axis_mode": "zero_centered", "min_span": 80.0},
+        ],
     )
 
     # M1.12: All-A Daily Turnover (Trillion RMB / 万亿元), DoD Change & 5D/20D Volume Ratio (with Intraday Projection)
@@ -506,6 +548,11 @@ def evaluate_broad_market_module(
             "vol_ratio_20d": vr20,
         },
         allow_static_signal=True,
+        sub_series=[
+            {"key": "turnover_tn", "label_zh": "日成交额", "label_en": "Daily Turnover", "unit": "Tn", "color": "#38bdf8", "series": eff_tn_s},
+            {"key": "ma20_tn", "label_zh": "20日均量", "label_en": "20D Avg", "unit": "Tn", "color": "#f59e0b", "series": eff_tn_s.rolling(20, min_periods=5).mean() if not eff_tn_s.empty else pd.Series(dtype=float)},
+            {"key": "ma5_tn", "label_zh": "5日均量", "label_en": "5D Avg", "unit": "Tn", "color": "#a78bfa", "series": eff_tn_s.rolling(5, min_periods=2).mean() if not eff_tn_s.empty else pd.Series(dtype=float)},
+        ],
     )
 
     readings = (r_erp, r_trin, r_breadth, r_mcc, r_nh, r_liq, r_conc, r_mrg, r_bb, r_zbt, r_mcap, r_turn_tn)
