@@ -1328,12 +1328,12 @@ ENTRIES_M3_M6: tuple[IndicatorDocSpec, ...] = (
         polarity="regime_compass",
         unit="score",
         name=BiText(
-            zh="全景三维驾驶舱总评分 & 哑铃仓位体制建议",
-            en="Master 3D Cockpit Composite Score & Target Barbell Regime Allocation",
+            zh="全景三维总控综合分 & 市场客观状态判定",
+            en="Master 3D Composite Score & Objective Market Regime State",
         ),
         tagline=BiText(
-            zh="汇聚全系统 40+ 项指标的最终决策大脑——自动输出四大市场体制判定与「科技 / 红利 / 国债现金」建议仓位比例。",
-            en="Top-level decision synthesizer mapping Broad, Smart Money, Tech, and Dividend module scores into explicit target portfolio weights.",
+            zh="汇聚全系统 43 项核心指标的顶层状态罗盘——仅输出客观综合评分、风控/入场规则触发状态与相对强弱体制，不预设固定仓位比例。",
+            en="Top-level regime synthesizer summarizing Broad, Smart Money, Tech, and Dividend scores plus objective rule triggers without prescribing fixed portfolio weights.",
         ),
         data_source=BiText(
             zh="模块一(大盘) + 模块二(聪明钱) + 模块三(硬科技) + 模块四(红利与5条清单) 综合合成",
@@ -1341,20 +1341,20 @@ ENTRIES_M3_M6: tuple[IndicatorDocSpec, ...] = (
         ),
         meaning=BiText(
             zh=(
-                "总控引擎遵循**“风控一票否决优先 → 双端拥挤防御次之 → 单端赔率倾斜第三 → 常态等权压舱”**五层决策树：\n"
-                "1. **系统避险态（Cash Defense）**：若触发股债双杀或大盘/聪明钱双双跌破 {systemic_cash_floor_score} 分 → 参考配比 **5% 科技 / 20% 红利 / 75% 国债现金**；\n"
-                "2. **双端拥挤防御态（Dual-Overheat Defense）**：若 TMT 过热或红利触发出场警报，且科技与红利得分双双低迷（≤42/45） → 参考配比 **15% 科技 / 25% 红利 / 60% 国债现金**；\n"
-                "3. **防守倾斜态（Dividend Defense）**：若 TMT 过热红灯而红利未拥挤，或红利得分 ≥ {defense_tilt_score} 显著领先科技 → 参考配比 **15% 科技 / 55% 红利 / 30% 国债现金**；\n"
-                "4. **进攻倾斜态（Tech Offense）**：若科技得分 ≥ {offense_tilt_score} 领先红利且 TMT 未过热 → 参考配比 **55% 科技 / 25% 红利 / 20% 国债现金**；\n"
-                "5. **标准哑铃均衡态（Balanced Barbell）**：其余震荡轮动环境 → 参考配比 **37.5% 科技 + 37.5% 红利 + 25% 国债现金垫**。"
+                "总控引擎遵循**“系统风控触发优先 → 双端拥挤预警次之 → 相对强弱分化第三 → 多空均衡震荡”**五层客观状态判定（由投资者结合自身风险偏好自主决定仓位）：\n"
+                "1. **系统性压力触发态（Systemic Stress）**：触发 M2.13 股债双杀或宏观/聪明钱环境分跌破 {systemic_cash_floor_score} 分（信号：风控出场）；\n"
+                "2. **双端拥挤预警态（Dual-Overheat Alert）**：TMT 拥挤红灯与红利出场风控规则同时触发（信号：风险预警）；\n"
+                "3. **红利相对占优态（Dividend Lead）**：TMT 过热红灯而红利未拥挤，或红利得分 ≥ {defense_tilt_score} 且领先科技 ≥ 10 分；\n"
+                "4. **硬科技相对占优态（Hard Tech Lead）**：科技得分 ≥ {offense_tilt_score} 且领先红利 ≥ 10 分、同时 TMT 处于安全区（信号：积极入场）；\n"
+                "5. **多空均衡震荡态（Neutral Equilibrium）**：两端评分接近且无极端出场警报触发（信号：中性持有）。"
             ),
             en=(
-                "Hierarchical 5-regime decision tree:\n"
-                "1. Cash Defense (5% Tech / 20% Div / 75% Cash-Bond) on Stock-Bond Double-Kill or systemic score < {systemic_cash_floor_score};\n"
-                "2. Dual-Overheat Defense (15% / 25% / 60%) when both Tech (≤42) and Dividend (≤45) are crowded or deteriorated;\n"
-                "3. Dividend Defense (15% / 55% / 30%) when TMT is overcrowded while Dividend remains healthy, or Dividend ≥ {defense_tilt_score} leads;\n"
-                "4. Tech Offense (55% / 25% / 20%) when Tech score ≥ {offense_tilt_score} leads without TMT red crowding;\n"
-                "5. Balanced Barbell (37.5% / 37.5% / 25.0%) in rotational equilibrium."
+                "Objective 5-regime diagnostic decision tree (leaving position sizing strictly to the investor):\n"
+                "1. Systemic Stress: Stock-Bond Double-Kill active or macro/smart-money score ≤ {systemic_cash_floor_score} (Bearish Exit);\n"
+                "2. Dual-Overheat Alert: Both TMT red crowding and Dividend exit rules triggered simultaneously (Warning);\n"
+                "3. Dividend Relative Lead: TMT overcrowded while Dividend is uncrowded, or Dividend ≥ {defense_tilt_score} leads Tech by ≥10 pts;\n"
+                "4. Hard Tech Relative Lead: Tech score ≥ {offense_tilt_score} leads Dividend by ≥10 pts without TMT red crowding (Bullish Entry);\n"
+                "5. Neutral Equilibrium: Balanced module scores with zero extreme exit triggers (Neutral Hold)."
             ),
         ),
         formula=BiText(
@@ -1363,20 +1363,20 @@ ENTRIES_M3_M6: tuple[IndicatorDocSpec, ...] = (
         ),
         signals=SignalPlaybook(
             bullish=BiText(
-                zh="总评分 ≥ 62 且无系统性双杀警报：权益环境顺风，按建议比例积极运作进攻或均衡哑铃。",
-                en="Master Score ≥ 62 with no systemic alerts: Constructive equity backdrop; deploy offensive or balanced Barbell.",
+                zh="总评分 ≥ 62 且无系统性双杀或拥挤红灯：市场内部广度与聪明钱顺风（积极入场）。",
+                en="Master Score ≥ 62 with zero systemic or crowding red alerts: Constructive broad & smart-money environment (Bullish Entry).",
             ),
             neutral=BiText(
-                zh="总评分 42 ~ 62：典型结构分化震荡市，严守 37.5% / 37.5% / 25% 标准哑铃获取两端轮动超额。",
-                en="Master Score 42–62: Structural stock-picker's market; maintain 37.5% / 37.5% / 25% core Barbell.",
+                zh="总评分 42 ~ 62 且无极端风控触发：结构分化震荡环境（中性持有）。",
+                en="Master Score 42–62 with no extreme exit triggers: Rotational equilibrium environment (Neutral Hold).",
             ),
             bearish=BiText(
-                zh="总评分 < 38 或切入系统避险态：无条件尊重风控纪律，将现金与短债垫提至 50%~75%。",
-                en="Master Score < 38 or Cash Defense active: Respect risk-off discipline; raise Cash/Treasury buffer to 50%–75%.",
+                zh="总评分 < 38 或触发股债双杀/双端拥挤警报：系统性或拥挤度风险亮灯（风险预警 / 风控出场）。",
+                en="Master Score < 38 or Systemic Double-Kill / Dual-Overheat triggered: Elevated drawdown risk (Warning / Bearish Exit).",
             ),
             pitfall=BiText(
-                zh="建议仓位为周频/波段级战略配置锚，无需因单日 1~2 分的微小波动频繁全仓倒手。",
-                en="Target weights represent swing/tactical regime anchors; avoid over-trading minor 1–2 point daily score fluctuations.",
+                zh="总控分是跨维度合成温度计，实战决策请同步核查具体是哪一项底层指标或清单规则触发了异动。",
+                en="Treat Master Score as a top-level thermometer and always inspect the exact underlying triggered rules.",
             ),
         ),
     ),
@@ -1387,57 +1387,55 @@ ENTRIES_M3_M6: tuple[IndicatorDocSpec, ...] = (
         polarity="sweet_spot",
         unit="%",
         name=BiText(
-            zh="哑铃逆波动率风险平价基准 & 实际风险预算占比",
-            en="Barbell Inverse-Volatility Risk-Parity Split & Active Tech Risk Share (%)",
+            zh="科技 vs 红利 20日波动率对比 & 1:1 欧拉方差占比",
+            en="Tech vs Dividend 20D Volatility Ratio & 1:1 Euler Variance Share (%)",
         ),
         tagline=BiText(
-            zh="揭开“等金额 ≠ 等风险”的盲区——因为科技波动率常是红利的 2.5 倍，50%:50% 金额其实有超过 70% 的净值波动来自科技！",
-            en="Exposes why equal capital ≠ equal risk: since Tech vol is ~2.5x Dividend vol, tracks inverse-vol Risk Parity and active risk contribution.",
+            zh="客观度量「单位资金下科技波动是红利的几倍」——核算含 20 日相关性的 1:1 等资金欧拉方差贡献与等波动倒数比。",
+            en="Measures relative realized volatility and exact covariance-adjusted Euler variance contribution under an objective 1:1 equal-capital benchmark.",
         ),
         data_source=BiText(
-            zh="硬科技合成指数 20日年化波动率(Vol_Tech) 与 中证红利 20日年化波动率(Vol_Div) + 当前建议仓位权重",
-            en="20D annualized volatility of Hard Tech (Vol_T) and CSI Dividend (Vol_D) combined with active target weights",
+            zh="硬科技合成指数 20日年化波动率(Vol_Tech)、中证红利全收益 20日年化波动率(Vol_Div) 与两者 20日收益率相关系数 ρ",
+            en="20D annualized volatility of Hard Tech (Vol_T) and CSI Dividend Total Return (Vol_D) plus 20D return correlation ρ",
         ),
         meaning=BiText(
             zh=(
-                "这是桥水全天候（Risk Parity 风险平价）的核心思想，也是新手做哑铃策略最容易踩的大坑：\n"
-                "假设硬科技年化波动率 30%，红利年化波动率仅 12%。如果你按金额 **1:1（各买50万）** 配置，你的组合每天净值跳动里其实有 **30/(30+12) = 71.4%** 完全由硬科技决定，红利根本对冲不住科技的回撤！\n"
-                "本指标实时算出：\n"
-                "1. **等风险预算配比（逆波动率权重）**：要让两端贡献相等波动，科技在权益中应占多少比例（通常约 28%~35%）；\n"
-                "2. **当前建议仓位下的科技实际风险贡献度**：一旦超过 **82%** 自动亮黄灯提醒波动失衡。"
+                "客观展示进攻端与防守端的波动率量级差异（不绑定任何主观建议仓位）：\n"
+                "1. **等波动倒数比（Vol_Div / (Vol_Tech + Vol_Div)）**：刻画两类资产波动率的反比关系（例如科技年化波动 30%、红利 10% 时，等波动倒数比为 25 : 75）；\n"
+                "2. **1:1 等资金基准下的科技欧拉方差占比**：计入两者 20 日相关系数 ρ 后，衡量同等本金下硬科技贡献了多少比例的组合方差波动，超过 **82%** 时提示科技端波动率相对红利急剧放大。"
             ),
             en=(
-                "Equal dollar weight is NOT equal risk: if Tech vol is 30% and Dividend vol is 12%, a 50/50 dollar portfolio derives 71.4% of its risk from Tech! "
-                "This indicator computes: (1) the true Inverse-Volatility Risk-Parity equity split (Vol_D / (Vol_T + Vol_D)), and "
-                "(2) Active Tech Risk Contribution under current suggested weights—flashing a warning if Tech dominates ≥82% of portfolio risk."
+                "Provides a pure volatility and covariance benchmark independent of subjective portfolio weights: "
+                "(1) Inverse-Volatility Ratio (Vol_D / (Vol_T + Vol_D)), and "
+                "(2) Exact 1:1 Equal-Capital Tech Euler Variance Share incorporating 20D correlation ρ—flashing Warning when Tech variance dominance reaches ≥82%."
             ),
         ),
         formula=BiText(
             zh=(
-                "RiskParity_Tech_Share (%) = 100 × Vol_Div_20D / (Vol_Tech_20D + Vol_Div_20D)\n"
-                "Active_Tech_Risk_Contrib (%) = 100 × [ W_T (W_T σ_T² + W_D ρ_{T,D} σ_T σ_D) ] / (W_T² σ_T² + W_D² σ_D² + 2 W_T W_D ρ_{T,D} σ_T σ_D)"
+                "InvVol_Tech_Ratio (%) = 100 × Vol_Div_20D / (Vol_Tech_20D + Vol_Div_20D)\n"
+                "EqualCap_Tech_Var_Share (%) = 100 × (σ_T² + ρ_{T,D} σ_T σ_D) / (σ_T² + σ_D² + 2 ρ_{T,D} σ_T σ_D)"
             ),
             en=(
-                "RiskParity_Tech_Share (%) = 100 × Vol_Div_20D / (Vol_Tech_20D + Vol_Div_20D)\n"
-                "Active_Tech_Risk_Contrib (%) = 100 × [ W_T (W_T σ_T² + W_D ρ_{T,D} σ_T σ_D) ] / (W_T² σ_T² + W_D² σ_D² + 2 W_T W_D ρ_{T,D} σ_T σ_D)"
+                "InvVol_Tech_Ratio (%) = 100 × Vol_Div_20D / (Vol_Tech_20D + Vol_Div_20D)\n"
+                "EqualCap_Tech_Var_Share (%) = 100 × (σ_T² + ρ_{T,D} σ_T σ_D) / (σ_T² + σ_D² + 2 ρ_{T,D} σ_T σ_D)"
             ),
         ),
         signals=SignalPlaybook(
             bullish=BiText(
-                zh="实际科技风险贡献度处于 45% ~ 75%：组合进可攻退可守，红利压舱石真正能平滑账户净值曲线。",
-                en="Active Tech risk contribution between 45% and 75%: Well-balanced volatility budget.",
+                zh="1:1 科技方差占比处于 45% ~ 75%：科技与红利波动率比值处于历史温和常态。",
+                en="1:1 Tech variance share between 45% and 75%: Normal relative volatility regime.",
             ),
             neutral=BiText(
-                zh="风险贡献度 75% ~ 82%（进攻倾斜期常见）：知行合一承受适度进攻弹性。",
-                en="Active Tech risk contribution 75%–82%: Intentional offensive tilt; monitor volatility.",
+                zh="1:1 科技方差占比 75% ~ 82%：科技波动弹性有所放大。",
+                en="1:1 Tech variance share 75%–82%: Moderately elevated Tech volatility relative to Dividend.",
             ),
             bearish=BiText(
-                zh="实际科技风险贡献度 ≥ 82%（科技波动率飙升叠加高仓位）：组合实质已退化为纯科技单边赌博，稳健型账户应参照等风险配比下调科技权重！",
-                en="Active Tech risk share ≥ 82%: Portfolio risk completely dominated by Tech volatility; conservative accounts should scale toward Risk-Parity split.",
+                zh="1:1 科技方差占比 ≥ 82%：科技端短期波动率相对红利达到 2.2 倍以上极值（风险预警）。",
+                en="1:1 Tech variance share ≥ 82%: Tech realized volatility is ≥2.2x Dividend volatility (Warning).",
             ),
             pitfall=BiText(
-                zh="如果你希望账户最大回撤严格控制在 8% 以内，实盘可直接按本指标给出的「等风险预算基准配比」替代名义等权配比。",
-                en="Drawdown-sensitive mandates should size Tech vs Dividend directly using the Inverse-Vol Risk-Parity split shown in this reading.",
+                zh="当红利自身波动率极低（如 <10%）时，即使科技波动率正常（~25%），方差占比也会偏高，请结合两者的绝对年化波动率读数一并查看。",
+                en="When Dividend vol is unusually compressed (<10%), relative variance share rises naturally; inspect absolute 20D vol readings alongside the ratio.",
             ),
         ),
     ),

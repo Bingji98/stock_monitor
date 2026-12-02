@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>A-Share Quant Regime &amp; Barbell Cockpit</title>
-  <link rel="stylesheet" href="/static/styles.css?v=mod9" />
+  <link rel="stylesheet" href="/static/styles.css?v=mod10" />
 </head>
 <body>
   <header class="topbar">
@@ -42,30 +42,16 @@
   </header>
 
   <main class="container">
-    <!-- Master 3D Cockpit Banner -->
+    <!-- Master Cockpit Status, Triggers & Liquidity Comparison -->
     <section id="hero-banner" class="hero-card" aria-live="polite">
       <div class="hero-header">
-        <div>
+        <div class="hero-status-row">
           <span id="regime-pill" class="pill pill-neutral">SYNCING LIVE...</span>
           <span id="asof-label" class="muted-meta"></span>
+          <div id="hero-triggers" class="hero-triggers"></div>
         </div>
         <div id="turnover-pulse-bar" class="turnover-pulse-bar" hidden></div>
-        <h2 id="hero-headline">Synchronizing Live Market Data...</h2>
-        <ul id="action-notes" class="notes-list"></ul>
-      </div>
-      <div class="allocation-strip">
-        <div class="alloc-box alloc-tech">
-          <span id="lbl-alloc-tech" class="alloc-label">Hard Tech Offense</span>
-          <strong id="w-tech">--%</strong>
-        </div>
-        <div class="alloc-box alloc-div">
-          <span id="lbl-alloc-div" class="alloc-label">Dividend Defense</span>
-          <strong id="w-div">--%</strong>
-        </div>
-        <div class="alloc-box alloc-cash">
-          <span id="lbl-alloc-cash" class="alloc-label">Treasury / Cash Buffer</span>
-          <strong id="w-cash">--%</strong>
-        </div>
+        <div id="tech-turnover-bar" class="turnover-pulse-bar tech-turnover-bar" hidden></div>
       </div>
     </section>
 
@@ -178,6 +164,6 @@
     </section>
   </main>
 
-  <script type="module" src="/static/js/main.js?v=mod9"></script>
+  <script type="module" src="/static/js/main.js?v=mod10"></script>
 </body>
 </html>

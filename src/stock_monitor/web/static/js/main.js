@@ -3,12 +3,12 @@
  * Orchestrates API sync, state, i18n, and delegates all visual graphics to `js/charts/*`.
  */
 
-import { renderRRGChart } from "./charts/rrg_chart.js?v=mod9";
-import { renderInteractiveSparkline } from "./charts/sparkline_chart.js?v=mod9";
-import { renderScissorsChart } from "./charts/time_series_chart.js?v=mod9";
-import { el, fmtNum, fmtSigned, scoreColor } from "./dom.js?v=mod9";
-import { I18N, WINDOW_VALUES } from "./i18n.js?v=mod9";
-import { applyDocumentLang, bindLangSwitcher, getLang } from "./lang.js?v=mod9";
+import { renderRRGChart } from "./charts/rrg_chart.js?v=mod10";
+import { renderInteractiveSparkline } from "./charts/sparkline_chart.js?v=mod10";
+import { renderScissorsChart } from "./charts/time_series_chart.js?v=mod10";
+import { el, fmtNum, fmtSigned, scoreColor } from "./dom.js?v=mod10";
+import { I18N, WINDOW_VALUES } from "./i18n.js?v=mod10";
+import { applyDocumentLang, bindLangSwitcher, getLang } from "./lang.js?v=mod10";
 
 let currentPayload = null;
 let availableDates = [];
@@ -97,10 +97,6 @@ function applyStaticLabels() {
   document.getElementById("lbl-asof").textContent = L.lblAsof;
   document.getElementById("lbl-window").textContent = L.lblWindow;
 
-  document.getElementById("lbl-alloc-tech").textContent = L.allocTech;
-  document.getElementById("lbl-alloc-div").textContent = L.allocDiv;
-  document.getElementById("lbl-alloc-cash").textContent = L.allocCash;
-
   document.getElementById("hdr-rrg").textContent = L.hdrRrg;
   document.getElementById("sub-rrg").textContent = L.subRrgFmt(lookbackWin);
   document.getElementById("hdr-scissors").textContent = L.hdrScissors;
@@ -145,10 +141,18 @@ function populateDateSelect(dates, activeDate) {
   });
 }
 
+function fmtIntComma(val) {
+  return Math.round(Number(val)).toLocaleString("en-US");
+}
+
 function fmtSignedIntComma(val) {
   const n = Math.round(Number(val));
   const absStr = Math.abs(n).toLocaleString("en-US");
   return n >= 0 ? `+${absStr}` : `-${absStr}`;
+}
+
+function fmtYiOrBn(yiVal) {
+  return currentLang === "en" ? fmtNum(Number(yiVal) / 10.0, 1) : fmtIntComma(yiVal);
 }
 
 function renderTurnoverPulse(snap) {
@@ -188,27 +192,122 @@ function renderTurnoverPulse(snap) {
     bar.appendChild(el("span", "tp-chip", L.turnVolRatioFmt(vr20, ma20, vr5)));
   }
 
+  if (ts.percentile_3y !== null && ts.percentile_3y !== undefined) {
+    bar.appendChild(el("span", "tp-chip tp-sub", `${L.pct3y} ${fmtNum(ts.percentile_3y, 0)}%`));
+  }
+
   const docLink = el("a", "ind-doc-link", L.cardDocLink);
   docLink.href = "/guide#M1.12";
   bar.appendChild(docLink);
+}
+
+function renderTechTurnoverBar(snap) {
+  const bar = document.getElementById("tech-turnover-bar");
+  if (!bar) return;
+  bar.replaceChildren();
+  const tech = snap && snap.turnover_summary && snap.turnover_summary.tech;
+  if (!tech || tech.actual_turnover_yi === null || tech.actual_turnover_yi === undefined) {
+    bar.hidden = true;
+    return;
+  }
+  const L = t();
+  bar.hidden = false;
+
+  const actDisp = fmtYiOrBn(tech.actual_turnover_yi);
+  const projDisp = fmtYiOrBn(tech.projected_turnover_yi ?? tech.actual_turnover_yi);
+  const pText = tech.is_intraday_projected
+    ? L.techPrimaryIntraFmt(actDisp, projDisp)
+    : L.techPrimaryClosedFmt(actDisp);
+  bar.appendChild(el("span", "tp-chip tp-tech-primary", pText));
+
+  if (tech.share_of_all_a_pct !== null && tech.share_of_all_a_pct !== undefined) {
+    const shStr = fmtNum(tech.share_of_all_a_pct, 1);
+    const dSh =
+      tech.share_delta_prev_pct !== null && tech.share_delta_prev_pct !== undefined
+        ? fmtSigned(tech.share_delta_prev_pct, 2)
+        : null;
+    const redLine = Number(tech.crowding_red_line_pct || 38.5);
+    const shCls =
+      Number(tech.share_of_all_a_pct) >= redLine
+        ? "tp-chip tp-alert"
+        : Number(tech.share_delta_prev_pct || 0) >= 0
+          ? "tp-chip tp-up"
+          : "tp-chip tp-down";
+    bar.appendChild(el("span", shCls, L.techShareFmt(shStr, dSh)));
+  }
+
+  if (tech.delta_prev_yi !== null && tech.delta_prev_yi !== undefined && !Number.isNaN(Number(tech.delta_prev_yi))) {
+    const dyi = Number(tech.delta_prev_yi);
+    const dpct = tech.delta_prev_pct !== null && tech.delta_prev_pct !== undefined ? fmtSigned(tech.delta_prev_pct, 1) : "0.0";
+    const amtDisp = currentLang === "en" ? fmtSigned(dyi / 10.0, 1) : fmtSignedIntComma(dyi);
+    const deltaText = tech.is_intraday_projected
+      ? L.turnDeltaIntraFmt(amtDisp, dpct)
+      : L.turnDeltaClosedFmt(amtDisp, dpct);
+    bar.appendChild(el("span", dyi >= 0 ? "tp-chip tp-up" : "tp-chip tp-down", deltaText));
+  }
+
+  if (tech.vol_ratio_20d !== null && tech.vol_ratio_20d !== undefined) {
+    const vr20 = fmtNum(tech.vol_ratio_20d, 2);
+    const vr5 = tech.vol_ratio_5d !== null && tech.vol_ratio_5d !== undefined ? fmtNum(tech.vol_ratio_5d, 2) : "--";
+    const ma20 = tech.ma20_turnover_yi !== null && tech.ma20_turnover_yi !== undefined ? fmtYiOrBn(tech.ma20_turnover_yi) : null;
+    bar.appendChild(el("span", "tp-chip", L.techVolRatioFmt(vr20, ma20, vr5)));
+  }
+
+  const subs = tech.sub_turnover_yi || {};
+  if (subs.Electronics !== undefined && subs.Computers !== undefined && subs.Communications !== undefined) {
+    const starDisp = tech.star50_turnover_yi !== null && tech.star50_turnover_yi !== undefined ? fmtYiOrBn(tech.star50_turnover_yi) : null;
+    bar.appendChild(
+      el(
+        "span",
+        "tp-chip tp-sub",
+        L.techSubFmt(fmtYiOrBn(subs.Electronics), fmtYiOrBn(subs.Computers), fmtYiOrBn(subs.Communications), starDisp)
+      )
+    );
+  }
+
+  const docLink = el("a", "ind-doc-link", L.cardDocLink);
+  docLink.href = "/guide#M3.17";
+  bar.appendChild(docLink);
+}
+
+function renderHeroTriggers(snap) {
+  const host = document.getElementById("hero-triggers");
+  if (!host) return;
+  host.replaceChildren();
+  const trig = (snap && snap.trigger_summary) || {};
+  const L = t();
+
+  const dk = Boolean(trig.is_double_kill);
+  host.appendChild(el("span", dk ? "pill pill-bearish_exit" : "pill pill-neutral_hold", L.trigDoubleKillFmt(dk)));
+
+  const tmtRed = Boolean(trig.tmt_overcrowded);
+  const tmtIce = Boolean(trig.tmt_ice_cold);
+  const tmtCls = tmtRed ? "pill pill-bearish_exit" : tmtIce ? "pill pill-bullish_entry" : "pill pill-neutral_hold";
+  host.appendChild(el("span", tmtCls, L.trigTmtRedFmt(tmtRed, tmtIce)));
+
+  const enCnt = Number(trig.div_entry_triggered_count || 0);
+  const enTot = Number(trig.div_entry_total_count || 3);
+  host.appendChild(el("span", enCnt > 0 ? "pill pill-bullish_entry" : "pill pill-neutral_hold", L.trigDivEntryFmt(enCnt, enTot)));
+
+  const exCnt = Number(trig.div_exit_triggered_count || 0);
+  const exTot = Number(trig.div_exit_total_count || 2);
+  host.appendChild(el("span", exCnt > 0 ? "pill pill-bearish_exit" : "pill pill-neutral_hold", L.trigDivExitFmt(exCnt, exTot)));
 }
 
 function renderHero(snap) {
   const L = t();
   const pill = document.getElementById("regime-pill");
   const regKey = String(snap.recommended_regime || "");
-  pill.textContent = (L.regimes && L.regimes[regKey]) || regKey.replace(/_/g, " ").toUpperCase();
-  pill.className = `pill pill-${snap.modules.barbell.state}`;
-  document.getElementById("asof-label").textContent = `${L.asOfPrefix}: ${snap.as_of_date} | ${L.eqCapPrefix}: ${snap.suggested_equity_cap_pct}%`;
+  const mState = snap.modules.barbell.state;
+  const regLabel = (L.regimes && L.regimes[regKey]) || regKey.replace(/_/g, " ").toUpperCase();
+  pill.textContent = `${sigText(mState)} · ${regLabel}`;
+  pill.className = `pill pill-${mState}`;
+  const mScore = snap.modules.barbell.score;
+  const scorePart = mScore !== null && mScore !== undefined ? ` | ${L.masterScorePrefix}: ${fmtNum(mScore, 1)} / 100` : "";
+  document.getElementById("asof-label").textContent = `${L.asOfPrefix}: ${snap.as_of_date}${scorePart}`;
+  renderHeroTriggers(snap);
   renderTurnoverPulse(snap);
-  document.getElementById("hero-headline").textContent = snap.headline;
-  document.getElementById("w-tech").textContent = `${snap.suggested_tech_weight_pct}%`;
-  document.getElementById("w-div").textContent = `${snap.suggested_dividend_weight_pct}%`;
-  document.getElementById("w-cash").textContent = `${snap.suggested_cash_bond_pct}%`;
-
-  const ul = document.getElementById("action-notes");
-  ul.replaceChildren();
-  (snap.action_notes || []).forEach((note) => ul.appendChild(el("li", "", note)));
+  renderTechTurnoverBar(snap);
 }
 
 function renderScoreGrid(snap) {

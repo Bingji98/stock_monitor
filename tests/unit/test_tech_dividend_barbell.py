@@ -46,13 +46,9 @@ def test_tech_crowded_scenario_triggers_tmt_red_light_and_dividend_rotation(tmp_
     triggered_rules = {c.rule_id for c in div_card.checklist if c.triggered}
     assert "DIV_ENTRY_TECH_ROTATION" in triggered_rules
 
-    # Allocation weights must sum to 100%
-    total_w = (
-        snap.suggested_tech_weight_pct
-        + snap.suggested_dividend_weight_pct
-        + snap.suggested_cash_bond_pct
-    )
-    assert abs(total_w - 100.0) < 1e-4
+    # Objective trigger summary must reflect TMT crowding and Dividend rotation entry trigger
+    assert snap.trigger_summary["tmt_overcrowded"] is True
+    assert snap.trigger_summary["div_entry_triggered_count"] >= 1
 
 
 def test_dividend_crowded_trap_triggers_exit_checklist_and_coal_oil_guard(tmp_path: Path) -> None:
@@ -73,4 +69,4 @@ def test_dividend_crowded_trap_triggers_exit_checklist_and_coal_oil_guard(tmp_pa
 def test_double_kill_crisis_forces_systemic_cash_defense(tmp_path: Path) -> None:
     snap = _run_scenario(tmp_path, "double_kill_crisis")
     assert snap.recommended_regime == RegimeAllocation.SYSTEMIC_CASH_DEFENSE
-    assert snap.suggested_cash_bond_pct >= 65.0
+    assert snap.trigger_summary["master_signal"] == SignalState.BEARISH_EXIT.value

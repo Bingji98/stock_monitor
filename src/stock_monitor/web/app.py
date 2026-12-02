@@ -27,7 +27,6 @@ from stock_monitor.domain.universe import AssetSpec
 from stock_monitor.engine.runner import DashboardEngine
 from stock_monitor.i18n import localize_scenarios, localize_snapshot
 from stock_monitor.web.charts import (
-    build_allocation_donut_spec,
     build_barbell_scissors_spec,
     build_rrg_quadrant_spec,
 )
@@ -142,7 +141,7 @@ def create_app(
     def _ensure_demo_seeded(scenario: str) -> dict[str, Any]:
         d_eng = _get_demo_engine(scenario)
         snap_dict = d_eng.store.load_latest_cockpit_snapshot(scenario=scenario)
-        if snap_dict is None:
+        if snap_dict is None or snap_dict.get("schema_version") != SNAPSHOT_SCHEMA_VERSION:
             snap = d_eng.seed_demo_and_compute(scenario=scenario, lookback_days=280)
             snap_dict = snap.to_dict()
         return snap_dict
@@ -156,7 +155,8 @@ def create_app(
         tech_ids = {r.get("indicator_id"): r.get("raw_value") for r in (mods.get("tech_offense") or {}).get("readings", [])}
         if broad_ids.get("M1.11") is None or broad_ids.get("M1.12") is None or tech_ids.get("M3.25") is None:
             return False
-        if not snap_payload.get("turnover_summary"):
+        ts = snap_payload.get("turnover_summary") or {}
+        if not ts or not ts.get("tech") or not snap_payload.get("trigger_summary"):
             return False
         if len(store.read_margin_market()) < 60 or len(store.read_margin_equities()) < 60:
             return False
@@ -252,7 +252,6 @@ def create_app(
         localized_snap = localize_snapshot(snap_dict, lang=lang)
         charts = {
             "rrg": build_rrg_quadrant_spec(localized_snap["sector_rankings"]),
-            "allocation": build_allocation_donut_spec(localized_snap),
             "scissors": build_barbell_scissors_spec(localized_snap["modules"]["barbell"]),
         }
         return SafeJSONResponse(
@@ -308,7 +307,6 @@ def create_app(
 
         charts = {
             "rrg": build_rrg_quadrant_spec(localized_snap["sector_rankings"]),
-            "allocation": build_allocation_donut_spec(localized_snap),
             "scissors": build_barbell_scissors_spec(localized_snap["modules"]["barbell"]),
         }
         return SafeJSONResponse(

@@ -112,7 +112,7 @@ class DashboardEngine:
         smart_card, smart_meta = evaluate_smart_money_module(active_provider, self.cfg)
 
         # Module 3: Hard Tech Offense
-        tech_card, tech_meta = evaluate_tech_offense_module(active_provider, self.cfg)
+        tech_card, tech_meta = evaluate_tech_offense_module(active_provider, self.cfg, now_cst=eff_now)
 
         # Module 4: Dividend Defense & Entry/Exit Checklist
         div_card, div_meta = evaluate_dividend_defense_module(
@@ -179,6 +179,7 @@ class DashboardEngine:
                 "vol_ratio_5d": ex12.get("vol_ratio_5d"),
                 "vol_ratio_20d": ex12.get("vol_ratio_20d"),
                 "percentile_3y": m12_r.percentile_3y,
+                "tech": tech_meta.get("tech_turnover_profile") or {},
             }
 
         snap = BarbellCockpitSnapshot(
@@ -188,12 +189,7 @@ class DashboardEngine:
             tech_offense_score=tech_card.score,
             dividend_defense_score=div_card.score,
             recommended_regime=alloc["recommended_regime"],
-            suggested_equity_cap_pct=alloc["suggested_equity_cap_pct"],
-            suggested_tech_weight_pct=alloc["suggested_tech_weight_pct"],
-            suggested_dividend_weight_pct=alloc["suggested_dividend_weight_pct"],
-            suggested_cash_bond_pct=alloc["suggested_cash_bond_pct"],
             headline=alloc["headline"],
-            action_notes=alloc["action_notes"],
             modules={
                 "broad_market": broad_card,
                 "smart_money": smart_card,
@@ -204,6 +200,7 @@ class DashboardEngine:
             sector_rankings=tuple(sector_diags),
             stock_diagnostics=tuple(stock_diags),
             turnover_summary=turn_sum,
+            trigger_summary=alloc["trigger_summary"],
         )
         self.store.save_cockpit_snapshot(as_of_str, scenario, snap.to_dict())
         return snap

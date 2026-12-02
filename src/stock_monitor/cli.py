@@ -58,22 +58,30 @@ def demo_init_cmd(ctx: click.Context, scenario: str, days: int) -> None:
 @click.option("--scenario", default=None, help="Optional scenario snapshot filter.")
 @click.pass_context
 def status_cmd(ctx: click.Context, scenario: str | None) -> None:
-    """Display the latest computed 3D Master Cockpit & Barbell allocation status."""
+    """Display the latest computed 3D Master Cockpit signal, triggers & liquidity summary."""
     store, _uni, engine = _bootstrap(ctx.obj["config_dir"], ctx.obj["db_path"])
     snap_dict = store.load_latest_cockpit_snapshot(scenario=scenario)
-    if snap_dict is None:
+    if snap_dict is None or snap_dict.get("schema_version") != 5:
         snap_dict = engine.seed_demo_and_compute(scenario=scenario or "balanced").to_dict()
 
-    click.echo(f"=== A-Share Barbell Cockpit ({snap_dict['as_of_date']}) ===")
-    click.echo(f"Recommended Regime : {snap_dict['recommended_regime']}")
+    trig = snap_dict.get("trigger_summary") or {}
+    ts = snap_dict.get("turnover_summary") or {}
+    tech_ts = ts.get("tech") or {}
+    click.echo(f"=== A-Share Quant Cockpit ({snap_dict['as_of_date']}) ===")
+    click.echo(f"Master Signal      : {trig.get('master_signal', 'N/A')} (Score: {trig.get('master_score', 'N/A')})")
+    click.echo(f"Regime State       : {snap_dict['recommended_regime']}")
     click.echo(
-        f"Target Allocation  : Tech {snap_dict['suggested_tech_weight_pct']}% | "
-        f"Dividend {snap_dict['suggested_dividend_weight_pct']}% | "
-        f"Cash/Bond {snap_dict['suggested_cash_bond_pct']}%"
+        f"Triggers           : DoubleKill={trig.get('is_double_kill')} | "
+        f"TMT_Overcrowded={trig.get('tmt_overcrowded')} | "
+        f"DivEntry={trig.get('div_entry_triggered_count')}/{trig.get('div_entry_total_count')} | "
+        f"DivExit={trig.get('div_exit_triggered_count')}/{trig.get('div_exit_total_count')}"
     )
-    click.echo(f"Headline           : {snap_dict['headline']}")
-    for note in snap_dict.get("action_notes", []):
-        click.echo(f"  * {note}")
+    if ts.get("actual_turnover_tn") is not None:
+        click.echo(
+            f"All-A vs Tech Turn : All-A {ts.get('actual_turnover_tn')}T RMB ({ts.get('delta_prev_yi')}x100M) | "
+            f"Tech(TMT) {tech_ts.get('actual_turnover_yi')}x100M ({tech_ts.get('share_of_all_a_pct')}% of All-A)"
+        )
+    click.echo(f"Diagnostic Summary : {snap_dict['headline']}")
 
 
 @cli.command("sync")

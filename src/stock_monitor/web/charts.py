@@ -1,4 +1,4 @@
-"""Plotly JSON chart specification builders for RRG, Barbell Allocation, and Return Scissors."""
+"""Plotly JSON chart specification builders for RRG and Return Scissors."""
 
 from __future__ import annotations
 
@@ -46,36 +46,6 @@ def build_rrg_quadrant_spec(sector_rankings: Sequence[dict[str, Any]]) -> dict[s
             {"type": "line", "x0": 100, "x1": 100, "y0": 80, "y1": 120, "line": {"color": "#475569", "dash": "dash"}},
             {"type": "line", "x0": 80, "x1": 120, "y0": 100, "y1": 100, "line": {"color": "#475569", "dash": "dash"}},
         ],
-    )
-    return _to_spec(fig)
-
-
-def build_allocation_donut_spec(snapshot_dict: dict[str, Any]) -> dict[str, Any]:
-    """Build Barbell Portfolio Allocation Donut Plotly JSON spec."""
-    labels = ["Hard Tech Offense", "Dividend Low-Vol Defense", "Treasury / Cash Buffer"]
-    values = [
-        float(snapshot_dict.get("suggested_tech_weight_pct", 35.0)),
-        float(snapshot_dict.get("suggested_dividend_weight_pct", 35.0)),
-        float(snapshot_dict.get("suggested_cash_bond_pct", 30.0)),
-    ]
-    fig = go.Figure(
-        data=[
-            go.Pie(
-                labels=labels,
-                values=values,
-                hole=0.62,
-                marker={"colors": ["#38bdf8", "#10b981", "#64748b"]},
-                textinfo="label+percent",
-            )
-        ]
-    )
-    fig.update_layout(
-        title="Suggested Barbell Target Allocation",
-        template="plotly_dark",
-        paper_bgcolor="#0f172a",
-        plot_bgcolor="#0f172a",
-        margin={"l": 20, "r": 20, "t": 45, "b": 20},
-        showlegend=False,
     )
     return _to_spec(fig)
 

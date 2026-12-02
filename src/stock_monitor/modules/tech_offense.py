@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 
 import numpy as np
@@ -14,7 +15,7 @@ from stock_monitor.domain.enums import BarbellRole, SignalState
 from stock_monitor.domain.signals import ScoreCard
 from stock_monitor.factors.basket_pipeline import evaluate_sector_basket
 from stock_monitor.factors.scoring import aggregate_weighted_scores, build_indicator_reading
-from stock_monitor.operators.microstructure import compute_volume_price_corr
+from stock_monitor.operators.microstructure import compute_turnover_volume_profile, compute_volume_price_corr
 from stock_monitor.operators.normalization import (
     safe_denom,
     score_crowding_regime_0_100,
@@ -27,6 +28,8 @@ from stock_monitor.operators.trend import compute_bias_pct, compute_llt, compute
 def evaluate_tech_offense_module(
     provider: MarketDataProvider,
     cfg: AppConfig,
+    *,
+    now_cst: datetime | None = None,
 ) -> tuple[ScoreCard, dict[str, Any]]:
     """Evaluate all 7 Hard Tech Offense indicator groups (M3.17 - M3.23) and rank tech sub-sectors."""
     win_pct = cfg.windows.get("percentile_lookback", 750)
@@ -63,6 +66,8 @@ def evaluate_tech_offense_module(
     # M3.17: TMT Total Turnover Share % & Sub-Sector Percentiles
     sw_tbl = provider.get_sw_sector_table()
     tmt_names = ["Electronics", "Communications", "Computers", "Media"]
+    tmt_amt = pd.Series(dtype=float)
+    sub_turnover_yi: dict[str, float] = {}
     if not sw_tbl.empty:
         tmt_sub = sw_tbl[sw_tbl["sector_name"].isin(tmt_names)]
         tot_mkt = sw_tbl.groupby("trade_date")["total_market_amount"].first().sort_index()
@@ -80,9 +85,50 @@ def evaluate_tech_offense_module(
             for sec in tmt_names
             if not sw_tbl[sw_tbl["sector_name"] == sec].empty
         }
+        sub_turnover_yi = {
+            sec: round(
+                float(sw_tbl[sw_tbl["sector_name"] == sec].set_index("trade_date")["amount"].iloc[-1]) / 1e8,
+                1,
+            )
+            for sec in tmt_names
+            if not sw_tbl[sw_tbl["sector_name"] == sec].empty
+        }
     else:
         tmt_share_s = pd.Series(dtype=float)
         sub_shares = {}
+
+    t_tech_prof = compute_turnover_volume_profile(tmt_amt, now_cst=now_cst)
+    sh_clean = tmt_share_s.dropna()
+    cur_sh = round(float(sh_clean.iloc[-1]), 2) if not sh_clean.empty else None
+    sh_delta_prev = round(float(sh_clean.iloc[-1] - sh_clean.iloc[-2]), 2) if len(sh_clean) >= 2 else None
+
+    star50_bars = provider.get_asset_bars("000688.SH")
+    star_amt_s = star50_bars["amount"] if (not star50_bars.empty and "amount" in star50_bars.columns) else pd.Series(dtype=float)
+    t_star_prof = compute_turnover_volume_profile(star_amt_s, now_cst=now_cst)
+
+    def _tn_to_yi(val: float | None) -> float | None:
+        return round(float(val) * 10000.0, 1) if val is not None else None
+
+    tech_turnover_profile: dict[str, Any] = {
+        "actual_turnover_yi": _tn_to_yi(t_tech_prof["actual_turnover_tn"]),
+        "projected_turnover_yi": _tn_to_yi(t_tech_prof["projected_turnover_tn"]),
+        "effective_turnover_yi": _tn_to_yi(t_tech_prof["effective_turnover_tn"]),
+        "is_intraday_projected": bool(t_tech_prof["is_intraday_projected"]),
+        "prev_turnover_yi": _tn_to_yi(t_tech_prof["prev_turnover_tn"]),
+        "delta_prev_yi": t_tech_prof["delta_prev_yi"],
+        "delta_prev_pct": t_tech_prof["delta_prev_pct"],
+        "ma5_turnover_yi": _tn_to_yi(t_tech_prof["ma5_turnover_tn"]),
+        "ma20_turnover_yi": _tn_to_yi(t_tech_prof["ma20_turnover_tn"]),
+        "vol_ratio_5d": t_tech_prof["vol_ratio_5d"],
+        "vol_ratio_20d": t_tech_prof["vol_ratio_20d"],
+        "share_of_all_a_pct": cur_sh,
+        "share_delta_prev_pct": sh_delta_prev,
+        "crowding_red_line_pct": float(th["tmt_crowding_red_pct"]),
+        "sub_turnover_yi": sub_turnover_yi,
+        "star50_turnover_yi": _tn_to_yi(t_star_prof["effective_turnover_tn"]),
+        "star50_actual_yi": _tn_to_yi(t_star_prof["actual_turnover_tn"]),
+        "star50_delta_prev_pct": t_star_prof["delta_prev_pct"],
+    }
 
     cur_tmt = float(tmt_share_s.dropna().iloc[-1]) if not tmt_share_s.dropna().empty else 25.0
     tmt_overcrowded = cur_tmt >= th["tmt_crowding_red_pct"]
@@ -434,6 +480,7 @@ def evaluate_tech_offense_module(
         "tmt_ice": tmt_ice,
         "tech_composite_close": tech_close,
         "sub_sector_diagnostics": sub_diags_sorted,
+        "tech_turnover_profile": tech_turnover_profile,
     }
     return (
         ScoreCard(

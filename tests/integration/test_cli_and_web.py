@@ -14,7 +14,6 @@ from stock_monitor.data.universe_store import UniverseStore
 from stock_monitor.engine.runner import DashboardEngine
 from stock_monitor.web.app import create_app
 from stock_monitor.web.charts import (
-    build_allocation_donut_spec,
     build_barbell_scissors_spec,
     build_rrg_quadrant_spec,
 )
@@ -30,11 +29,9 @@ def test_plotly_chart_builders_produce_valid_english_specs(tmp_path: Path) -> No
     snap_dict = snap.to_dict()
 
     rrg = build_rrg_quadrant_spec(snap_dict["sector_rankings"])
-    donut = build_allocation_donut_spec(snap_dict)
     scissors = build_barbell_scissors_spec(snap_dict["modules"]["barbell"])
 
     assert "data" in rrg and "layout" in rrg
-    assert "data" in donut and len(donut["data"]) == 1
     assert "data" in scissors
 
 
@@ -240,4 +237,5 @@ def test_click_cli_end_to_end_commands(tmp_path: Path) -> None:
 
     res_status = runner.invoke(cli, ["--db-path", db_file, "status"])
     assert res_status.exit_code == 0
-    assert "Recommended Regime" in res_status.output
+    assert "Master Signal" in res_status.output and "Regime State" in res_status.output
+    assert "Target Allocation" not in res_status.output

@@ -66,42 +66,12 @@ CHECKLIST_TITLES_ZH: dict[str, str] = {
     "DIV_EXIT_VALUE_TRAP_OR_REFLATION": "股息利差透支 / 煤油周期破位排雷出场信号",
 }
 
-REGIME_HEADLINES_ZH: dict[str, tuple[str, list[str]]] = {
-    "cash_defense": (
-        "系统性避险状态：检测到股债共跌或流动性压力 —— 优先退守短债与货币ETF",
-        [
-            "建议将权益总仓位上限压缩至 25% 以内，75% 停泊于短久期货币或国债 ETF 缓冲波动。",
-            "观察中金所 IM 期指减仓企稳与股债相关性回归后再恢复常态配置。",
-        ],
-    ),
-    "dual_overheat_defense": (
-        "双端过热谨慎状态：硬科技拥挤与红利出场清单同时触发 —— 提高国债/短融缓冲垫至 60%",
-        [
-            "硬科技（TMT 拥挤红灯）与中证红利（出场清单触发）同时面临阶段性风险，不宜将止盈资金追高切换至另一过热端。",
-            "建议压降权益上限至 40%（15% 硬科技 / 25% 中证红利 / 60% 国债短融缓冲垫），静待拥挤度或股息利差修复。",
-        ],
-    ),
-    "dividend_defense": (
-        "哑铃防守倾斜状态：降低高拥挤硬科技暴露，侧重中证红利防守端",
-        [
-            "TMT 成交占比进入拥挤警戒区或长债趋势占优，分批兑现硬科技浮盈并向中证红利倾斜。",
-            "结合 A+H 双重上市溢价（HSAHP）在 A 股中证红利与港股通高股息产品之间比较税后性价比。",
-        ],
-    ),
-    "tech_offense": (
-        "哑铃进攻倾斜状态：超配硬科技领涨主线（算力基建 / 国产替代 / 半导体周期）",
-        [
-            "在 TMT 成交占比低于 38.5% 红灯线的前提下，重点持有 RRG 处于领涨/改善象限的前 1~2 只科技 ETF。",
-            "若红利出场清单已触发（利差透支、放量抱团或煤油期货破位），将红利仓位降回基础底仓。",
-        ],
-    ),
-    "balanced_barbell": (
-        "标准哑铃均衡状态：硬科技进攻端与红利防守端等权均衡配置",
-        [
-            "建议维持 37.5% 硬科技 ETF + 37.5% 红利低波 ETF + 25% 国债/短融现金机动垫。",
-            "仅当科技-红利收益剪刀差或单一板块拥挤度突破 90% 极端分位时执行逆向再平衡高低切。",
-        ],
-    ),
+REGIME_SUMMARY_ZH: dict[str, str] = {
+    "cash_defense": "系统性压力触发态：检测到股债正相关共跌或宏观/聪明钱综合分低于安全线",
+    "dual_overheat_defense": "双端过热预警态：TMT 成交拥挤红灯与红利出场风控规则同时触发",
+    "dividend_defense": "中证红利相对占优态：红利综合分领先硬科技，或 TMT 成交占比处于拥挤红灯区",
+    "tech_offense": "硬科技相对占优态：科技趋势综合分领先红利，且 TMT 成交占比处于安全阈值内",
+    "balanced_barbell": "多空均衡震荡态：科技与红利综合得分接近，各项极端拥挤与系统性风险均未触发",
 }
 
 RESONANCE_ZH: dict[str, str] = {
@@ -192,11 +162,16 @@ def _fmt_zh_reading(r: dict[str, Any]) -> str:
         dy_p = ex.get("dividend_yield_pct_3y")
         dy_p_str = f"（自身3Y分位 {dy_p:.0f}%）" if isinstance(dy_p, (int, float)) else ""
         return f"实现滚动股息率 {ex.get('dividend_yield_ttm_pct', '--')}%{dy_p_str}，减10Y国债利差 {val_str}（{pct_str}），减30Y国债利差 {ex.get('spread_vs_cn30y_pct', '--')}%（{hint}）。"
+    if iid == "M5.34":
+        reg_k = str(ex.get("regime", "balanced_barbell"))
+        reg_txt = REGIME_SUMMARY_ZH.get(reg_k, hint)
+        return f"总控综合评分={val_str}（{reg_txt}；状态判定：{hint}）。"
     if iid == "M5.35":
         return (
-            f"等风险预算基准配比为 {ex.get('risk_parity_tech_pct', '--')}% 科技 / {ex.get('risk_parity_dividend_pct', '--')}% 红利"
-            f"（科技波动率 {ex.get('tech_vol_20d_pct', '--')}% vs 红利 {ex.get('dividend_vol_20d_pct', '--')}%；"
-            f"当前建议仓位下科技风险贡献度占比={ex.get('active_tech_risk_contrib_pct', '--')}%）。"
+            f"硬科技20日年化波动率 {ex.get('tech_vol_20d_pct', '--')}% vs 红利 {ex.get('dividend_vol_20d_pct', '--')}%"
+            f"（20日相关性 ρ={ex.get('equity_corr_20d', '--')}；"
+            f"等资金 1:1 基准下科技方差贡献占比={ex.get('active_tech_risk_contrib_pct', '--')}%，"
+            f"等波动倒数比 {ex.get('risk_parity_tech_pct', '--')} : {ex.get('risk_parity_dividend_pct', '--')}）。"
         )
     return f"当前读数 {val_str}（{pct_str}，状态判定：{hint}）。"
 
@@ -208,10 +183,8 @@ def localize_snapshot(snapshot: dict[str, Any], lang: str = "en") -> dict[str, A
 
     out = copy.deepcopy(snapshot)
     reg = str(out.get("recommended_regime", "balanced_barbell"))
-    if reg in REGIME_HEADLINES_ZH:
-        zh_head, zh_notes = REGIME_HEADLINES_ZH[reg]
-        out["headline"] = zh_head
-        out["action_notes"] = list(zh_notes)
+    if reg in REGIME_SUMMARY_ZH:
+        out["headline"] = REGIME_SUMMARY_ZH[reg]
 
     for mod_key, mod in (out.get("modules") or {}).items():
         mod["title"] = MODULE_TITLES_ZH.get(mod_key, mod.get("title", ""))

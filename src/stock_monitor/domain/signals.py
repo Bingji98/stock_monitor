@@ -96,7 +96,7 @@ class ScoreCard:
         }
 
 
-SNAPSHOT_SCHEMA_VERSION = 4
+SNAPSHOT_SCHEMA_VERSION = 5
 
 
 @dataclass(frozen=True)
@@ -107,16 +107,12 @@ class BarbellCockpitSnapshot:
     tech_offense_score: float | None
     dividend_defense_score: float | None
     recommended_regime: RegimeAllocation
-    suggested_equity_cap_pct: float
-    suggested_tech_weight_pct: float
-    suggested_dividend_weight_pct: float
-    suggested_cash_bond_pct: float
     headline: str
-    action_notes: tuple[str, ...]
     modules: dict[str, ScoreCard]
     sector_rankings: tuple[dict[str, Any], ...] = ()
     stock_diagnostics: tuple[dict[str, Any], ...] = ()
     turnover_summary: dict[str, Any] = field(default_factory=dict)
+    trigger_summary: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -127,13 +123,9 @@ class BarbellCockpitSnapshot:
             "tech_offense_score": self.tech_offense_score,
             "dividend_defense_score": self.dividend_defense_score,
             "recommended_regime": self.recommended_regime.value,
-            "suggested_equity_cap_pct": self.suggested_equity_cap_pct,
-            "suggested_tech_weight_pct": self.suggested_tech_weight_pct,
-            "suggested_dividend_weight_pct": self.suggested_dividend_weight_pct,
-            "suggested_cash_bond_pct": self.suggested_cash_bond_pct,
             "headline": self.headline,
-            "action_notes": list(self.action_notes),
             "turnover_summary": dict(self.turnover_summary),
+            "trigger_summary": dict(self.trigger_summary),
             "modules": {k: v.to_dict() for k, v in self.modules.items()},
             "sector_rankings": list(self.sector_rankings),
             "stock_diagnostics": list(self.stock_diagnostics),

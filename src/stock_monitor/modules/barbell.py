@@ -138,65 +138,69 @@ def evaluate_barbell_module(
 
     is_double_kill = bool(smart_meta.get("is_double_kill", False))
     tmt_overcrowded = bool(tech_meta.get("tmt_overcrowded", False))
+    tmt_ice = bool(tech_meta.get("tmt_ice", False))
     div_exit = bool(div_meta.get("div_exit_triggered", False))
 
-    notes: list[str] = []
+    div_entries = [c for c in div_card.checklist if c.direction == "entry"]
+    div_exits = [c for c in div_card.checklist if c.direction == "exit"]
+    trig_entry_cnt = sum(1 for c in div_entries if c.triggered)
+    trig_exit_cnt = sum(1 for c in div_exits if c.triggered)
+    trig_ids = [c.rule_id for c in div_card.checklist if c.triggered]
+
     if is_double_kill or sys_env <= th["systemic_cash_floor_score"]:
         regime = RegimeAllocation.SYSTEMIC_CASH_DEFENSE
-        eq_cap = 25.0
-        w_tech = 5.0
-        w_div = 20.0
-        w_cash = 75.0
-        headline = "SYSTEMIC RISK-OFF: Stock-Bond Co-Drawdown / Liquidity Stress — Prioritize Cash & Short Bonds"
-        notes.append("Cut overall equity exposure cap to 25%; park 75% in short-duration money/treasury ETFs.")
-        notes.append("Wait for IM futures panic short-build to subside and stock-bond correlation to normalize.")
+        headline = (
+            f"Systemic Stress Triggered: Stock-Bond Double-Kill={is_double_kill}, "
+            f"Macro/Smart-Money Env Score={sys_env:.1f}"
+        )
         m_state = SignalState.BEARISH_EXIT
     elif tmt_overcrowded and div_exit:
         regime = RegimeAllocation.DUAL_OVERHEAT_DEFENSE
-        eq_cap = 40.0
-        w_tech = 15.0
-        w_div = 25.0
-        w_cash = 60.0
-        headline = "DUAL-LEG CAUTION: Both TMT Crowding & Dividend Exit Triggered — Raise Cash/Bond Buffer to 60%"
-        notes.append("Both Hard Tech (TMT crowding alert) and CSI Dividend (exit checklist triggered) face elevated risk; avoid rotating into an overextended leg.")
-        notes.append("Park 60% in short-duration Treasury/money-market buffer until crowding or valuation spreads reset.")
+        headline = (
+            "Dual-Leg Alert Triggered: Both TMT Crowding Red Alert and Dividend Exit Checklist Active"
+        )
         m_state = SignalState.WARNING
     elif tmt_overcrowded or (d_sc >= th["defense_tilt_score"] and (d_sc - t_sc >= 10.0) and not div_exit):
         regime = RegimeAllocation.DIVIDEND_DEFENSE
-        eq_cap = 70.0
-        w_tech = 15.0
-        w_div = 55.0
-        w_cash = 30.0
-        headline = "DEFENSIVE BARBELL TILT: Trim Overcrowded Tech & Overweight CSI Dividend"
-        notes.append("Trim Hard Tech exposure while TMT crowding sits in the red zone; tilt proceeds toward CSI Dividend.")
-        notes.append("Cross-check dual-listed A/H premium (HSAHP) when splitting onshore CSI Dividend vs HK High-Dividend ETF.")
+        headline = (
+            f"Dividend Relative Strength State: Dividend Score {d_sc:.1f} vs Tech {t_sc:.1f} "
+            f"(TMT Crowded={tmt_overcrowded})"
+        )
         m_state = SignalState.WARNING if tmt_overcrowded else SignalState.BULLISH_ENTRY
     elif div_exit or (t_sc >= th["offense_tilt_score"] and (t_sc - d_sc >= 10.0) and not tmt_overcrowded):
         regime = RegimeAllocation.TECH_OFFENSE
-        eq_cap = 80.0
-        w_tech = 55.0
-        w_div = 25.0
-        w_cash = 20.0
-        headline = "OFFENSIVE BARBELL TILT: Overweight Hard Tech Leaders (Computing / CN Sub / Semiconductors)"
-        notes.append("Focus offensive capital on top RRG Leading/Improving tech baskets while TMT crowding stays below 38.5%.")
-        if div_exit:
-            notes.append("Dividend exit checklist triggered (crowding/tight spread/commodity breakdown); trim Dividend back to core floor.")
+        headline = (
+            f"Hard Tech Relative Strength State: Tech Score {t_sc:.1f} vs Dividend {d_sc:.1f} "
+            f"(Div Exit Triggered={div_exit})"
+        )
         m_state = SignalState.BULLISH_ENTRY
     else:
         regime = RegimeAllocation.BALANCED_BARBELL
-        eq_cap = 75.0
-        w_tech = 37.5
-        w_div = 37.5
-        w_cash = 25.0
-        headline = "BALANCED BARBELL REGIME: Equal Core Weight Across Hard Tech Offense & CSI Dividend Defense"
-        notes.append("Maintain 37.5% Hard Tech ETFs + 37.5% CSI Dividend ETFs + 25% Treasury/Cash buffer.")
-        notes.append("Rebalance counter-cyclically when return scissors or sector crowding reaches 90th+ percentile extremes.")
+        headline = (
+            f"Neutral Equilibrium State: Tech {t_sc:.1f} vs Dividend {d_sc:.1f} "
+            f"(Macro/Smart Env {sys_env:.1f}; No Extreme Exit Alerts)"
+        )
         m_state = SignalState.NEUTRAL_HOLD
 
     cockpit_score = round(0.35 * sys_env + 0.35 * t_sc + 0.30 * d_sc, 2)
+    trigger_summary: dict[str, Any] = {
+        "master_signal": m_state.value,
+        "master_score": cockpit_score,
+        "systemic_env_score": round(sys_env, 2),
+        "is_double_kill": is_double_kill,
+        "tmt_overcrowded": tmt_overcrowded,
+        "tmt_ice_cold": tmt_ice,
+        "div_exit_triggered": div_exit,
+        "div_entry_triggered_count": trig_entry_cnt,
+        "div_entry_total_count": len(div_entries),
+        "div_exit_triggered_count": trig_exit_cnt,
+        "div_exit_total_count": len(div_exits),
+        "div_triggered_rule_ids": trig_ids,
+    }
+
     r_master = _make_master_reading(
         indicator_id="M5.34",
-        name="Master 3D Cockpit Score & Barbell Regime",
+        name="Master 3D Composite Score & Regime State",
         module="barbell",
         raw_value=cockpit_score,
         unit="pts",
@@ -205,7 +209,6 @@ def evaluate_barbell_module(
         extra={
             "regime": regime.value,
             "systemic_env_score": round(sys_env, 2),
-            "weights": {"tech": w_tech, "dividend": w_div, "cash_bond": w_cash},
             "triggers": {
                 "is_double_kill": is_double_kill,
                 "tmt_overcrowded": tmt_overcrowded,
@@ -215,7 +218,7 @@ def evaluate_barbell_module(
         },
     )
 
-    # M5.35: Barbell Inverse-Volatility Risk-Parity Benchmark & Exact Covariance-Aware Risk Contribution (Audit D6)
+    # M5.35: Tech vs Dividend 20D Volatility Comparison & 1:1 Equal-Capital Euler Variance Share (Audit D6)
     rho_20 = 0.0
     if not tech_close.empty and not div_close.empty:
         t_rets = tech_close.pct_change()
@@ -237,15 +240,15 @@ def evaluate_barbell_module(
 
     rp_tech_pct = 100.0 * cur_vd / max(1e-6, cur_vt + cur_vd)
     rp_div_pct = 100.0 - rp_tech_pct
-    # Exact Euler variance risk contribution on the equity risk sub-portfolio: RC_i = w_i * (Sigma w)_i / (w^T Sigma w)
+    # Exact Euler variance contribution under an objective 1:1 equal-capital benchmark (w_T = w_D = 0.5)
     cov_td = rho_20 * cur_vt * cur_vd
-    mrc_t = w_tech * (w_tech * (cur_vt ** 2) + w_div * cov_td)
-    mrc_d = w_div * (w_div * (cur_vd ** 2) + w_tech * cov_td)
+    mrc_t = (cur_vt ** 2) + cov_td
+    mrc_d = (cur_vd ** 2) + cov_td
     port_var = max(1e-9, mrc_t + mrc_d)
     tech_risk_contrib = float(min(100.0, max(0.0, 100.0 * mrc_t / port_var)))
     r_rp = build_indicator_reading(
         indicator_id="M5.35",
-        name="Barbell Inverse-Vol Risk-Parity & Risk Budget Share",
+        name="Tech vs Dividend Volatility & 1:1 Variance Share",
         module="barbell",
         series=rp_tech_s,
         unit="%",
@@ -253,8 +256,8 @@ def evaluate_barbell_module(
         min_periods=min_p,
         signal=SignalState.WARNING if tech_risk_contrib >= 82.0 else SignalState.NEUTRAL_HOLD,
         interpretation=(
-            f"Equal-risk equity split is {rp_tech_pct:.1f}% Tech / {rp_div_pct:.1f}% Dividend "
-            f"(Tech 20D vol {cur_vt:.1f}% vs Div {cur_vd:.1f}%, corr {rho_20:+.2f}; active Tech variance share={tech_risk_contrib:.1f}%)."
+            f"Tech 20D vol {cur_vt:.1f}% vs Dividend {cur_vd:.1f}% (corr {rho_20:+.2f}); "
+            f"1:1 equal-capital Tech variance share={tech_risk_contrib:.1f}% (inverse-vol ratio {rp_tech_pct:.1f}:{rp_div_pct:.1f})."
         ),
         extra={
             "tech_vol_20d_pct": round(cur_vt, 2),
@@ -277,12 +280,8 @@ def evaluate_barbell_module(
     )
     alloc = {
         "recommended_regime": regime,
-        "suggested_equity_cap_pct": eq_cap,
-        "suggested_tech_weight_pct": w_tech,
-        "suggested_dividend_weight_pct": w_div,
-        "suggested_cash_bond_pct": w_cash,
         "headline": headline,
-        "action_notes": tuple(notes),
+        "trigger_summary": trigger_summary,
     }
     return card, alloc
 

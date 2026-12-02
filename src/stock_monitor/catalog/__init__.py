@@ -88,16 +88,16 @@ MODULES_CATALOG: tuple[ModuleDocSpec, ...] = (
         module_id="barbell",
         order=5,
         title=BiText(
-            zh="模块五：哑铃剪刀差、欧拉协方差风险贡献与总控大脑（5项）",
-            en="Module 5: Barbell Scissors, Euler Covariance Risk-Budget & Master Cockpit (5 Indicators)",
+            zh="模块五：科技-红利剪刀差、波动率对比与总控状态判定（5项）",
+            en="Module 5: Tech-Dividend Scissors, Volatility Ratio & Master Regime State (5 Indicators)",
         ),
         summary=BiText(
-            zh="把进攻端与防守端合二为一：监控科技-红利超额剪刀差极值回归、核算含相关性 Σ 的欧拉协方差风险贡献占比，并输出五态建议仓位。",
-            en="Unifies Offense and Defense: tracks mean-reverting return/crowding scissors, computes exact Euler covariance risk-contribution shares, and outputs 5-regime weights.",
+            zh="把硬科技与红利放在同一标尺对比：监控超额剪刀差极值回归、核算含相关性 Σ 的 1:1 欧拉方差贡献占比，并输出五类客观市场状态与风控触发结果。",
+            en="Compares Tech vs Dividend side-by-side: tracks mean-reverting return/crowding scissors, 1:1 Euler covariance variance share, and 5 objective regime states.",
         ),
         scoring_formula=BiText(
-            zh="总控按五层优先级判定：【系统避险态 5/20/75】→【双端拥挤防御态 15/25/60】→【防守倾斜态 15/55/30】→【进攻倾斜态 55/25/20】→【标准均衡态 37.5/37.5/25】。",
-            en="5-regime hierarchy: Cash Defense (5/20/75) → Dual-Overheat Defense (15/25/60) → Dividend Tilt (15/55/30) → Tech Tilt (55/25/20) → Balanced Barbell (37.5/37.5/25).",
+            zh="总控按五层客观触发优先级判定：【系统性风险触发态】→【双端拥挤预警态】→【红利相对占优态】→【硬科技相对占优态】→【多空均衡震荡态】。",
+            en="5-state trigger hierarchy: Systemic Stress → Dual-Overheat Warning → Dividend Relative Lead → Hard Tech Relative Lead → Neutral Equilibrium.",
         ),
     ),
     ModuleDocSpec(

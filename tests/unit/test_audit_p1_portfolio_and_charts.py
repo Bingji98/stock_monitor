@@ -187,10 +187,11 @@ def test_d5_barbell_dual_overheat_defense_basis_vote_and_honest_master_stats(tmp
         div_meta={"div_close": div_c, "div_exit_triggered": True},
     )
 
-    # Must NOT allocate 55% to Dividend when Dividend exit is simultaneously triggered!
-    assert alloc["suggested_dividend_weight_pct"] <= 30.0
-    assert alloc["suggested_tech_weight_pct"] <= 20.0
-    assert alloc["suggested_cash_bond_pct"] >= 55.0
+    # Must classify into DUAL_OVERHEAT_DEFENSE (WARNING) rather than DIVIDEND_DEFENSE when both legs fire alerts!
+    assert alloc["recommended_regime"].value == "dual_overheat_defense"
+    assert bb_card.state == SignalState.WARNING
+    assert alloc["trigger_summary"]["tmt_overcrowded"] is True
+    assert alloc["trigger_summary"]["div_exit_triggered"] is True
 
     # M5.34 must NOT fake percentile_3y = raw_value when no real score series was passed
     r_m = next(r for r in bb_card.readings if r.indicator_id == "M5.34")
@@ -229,11 +230,10 @@ def test_d6_covariance_aware_marginal_risk_contribution_exact_euler_math(tmp_pat
         tech_meta={"tech_composite_close": tech_c, "tmt_overcrowded": False},
         div_meta={"div_close": div_c, "div_exit_triggered": False},
     )
-    assert alloc["suggested_tech_weight_pct"] == pytest.approx(37.5)
-    assert alloc["suggested_dividend_weight_pct"] == pytest.approx(37.5)
+    assert alloc["recommended_regime"].value == "balanced_barbell"
 
     r_rp = next(r for r in bb_card.readings if r.indicator_id == "M5.35")
-    # Variance risk contribution: w_T^2 * 30^2 / (w_T^2 * 30^2 + w_D^2 * 10^2) = 900 / 1000 = 90.0%!
+    # 1:1 equal-capital Euler variance contribution: 30^2 / (30^2 + 10^2) = 900 / 1000 = 90.0%!
     assert r_rp.extra["active_tech_risk_contrib_pct"] == pytest.approx(90.0, abs=0.5)
     assert r_rp.signal == SignalState.WARNING
 
