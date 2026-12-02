@@ -153,3 +153,124 @@ def test_codebase_modularization_enforces_800_line_ceiling_and_backwards_compati
             if n_lines > 800:
                 oversized.append((str(path.relative_to(root)), n_lines))
     assert oversized == [], f"Files exceeding 800-line modular ceiling: {oversized}"
+
+
+def test_turnover_charts_execute_hover_and_click_pin_under_chart_engine_contract() -> None:
+    """Execute renderAllATurnoverChart & renderTechTurnoverChart in Node ESM with simulated pointer hover/click."""
+    import json
+    import subprocess
+
+    root = Path(__file__).resolve().parents[2]
+    js_dir = root / "src" / "stock_monitor" / "web" / "static" / "js"
+    node_script = f"""
+const rafQueue = [];
+globalThis.window = {{ innerWidth: 1440, innerHeight: 900 }};
+globalThis.requestAnimationFrame = (cb) => {{ rafQueue.push(cb); return rafQueue.length; }};
+globalThis.cancelAnimationFrame = () => {{}};
+
+class FakeNode {{
+  constructor(tag) {{
+    this.tagName = tag;
+    this.className = "";
+    this.textContent = "";
+    this.style = {{}};
+    this.attrs = {{}};
+    this.children = [];
+    this.listeners = {{}};
+    this.classList = {{
+      _set: new Set(),
+      add: (c) => this.classList._set.add(c),
+      remove: (c) => this.classList._set.delete(c),
+      contains: (c) => this.classList._set.has(c),
+    }};
+  }}
+  appendChild(ch) {{ if (ch) this.children.push(ch); return ch; }}
+  replaceChildren(...nodes) {{ this.children = nodes.filter(Boolean); }}
+  setAttribute(k, v) {{ this.attrs[k] = String(v); }}
+  getAttribute(k) {{ return this.attrs[k] ?? null; }}
+  addEventListener(ev, fn) {{ (this.listeners[ev] = this.listeners[ev] || []).push(fn); }}
+  getBoundingClientRect() {{ return {{ left: 0, top: 0, width: 640, height: 268 }}; }}
+  get offsetWidth() {{ return 250; }}
+  get offsetHeight() {{ return 130; }}
+  dispatch(ev, payload) {{ (this.listeners[ev] || []).forEach((fn) => fn(payload)); }}
+  allText() {{ return this.textContent + " " + this.children.map((c) => c.allText()).join(" "); }}
+  findByTag(t) {{
+    if (this.tagName === t) return this;
+    for (const c of this.children) {{ const f = c.findByTag(t); if (f) return f; }}
+    return null;
+  }}
+}}
+
+globalThis.document = {{
+  createElement: (t) => new FakeNode(t),
+  createElementNS: (_ns, t) => new FakeNode(t),
+}};
+
+const {{ I18N }} = await import({json.dumps((js_dir / "i18n.js").as_uri())});
+const {{ renderAllATurnoverChart, renderTechTurnoverChart }} = await import({json.dumps((js_dir / "charts" / "turnover_chart.js").as_uri())});
+
+const dates = Array.from({{ length: 40 }}, (_, i) => `2026-10-${{String((i % 28) + 1).padStart(2, "0")}}`);
+dates[39] = "2026-12-02";
+const ts = {{
+  is_intraday_projected: false,
+  history: {{
+    dates,
+    all_a_turnover_tn: dates.map((_, i) => 1.5 + (i % 5) * 0.1),
+    all_a_ma20_tn: dates.map(() => 1.58),
+    tech_turnover_yi: dates.map((_, i) => 4200 + i * 12),
+    tech_ma20_yi: dates.map(() => 4080),
+    tmt_share_pct: dates.map((_, i) => 25.0 + (i % 6) * 0.5),
+    star50_turnover_yi: dates.map(() => 1168),
+    tmt_red_line_pct: 38.5,
+    tmt_ice_line_pct: 18.0,
+  }},
+}};
+// Pass EMPTY availableDates so resolveDateAt MUST use win.dates directly!
+const ctx = {{ L: I18N.zh, lang: "zh", lookbackWin: 30, availableDates: [], selectedAsOf: "" }};
+
+for (const fn of [renderAllATurnoverChart, renderTechTurnoverChart]) {{
+  const host = new FakeNode("div");
+  fn(host, ts, ctx);
+  const svg = host.findByTag("svg");
+  if (!svg) throw new Error("Missing SVG");
+  svg.dispatch("mousemove", {{ clientX: 600, clientY: 90 }});
+  while (rafQueue.length) rafQueue.shift()();
+  svg.dispatch("click", {{ clientX: 600, clientY: 90 }});
+  const dump = host.allText();
+  if (!dump.includes("2026-12-02")) throw new Error("Tooltip missing win.dates session: " + dump);
+  if (!dump.includes("已固定")) throw new Error("Click-to-pin failed: " + dump);
+}}
+console.log("DOM_INTERACTION_OK");
+"""
+    res = subprocess.run(["node", "--input-type=module", "-e", node_script], capture_output=True, text=True)
+    assert res.returncode == 0, f"Node chart interaction failed:\\n{res.stdout}\\n{res.stderr}"
+    assert "DOM_INTERACTION_OK" in res.stdout
+
+
+def test_cli_status_live_recomputes_or_prompts_without_demo_contamination(tmp_path: Path) -> None:
+    """Verify `stock-monitor status --scenario live` never crashes with Unknown scenario 'live'."""
+    from click.testing import CliRunner
+    from stock_monitor.cli import cli
+
+    runner = CliRunner()
+    empty_db = tmp_path / "empty_live.db"
+
+    # 1. Cold empty DB with --scenario live returns clean guidance instead of ValueError
+    res_cold = runner.invoke(cli, ["--db-path", str(empty_db), "status", "--scenario", "live"])
+    assert res_cold.exit_code != 0
+    assert "stock-monitor sync" in res_cold.output
+
+    # 2. Populated DB with stale v4 snapshot recomputes v6 live snapshot cleanly
+    warm_db = tmp_path / "warm_live.db"
+    cfg = load_app_config(Path(__file__).resolve().parents[2] / "config")
+    store = SQLiteStore(warm_db)
+    store.init_schema()
+    uni = UniverseStore(cfg, store)
+    eng = DashboardEngine(cfg=cfg, store=store, universe=uni)
+    eng.seed_demo_and_compute(scenario="balanced", lookback_days=120)
+    store.save_cockpit_snapshot("2026-11-30", "live", {"schema_version": 4, "as_of_date": "2026-11-30"})
+
+    res_warm = runner.invoke(cli, ["--db-path", str(warm_db), "status", "--scenario", "live"])
+    assert res_warm.exit_code == 0, res_warm.output
+    assert "Master Signal" in res_warm.output
+

@@ -65,7 +65,19 @@ def status_cmd(ctx: click.Context, scenario: str | None) -> None:
     core_ids = {s.indicator_id for s in INDICATORS_CATALOG if s.category == "core_indicator"}
     snap_dict = store.load_latest_cockpit_snapshot(scenario=scenario)
     if not validate_snapshot_contract(snap_dict, required_indicator_ids=core_ids):
-        snap_dict = engine.seed_demo_and_compute(scenario=scenario or "balanced").to_dict()
+        row_cnt, _max_dt = store.get_breadth_stats()
+        if scenario == "live":
+            if row_cnt == 0:
+                raise click.ClickException("No live market bars in SQLite. Run `stock-monitor sync` first.")
+            snap_dict = engine.compute_snapshot(scenario="live").to_dict()
+        elif scenario is None and row_cnt > 0:
+            eff_scen = "live" if store.load_latest_cockpit_snapshot(scenario="live") is not None else "balanced"
+            snap_dict = engine.compute_snapshot(scenario=eff_scen).to_dict()
+        else:
+            demo_scen = scenario or "balanced"
+            if demo_scen not in DashboardEngine.available_scenarios():
+                raise click.ClickException(f"Unknown scenario '{demo_scen}'.")
+            snap_dict = engine.seed_demo_and_compute(scenario=demo_scen).to_dict()
 
     trig = snap_dict.get("trigger_summary") or {}
     ts = snap_dict.get("turnover_summary") or {}

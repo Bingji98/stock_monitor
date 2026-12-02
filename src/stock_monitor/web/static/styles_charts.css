@@ -2,6 +2,15 @@
  * Navigation Deep-Links & Bilingual Indicator Encyclopedia (`/guide`)
  * ============================================================================ */
 
+.chart-legend-static .chart-legend-chip {
+  cursor: default;
+}
+
+.chart-legend-static .chart-legend-chip:hover {
+  border-color: var(--border);
+  background: var(--panel-alt);
+}
+
 .btn-nav-guide {
   display: inline-flex;
   align-items: center;
