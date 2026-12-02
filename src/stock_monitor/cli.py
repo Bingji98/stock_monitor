@@ -87,7 +87,7 @@ def sync_cmd(ctx: click.Context, start_date: str) -> None:
 
 
 @cli.command("backfill-breadth")
-@click.option("--workers", type=int, default=24, help="Concurrent HTTP workers for full-market K-line scan.")
+@click.option("--workers", type=click.IntRange(1, 64), default=24, help="Concurrent HTTP workers (1..64) for full-market K-line scan.")
 @click.pass_context
 def backfill_breadth_cmd(ctx: click.Context, workers: int) -> None:
     """One-time ~75s full-market ~5,200-stock historical backfill for exact Top-5% concentration & breadth."""

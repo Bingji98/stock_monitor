@@ -2061,9 +2061,16 @@ class LiveMarketSource:
         if not target_dates:
             return {"backfilled_days": 0, "active_stocks_scanned": 0}
 
-        need_older_chunk = target_dates[0] < "2024-04-20"
+        max_workers = max(1, min(int(max_workers), 64))
+        warmup_start_dt = (date.fromisoformat(target_dates[0][:10]) - timedelta(days=380)).isoformat()
         limits = httpx.Limits(max_connections=max(32, max_workers + 8), max_keepalive_connections=max(32, max_workers))
-        with httpx.Client(timeout=self.timeout, limits=limits, headers={"User-Agent": "Mozilla/5.0"}) as pool_client:
+        with httpx.Client(
+            timeout=self.timeout,
+            headers=_HEADERS,
+            limits=limits,
+            follow_redirects=True,
+            trust_env=False,
+        ) as pool_client:
             snap_a = self._fetch_all_a_realtime_snapshot(pool_client)
             if snap_a.empty:
                 return {"backfilled_days": 0, "active_stocks_scanned": 0}
@@ -2091,21 +2098,23 @@ class LiveMarketSource:
                 try:
                     r_rec = self._get_with_retry(
                         pool_client,
-                        f"https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param={qq},day,,,640,hfq",
+                        f"https://proxy.finance.qq.com/ifzqgtimg/appstock/app/newfqkline/get?param={qq},day,,,640,hfq",
                         retries=2,
                     ).json()
                     df_rec = _parse_qq_kline_payload(r_rec, qq, fqt="hfq")
                     if not df_rec.empty:
                         frames_q.append(df_rec)
-                    if need_older_chunk:
-                        r_old = self._get_with_retry(
-                            pool_client,
-                            f"https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param={qq},day,2022-08-01,2024-04-25,640,hfq",
-                            retries=2,
-                        ).json()
-                        df_old = _parse_qq_kline_payload(r_old, qq, fqt="hfq")
-                        if not df_old.empty:
-                            frames_q.append(df_old)
+                        first_rec_dt = str(df_rec["trade_date"].iloc[0])[:10]
+                        if first_rec_dt > warmup_start_dt:
+                            end_old_dt = (date.fromisoformat(first_rec_dt) + timedelta(days=5)).isoformat()
+                            r_old = self._get_with_retry(
+                                pool_client,
+                                f"https://proxy.finance.qq.com/ifzqgtimg/appstock/app/newfqkline/get?param={qq},day,{warmup_start_dt},{end_old_dt},640,hfq",
+                                retries=2,
+                            ).json()
+                            df_old = _parse_qq_kline_payload(r_old, qq, fqt="hfq")
+                            if not df_old.empty:
+                                frames_q.append(df_old)
                 except Exception:
                     pass
                 if not frames_q:
@@ -2259,8 +2268,9 @@ class LiveMarketSource:
             if p_zt_mask.any():
                 prem_arr[r_i] = round(float(100.0 * np.mean(ret_mat[r_i, p_zt_mask])), 4)
 
-        # Merge onto target_dates while preserving existing margin/turnover/ETF/pairwise_corr columns
-        ex_indexed = existing_mb.copy()
+        # Re-read latest market_breadth_daily right before upsert so concurrent margin/ETF/corr columns stay fresh
+        latest_mb = store.read_market_breadth()
+        ex_indexed = latest_mb.copy()
         if not ex_indexed.empty:
             ex_indexed.index = ex_indexed.index.strftime("%Y-%m-%d")
 
