@@ -51,7 +51,8 @@ class SignalState(str, Enum):
 
 
 class RegimeAllocation(str, Enum):
-    TECH_OFFENSE = "tech_offense"              # Overweight Hard Tech (AI/Computing/Semi)
-    DIVIDEND_DEFENSE = "dividend_defense"      # Overweight Dividend Low-Vol
-    BALANCED_BARBELL = "balanced_barbell"      # Balanced Tech + Dividend Barbell
-    SYSTEMIC_CASH_DEFENSE = "cash_defense"     # Systemic double-kill / risk-off cash & short bond
+    TECH_OFFENSE = "tech_offense"                    # Overweight Hard Tech (AI/Computing/Semi)
+    DIVIDEND_DEFENSE = "dividend_defense"            # Overweight CSI Dividend Defense
+    BALANCED_BARBELL = "balanced_barbell"            # Balanced Tech + Dividend Barbell
+    DUAL_OVERHEAT_DEFENSE = "dual_overheat_defense"  # Both Tech & Dividend overheated/exiting -> raise Cash/Bond
+    SYSTEMIC_CASH_DEFENSE = "cash_defense"           # Systemic double-kill / risk-off cash & short bond

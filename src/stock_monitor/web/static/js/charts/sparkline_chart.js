@@ -3,10 +3,10 @@
  * Powers all 40 indicator cards in Modules 1-5 with hover scanline, date/value tooltip & click-to-pin.
  */
 
-import { mountInteractiveChart, nearestIndexOnX } from "../chart_engine.js?v=mod5";
+import { mountInteractiveChart, nearestIndexOnX } from "../chart_engine.js?v=mod6";
 import { el, fmtNum, fmtSigned, resolveSessionDate, signalColor, svgEl } from "../dom.js";
 
-export function renderInteractiveSparkline(reading, values, ctx) {
+export function renderInteractiveSparkline(reading, values, ctx, seriesDates = []) {
   const { L, availableDates, selectedAsOf } = ctx;
   const wrap = el("div", "sparkline-host");
   if (!values || values.length < 2) return wrap;
@@ -82,7 +82,9 @@ export function renderInteractiveSparkline(reading, values, ctx) {
       const [px, py] = pxPts[hit.ptIdx];
       const val = values[hit.ptIdx];
       const diffLatest = latestV - val;
-      const dtStr = resolveSessionDate(hit.ptIdx, values.length, availableDates, selectedAsOf);
+      const dtStr = (seriesDates && seriesDates.length === values.length)
+        ? seriesDates[hit.ptIdx]
+        : resolveSessionDate(hit.ptIdx, values.length, availableDates, selectedAsOf);
       const posTag = hit.ptIdx === values.length - 1 ? ` (${L.tipLatest})` : (hit.ptIdx === 0 ? ` (${L.tipStart})` : "");
 
       const rows = [];

@@ -3,7 +3,7 @@
  * Plugs 2D multi-sector rotation trajectories into `mountInteractiveChart`.
  */
 
-import { createLinearScale, distToSegmentSq, mountInteractiveChart } from "../chart_engine.js?v=mod5";
+import { createLinearScale, distToSegmentSq, mountInteractiveChart } from "../chart_engine.js?v=mod6";
 import { el, fmtNum, fmtSigned, resolveSessionDate, svgEl } from "../dom.js";
 
 const RRG_PALETTE = ["#38bdf8", "#10b981", "#f59e0b", "#f472b6", "#a78bfa", "#fb7185", "#22d3ee"];
@@ -105,6 +105,7 @@ export function renderRRGChart(host, sectors, ctx) {
       sectors.forEach((sec, idx) => {
         const tx = (sec.rrg_trail_ratio || []).slice(-lookbackWin);
         const ty = (sec.rrg_trail_momentum || []).slice(-lookbackWin);
+        const td = (sec.rrg_trail_dates || []).slice(-lookbackWin);
         if (!tx.length) return;
         const col = RRG_PALETTE[idx % RRG_PALETTE.length];
         const pxPts = tx.map((x, i) => [sx(x), sy(ty[i])]);
@@ -165,7 +166,7 @@ export function renderRRGChart(host, sectors, ctx) {
         chip.appendChild(el("span", "", `${sec.name} · ${sec.rrg_quadrant}`));
         legendBar.appendChild(chip);
 
-        sectorEntries.push({ sec, col, tx, ty, pxPts, ptsStr, group: g, chip, chipPin });
+        sectorEntries.push({ sec, col, tx, ty, td, pxPts, ptsStr, group: g, chip, chipPin });
       });
     },
 
@@ -276,7 +277,9 @@ export function renderRRGChart(host, sectors, ctx) {
       const ry = entry.ty[hit.ptIdx];
       const [px, py] = entry.pxPts[hit.ptIdx];
       const qInfo = classifyQuadrant(rx, ry, L);
-      const dtStr = resolveSessionDate(hit.ptIdx, entry.tx.length, availableDates, selectedAsOf);
+      const dtStr = (entry.td && entry.td.length === entry.tx.length)
+        ? entry.td[hit.ptIdx]
+        : resolveSessionDate(hit.ptIdx, entry.tx.length, availableDates, selectedAsOf);
       const posTag = hit.ptIdx === entry.tx.length - 1 ? ` (${L.tipLatest})` : (hit.ptIdx === 0 ? ` (${L.tipStart})` : "");
       const winRet = getWinRet(entry.sec);
 

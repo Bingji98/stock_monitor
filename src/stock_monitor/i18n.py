@@ -24,7 +24,8 @@ ASSET_NAMES_ZH: dict[str, str] = {
     "SECTOR:COMPUTING": "算力基础设施",
     "SECTOR:CN_SUB": "国产替代（自主可控）",
     "SECTOR:SEMICONDUCTOR": "半导体景气周期",
-    "000922.CSI": "中证红利低波",
+    "000922.CSI": "中证红利",
+    "H00922.CSI": "中证红利全收益",
     "688981.SH": "中芯国际",
     "300308.SZ": "中际旭创",
     "600900.SH": "长江电力",
@@ -67,17 +68,24 @@ CHECKLIST_TITLES_ZH: dict[str, str] = {
 
 REGIME_HEADLINES_ZH: dict[str, tuple[str, list[str]]] = {
     "cash_defense": (
-        "系统性避险状态：检测到股债双杀或流动性冲击 —— 优先退守短债与货币ETF",
+        "系统性避险状态：检测到股债共跌或流动性压力 —— 优先退守短债与货币ETF",
         [
-            "将权益总仓位上限压缩至 25% 以内，75% 停泊于短融或国债政金债 ETF 规避负反馈冲击。",
-            "耐心等待中金所 IM 期指恐慌增仓杀跌结束、股债相关性恢复负相关后再重新加仓。",
+            "建议将权益总仓位上限压缩至 25% 以内，75% 停泊于短久期货币或国债 ETF 缓冲波动。",
+            "观察中金所 IM 期指减仓企稳与股债相关性回归后再恢复常态配置。",
+        ],
+    ),
+    "dual_overheat_defense": (
+        "双端过热谨慎状态：硬科技拥挤与红利出场清单同时触发 —— 提高国债/短融缓冲垫至 60%",
+        [
+            "硬科技（TMT 拥挤红灯）与中证红利（出场清单触发）同时面临阶段性风险，不宜将止盈资金追高切换至另一过热端。",
+            "建议压降权益上限至 40%（15% 硬科技 / 25% 中证红利 / 60% 国债短融缓冲垫），静待拥挤度或股息利差修复。",
         ],
     ),
     "dividend_defense": (
-        "哑铃防守倾斜状态：止盈高拥挤硬科技，超配红利低波防守端",
+        "哑铃防守倾斜状态：降低高拥挤硬科技暴露，侧重中证红利防守端",
         [
-            "TMT 成交占比进入高危拥挤区或长债占优，分批兑现硬科技浮盈并切换至红利低波。",
-            "结合恒生 AH 溢价指数（HSAHP）在 A 股中证红利与港股通高股息 ETF 之间择优分配。",
+            "TMT 成交占比进入拥挤警戒区或长债趋势占优，分批兑现硬科技浮盈并向中证红利倾斜。",
+            "结合 A+H 双重上市溢价（HSAHP）在 A 股中证红利与港股通高股息产品之间比较税后性价比。",
         ],
     ),
     "tech_offense": (
@@ -127,7 +135,15 @@ def _fmt_zh_reading(r: dict[str, Any]) -> str:
         pe_v = ex.get("pe_ttm")
         pe_p = ex.get("pe_percentile_3y")
         pe_part = f"，中证全指官方PE_TTM={pe_v}倍（近3年分位 {pe_p:.0f}%）" if isinstance(pe_v, (int, float)) and isinstance(pe_p, (int, float)) else ""
-        return f"全A股债利差 ERP={val_str}（{pct_str}）{pe_part}，状态判定：{hint}。"
+        return f"全A盈利收益率减10Y国债利差（ERP）={val_str}（{pct_str}）{pe_part}，状态判定：{hint}。"
+    if iid == "M1.08":
+        mn = ex.get("margin_net_buy_yi")
+        ef = ex.get("broad_etf_net_flow_yi")
+        brk = ex.get("broken_limit_rate_pct")
+        mn_s = f"，融资净买额 {mn:+.1f}亿元" if isinstance(mn, (int, float)) else ""
+        ef_s = f"，宽基ETF份额净流向 {ef:+.1f}亿元" if isinstance(ef, (int, float)) else ""
+        brk_s = f"，涨停炸板率 {brk:.1f}%" if isinstance(brk, (int, float)) else ""
+        return f"融资买入占比={val_str}{mn_s}{ef_s}{brk_s}（{pct_str}，{hint}）。"
     if iid == "M1.03":
         return f"全A站上MA20={val_str}，MA60={ex.get('ma60_pct', '--')}%，MA200={ex.get('ma200_pct', '--')}%（{pct_str}，{hint}）。"
     if iid == "M2.09":

@@ -62,18 +62,19 @@ def evaluate_dividend_defense_module(
         indicator_id="M4.24", name="Spread", module="dividend_defense", series=spread_10y, unit="%", pct_window=win_pct, min_periods=min_p
     )
     sp_pct = r_sp_tmp.percentile_3y
+    sp_eff = 50.0 if sp_pct is None else float(sp_pct)
     if sp_pct is not None and sp_pct >= th["spread_10y_entry_percentile"] and cur_dy >= dy_floor:
         sp_sig = SignalState.BULLISH_ENTRY
-        sp_txt = f"ENTRY ANCHOR: Dividend-CN10Y spread at {sp_pct:.0f}th pct & DY {cur_dy:.2f}% (>={dy_floor:.1f}%, vs CN30Y {cur_s30:+.2f}%); strong insurer bid."
+        sp_txt = f"ENTRY ANCHOR: Realized DY-CN10Y spread at {sp_pct:.0f}th pct & DY {cur_dy:.2f}% (>={dy_floor:.1f}%, vs CN30Y {cur_s30:+.2f}%); attractive carry."
     elif sp_pct is not None and sp_pct >= th["spread_10y_entry_percentile"] and cur_dy < dy_floor:
         sp_sig = SignalState.NEUTRAL_HOLD
-        sp_txt = f"Spread wide ({sp_pct:.0f}th pct) on low bond yields, but absolute DY {cur_dy:.2f}% (<{dy_floor:.1f}% floor) is compressed; hold without chasing."
+        sp_txt = f"Spread wide ({sp_pct:.0f}th pct) on low bond yields, but realized DY {cur_dy:.2f}% (<{dy_floor:.1f}% floor) is compressed; hold without chasing."
     elif sp_pct is not None and sp_pct <= th["spread_10y_exit_percentile"]:
         sp_sig = SignalState.BEARISH_EXIT
-        sp_txt = f"EXIT WARNING: Dividend-CN10Y spread compressed to {sp_pct:.0f}th pct (DY {cur_dy:.2f}%); safety cushion exhausted!"
+        sp_txt = f"EXIT WARNING: Realized DY-CN10Y spread compressed to {sp_pct:.0f}th pct (DY {cur_dy:.2f}%); safety cushion thin."
     else:
         sp_sig = SignalState.NEUTRAL_HOLD
-        sp_txt = f"Dividend yield {cur_dy:.2f}%, spread vs CN10Y at {sp_pct or 50.0:.0f}th pct (vs CN30Y {cur_s30:+.2f}%)."
+        sp_txt = f"Realized dividend yield {cur_dy:.2f}%, spread vs CN10Y at {sp_eff:.0f}th pct (vs CN30Y {cur_s30:+.2f}%)."
     r_spread = build_indicator_reading(
         indicator_id="M4.24",
         name="CSI Dividend Yield minus CN10Y & CN30Y Spreads",
@@ -130,7 +131,7 @@ def evaluate_dividend_defense_module(
     r_vol_tmp = build_indicator_reading(
         indicator_id="M4.26", name="RVol", module="dividend_defense", series=rvol_s, unit="%", pct_window=win_pct, min_periods=min_p
     )
-    rvol_pct = r_vol_tmp.percentile_3y or 50.0
+    rvol_pct = 50.0 if r_vol_tmp.percentile_3y is None else float(r_vol_tmp.percentile_3y)
     cur_rsi = float(rsi_s.dropna().iloc[-1]) if not rsi_s.dropna().empty else 50.0
     # Detect either overbought RSI >= threshold OR price near 20D high while RSI falls vs 10D peak (bearish RSI divergence)
     near_20d_high = not div_bars.empty and len(div_bars) >= 20 and float(div_bars["close"].iloc[-1]) >= 0.985 * float(div_bars["close"].iloc[-20:].max())
@@ -287,7 +288,7 @@ def evaluate_dividend_defense_module(
         cur_dd = 0.0
         bond_beta = 0.0
 
-    golden_pit = bool(-14.0 <= cur_dd <= -7.0 and (sp_pct or 50.0) >= 60.0 and not trap_triggered)
+    golden_pit = bool(-14.0 <= cur_dd <= -7.0 and sp_eff >= 60.0 and not trap_triggered)
     dd_sig = (
         SignalState.BULLISH_ENTRY
         if golden_pit
@@ -296,7 +297,7 @@ def evaluate_dividend_defense_module(
         else SignalState.NEUTRAL_HOLD
     )
     dd_txt = (
-        f"GOLDEN PIT DIP ENTRY: Dividend pulled back {cur_dd:.1f}% with healthy spread ({sp_pct or 50.0:.0f}th pct)!"
+        f"GOLDEN PIT DIP ENTRY: Dividend pulled back {cur_dd:.1f}% with healthy spread ({sp_eff:.0f}th pct)!"
         if golden_pit
         else f"Drawdown from 250D peak {cur_dd:.1f}%, 60D beta to 30Y Treasury {bond_beta:+.2f}."
     )
@@ -313,18 +314,19 @@ def evaluate_dividend_defense_module(
         extra={"bond_beta_60d": round(bond_beta, 2), "golden_pit_dip": golden_pit},
     )
 
-    # Explicit 5-Rule Dividend Entry & Exit Checklist Engine
+    # Explicit 5-Rule Dividend Entry & Exit Checklist Engine (preserve explicit sp_pct == 0.0! Audit D4)
     c1_trig = bool(
-        (sp_pct or 50.0) >= th["spread_10y_entry_percentile"]
+        sp_pct is not None
+        and sp_pct >= th["spread_10y_entry_percentile"]
         and cur_dy >= dy_floor
         and (div_cold or in_accum_season)
     )
-    c2_trig = bool((tmt_overcrowded or tl_bond_uptrend) and not div_crowded and (sp_pct or 50.0) >= 30.0)
+    c2_trig = bool((tmt_overcrowded or tl_bond_uptrend) and not div_crowded and sp_eff >= 30.0)
     c_dip_trig = golden_pit
     c3_trig = bool(div_crowded and (vol_spike or cur_d_ma20 < th["internal_ma20_shrinkage_floor"]))
     c4_trig = bool(
         trap_triggered
-        or (((sp_pct or 50.0) <= th["spread_10y_exit_percentile"]) and (div_crowded or "Reflation" in curve_regime))
+        or (sp_pct is not None and (sp_pct <= th["spread_10y_exit_percentile"]) and (div_crowded or "Reflation" in curve_regime))
     )
 
     checklist = (
@@ -333,14 +335,14 @@ def evaluate_dividend_defense_module(
             title="Left-Side Strategic Value Entry",
             triggered=c1_trig,
             direction="entry",
-            detail=f"Spread {sp_pct or 50.0:.0f}th pct (>=80th) + cold turnover ({cur_d_share:.2f}%) or Nov-Apr window.",
+            detail=f"Spread {sp_eff:.0f}th pct (>=80th) + cold turnover ({cur_d_share:.2f}%) or Nov-Apr window.",
         ),
         ChecklistRuleResult(
             rule_id="DIV_ENTRY_GOLDEN_PIT_DIP",
             title="Golden Pit Pullback Dip-Buy Entry (-7% to -14%)",
             triggered=c_dip_trig,
             direction="entry",
-            detail=f"250D drawdown at {cur_dd:.1f}% while yield spread ({sp_pct or 50.0:.0f}th pct) & commodities remain solid.",
+            detail=f"250D drawdown at {cur_dd:.1f}% while yield spread ({sp_eff:.0f}th pct) & commodities remain solid.",
         ),
         ChecklistRuleResult(
             rule_id="DIV_ENTRY_TECH_ROTATION",
@@ -361,7 +363,7 @@ def evaluate_dividend_defense_module(
             title="Valuation Exhaustion / Coal-Oil Value Trap Exit",
             triggered=c4_trig,
             direction="exit",
-            detail=f"Spread {sp_pct or 50.0:.0f}th pct (<=20th) or cyclical commodity breakdown ({len(broken_comms)} broken).",
+            detail=f"Spread {sp_eff:.0f}th pct (<=20th) or cyclical commodity breakdown ({len(broken_comms)} broken).",
         ),
     )
 
@@ -390,7 +392,7 @@ def evaluate_dividend_defense_module(
 
     summary = (
         f"Dividend Defense Score {score:.1f}/100 ({state.value}): "
-        f"DY {cur_dy:.2f}%, Spread {sp_pct or 50.0:.0f}th pct, Turnover Share {cur_d_share:.2f}%."
+        f"Realized DY {cur_dy:.2f}%, Spread {sp_eff:.0f}th pct, Turnover Share {cur_d_share:.2f}%."
         if score is not None
         else "Dividend indicators in warmup."
     )

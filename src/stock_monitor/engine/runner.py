@@ -130,7 +130,7 @@ class DashboardEngine:
         sector_diags: list[dict[str, Any]] = [
             evaluate_sector_basket(sp, active_provider, self.cfg) for sp in sector_specs
         ]
-        sector_diags.sort(key=lambda d: float(d.get("score") or 0.0), reverse=True)
+        sector_diags.sort(key=lambda d: 0.0 if d.get("score") is None else float(d["score"]), reverse=True)
         sec_map = {d["symbol"]: d for d in sector_diags}
 
         # Module 6B (M6.36): Evaluate ALL watchlist individual equities (3-level resonance + 2xATR stop)

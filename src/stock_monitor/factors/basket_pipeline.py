@@ -102,12 +102,10 @@ def evaluate_sector_basket(
     crowd_pct = float(crowding_pct_s.dropna().iloc[-1]) if not crowding_pct_s.dropna().empty else 50.0
     llt_up = float(llt_slope_pct.dropna().iloc[-1]) > 0.0 if not llt_slope_pct.dropna().empty else False
     quad = str(rrg_df["quadrant"].iloc[-1])
-    def _pct_ret(days: int, allow_full_fallback: bool = False) -> float:
+    def _pct_ret(days: int) -> float | None:
         if len(close) >= days + 1:
-            return 100.0 * (float(close.iloc[-1]) / float(close.iloc[-(days + 1)]) - 1.0)
-        if allow_full_fallback and len(close) >= 251:
-            return 100.0 * (float(close.iloc[-1]) / float(close.iloc[0]) - 1.0)
-        return 0.0
+            return round(100.0 * (float(close.iloc[-1]) / float(close.iloc[-(days + 1)]) - 1.0), 2)
+        return None
 
     ret_7d = _pct_ret(7)
     ret_20d = _pct_ret(20)
@@ -116,7 +114,8 @@ def evaluate_sector_basket(
     ret_90d = _pct_ret(90)
     ret_180d = _pct_ret(180)
     ret_250d = _pct_ret(250)
-    ret_750d = _pct_ret(750, allow_full_fallback=True)
+    ret_750d = _pct_ret(750)
+    ret_since_start = round(100.0 * (float(close.iloc[-1]) / float(close.iloc[0]) - 1.0), 2) if len(close) >= 2 else 0.0
 
     # Composite trend-minus-crowding-penalty score (0..100)
     trend_pts = float(np.clip(50.0 + 18.0 * rsrs_val + 8.0 * sharpe_val + (10.0 if llt_up else -10.0), 5.0, 95.0))
@@ -140,22 +139,25 @@ def evaluate_sector_basket(
         sig = SignalState.NEUTRAL_HOLD
         verdict = f"Neutral rotation state ({quad} quadrant, score {score:.1f}/100)."
 
-    tail_n = 90
+    rrg_clean = rrg_df[["rs_ratio", "rs_momentum"]].dropna().iloc[-750:]
+    rs_clean = rs_s.dropna().iloc[-750:]
     return {
         "symbol": spec.symbol,
         "name": spec.name,
         "etf_proxy": spec.etf_proxy,
         "barbell_role": spec.barbell_role.value,
         "include_in_barbell": spec.include_in_barbell,
+        "obs_count": int(len(close)),
         "close": round(float(close.iloc[-1]), 3),
-        "ret_7d_pct": round(ret_7d, 2),
-        "ret_20d_pct": round(ret_20d, 2),
-        "ret_30d_pct": round(ret_30d, 2),
-        "ret_60d_pct": round(ret_60d, 2),
-        "ret_90d_pct": round(ret_90d, 2),
-        "ret_180d_pct": round(ret_180d, 2),
-        "ret_250d_pct": round(ret_250d, 2),
-        "ret_750d_pct": round(ret_750d, 2),
+        "ret_7d_pct": ret_7d,
+        "ret_20d_pct": ret_20d if ret_20d is not None else 0.0,
+        "ret_30d_pct": ret_30d,
+        "ret_60d_pct": ret_60d if ret_60d is not None else 0.0,
+        "ret_90d_pct": ret_90d,
+        "ret_180d_pct": ret_180d,
+        "ret_250d_pct": ret_250d,
+        "ret_750d_pct": ret_750d,
+        "ret_since_start_pct": ret_since_start,
         "turnover_share_pct": round(float(crowding_s.iloc[-1]), 3),
         "crowding_percentile_3y": round(crowd_pct, 1),
         "ma20_breadth_pct": round(cur_ma20_b, 1),
@@ -171,10 +173,11 @@ def evaluate_sector_basket(
         "rrg_rs_ratio": round(float(rrg_df["rs_ratio"].dropna().iloc[-1]), 2) if not rrg_df["rs_ratio"].dropna().empty else 100.0,
         "rrg_rs_momentum": round(float(rrg_df["rs_momentum"].dropna().iloc[-1]), 2) if not rrg_df["rs_momentum"].dropna().empty else 100.0,
         "rrg_quadrant": quad,
-        "rrg_trail_ratio": [round(float(v), 2) for v in rrg_df["rs_ratio"].dropna().iloc[-750:].to_numpy()],
-        "rrg_trail_momentum": [round(float(v), 2) for v in rrg_df["rs_momentum"].dropna().iloc[-750:].to_numpy()],
-        "rs_history_dates": [d.strftime("%Y-%m-%d") for d in pd.to_datetime(rs_s.dropna().iloc[-tail_n:].index)],
-        "rs_history_values": [round(float(v), 2) for v in rs_s.dropna().iloc[-tail_n:].to_numpy()],
+        "rrg_trail_dates": [d.strftime("%Y-%m-%d") for d in pd.to_datetime(rrg_clean.index)],
+        "rrg_trail_ratio": [round(float(v), 2) for v in rrg_clean["rs_ratio"].to_numpy()],
+        "rrg_trail_momentum": [round(float(v), 2) for v in rrg_clean["rs_momentum"].to_numpy()],
+        "rs_history_dates": [d.strftime("%Y-%m-%d") for d in pd.to_datetime(rs_clean.index)],
+        "rs_history_values": [round(float(v), 2) for v in rs_clean.to_numpy()],
         "score": score,
         "signal": sig.value,
         "verdict": verdict,

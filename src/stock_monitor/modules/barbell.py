@@ -48,16 +48,16 @@ def evaluate_barbell_module(
     r_sc_tmp = build_indicator_reading(
         indicator_id="M5.31", name="Scissors", module="barbell", series=ret20_diff, unit="%", pct_window=win_pct, min_periods=min_p
     )
-    sc_pct = r_sc_tmp.percentile_3y or 50.0
+    sc_pct = 50.0 if r_sc_tmp.percentile_3y is None else float(r_sc_tmp.percentile_3y)
     if sc_pct >= th["scissors_extreme_percentile"]:
         sc_sig = SignalState.WARNING
-        sc_txt = f"Tech outpaced Dividend to {sc_pct:.0f}th pct extreme; high odds of mean-reverting rotation into Dividend."
+        sc_txt = f"Tech outpaced Dividend to {sc_pct:.0f}th pct extreme; elevated mean-reversion rotation odds toward Dividend."
     elif sc_pct <= (100.0 - th["scissors_extreme_percentile"]):
         sc_sig = SignalState.BULLISH_ENTRY
-        sc_txt = f"Tech deeply lagged Dividend ({sc_pct:.0f}th pct); elastic snap-back window favoring Hard Tech."
+        sc_txt = f"Tech deeply lagged Dividend ({sc_pct:.0f}th pct); contrarian rebalance window toward Hard Tech."
     else:
         sc_sig = SignalState.NEUTRAL_HOLD
-        sc_txt = f"20D Tech-Dividend scissors at {sc_pct:.0f}th pct (60D spread {cur_60_diff:+.1f}%)."
+        sc_txt = f"20D Tech-Dividend total-return scissors at {sc_pct:.0f}th pct (60D spread {cur_60_diff:+.1f}%)."
     r_scissors = build_indicator_reading(
         indicator_id="M5.31",
         name="Tech minus Dividend 20D / 60D Return Scissors",
@@ -102,7 +102,16 @@ def evaluate_barbell_module(
     ih_im_b_diff = float(smart_meta.get("ih_im_basis_spread", 0.0))
     tl_up = bool(smart_meta.get("tl_10d_up", False))
     im_ih_up = len(im_ih_ratio.dropna()) >= 20 and float(im_ih_ratio.iloc[-1]) > float(im_ih_ratio.iloc[-20:].mean())
-    compass_vote = "Growth / Small-Cap Tech" if (im_ih_up and not tl_up) else "Defensive / Large-Cap Dividend" if tl_up and not im_ih_up else "Balanced"
+    # 3-factor derivatives vote incorporating IM/IH relative trend, IH-IM annualized basis spread, and 30Y TL bond trend (Audit D5)
+    growth_votes = int(im_ih_up) + int(not tl_up) + int(ih_im_b_diff < 2.5)
+    def_votes = int(not im_ih_up) + int(tl_up) + int(ih_im_b_diff >= 5.0)
+    compass_vote = (
+        "Growth / Small-Cap Tech"
+        if growth_votes >= 2 and def_votes <= 1 and im_ih_up
+        else "Defensive / Large-Cap Dividend"
+        if def_votes >= 2
+        else "Balanced"
+    )
     r_compass = build_indicator_reading(
         indicator_id="M5.33",
         name="Futures Style Compass (IM/IH Ratio + Basis + 30Y TL)",
@@ -117,10 +126,14 @@ def evaluate_barbell_module(
     )
 
     # M5.34: Master 3D Cockpit & Barbell Regime Allocation Decision
-    b_sc = broad_card.score if broad_card.score is not None else 50.0
-    sm_sc = smart_card.score if smart_card.score is not None else 50.0
-    t_sc = tech_card.score if tech_card.score is not None else 50.0
-    d_sc = div_card.score if div_card.score is not None else 50.0
+    missing_mods = [
+        cid for cid, sc_obj in [("broad", broad_card), ("smart_money", smart_card), ("tech", tech_card), ("dividend", div_card)]
+        if sc_obj.score is None
+    ]
+    b_sc = 50.0 if broad_card.score is None else float(broad_card.score)
+    sm_sc = 50.0 if smart_card.score is None else float(smart_card.score)
+    t_sc = 50.0 if tech_card.score is None else float(tech_card.score)
+    d_sc = 50.0 if div_card.score is None else float(div_card.score)
     sys_env = 0.55 * b_sc + 0.45 * sm_sc
 
     is_double_kill = bool(smart_meta.get("is_double_kill", False))
@@ -134,19 +147,29 @@ def evaluate_barbell_module(
         w_tech = 5.0
         w_div = 20.0
         w_cash = 75.0
-        headline = "SYSTEMIC RISK-OFF: Stock-Bond Double-Kill / Liquidity Stress — Prioritize Cash & Short Bonds"
+        headline = "SYSTEMIC RISK-OFF: Stock-Bond Co-Drawdown / Liquidity Stress — Prioritize Cash & Short Bonds"
         notes.append("Cut overall equity exposure cap to 25%; park 75% in short-duration money/treasury ETFs.")
-        notes.append("Avoid leveraged Dip-Buying until CFFEX IM panic short-build subsides and stock-bond correlation normalizes.")
+        notes.append("Wait for IM futures panic short-build to subside and stock-bond correlation to normalize.")
         m_state = SignalState.BEARISH_EXIT
+    elif tmt_overcrowded and div_exit:
+        regime = RegimeAllocation.DUAL_OVERHEAT_DEFENSE
+        eq_cap = 40.0
+        w_tech = 15.0
+        w_div = 25.0
+        w_cash = 60.0
+        headline = "DUAL-LEG CAUTION: Both TMT Crowding & Dividend Exit Triggered — Raise Cash/Bond Buffer to 60%"
+        notes.append("Both Hard Tech (TMT crowding alert) and CSI Dividend (exit checklist triggered) face elevated risk; avoid rotating into an overextended leg.")
+        notes.append("Park 60% in short-duration Treasury/money-market buffer until crowding or valuation spreads reset.")
+        m_state = SignalState.WARNING
     elif tmt_overcrowded or (d_sc >= th["defense_tilt_score"] and (d_sc - t_sc >= 10.0) and not div_exit):
         regime = RegimeAllocation.DIVIDEND_DEFENSE
         eq_cap = 70.0
         w_tech = 15.0
         w_div = 55.0
         w_cash = 30.0
-        headline = "DEFENSIVE BARBELL TILT: Trim Overcrowded Tech & Overweight Dividend Low-Vol"
-        notes.append("Lock in Hard Tech profits while TMT crowding sits in the red danger zone; rotate proceeds into Dividend Defense.")
-        notes.append("Verify HSAHP premium to split Dividend allocation between onshore CSI Dividend and HK High-Dividend ETF.")
+        headline = "DEFENSIVE BARBELL TILT: Trim Overcrowded Tech & Overweight CSI Dividend"
+        notes.append("Trim Hard Tech exposure while TMT crowding sits in the red zone; tilt proceeds toward CSI Dividend.")
+        notes.append("Cross-check dual-listed A/H premium (HSAHP) when splitting onshore CSI Dividend vs HK High-Dividend ETF.")
         m_state = SignalState.WARNING if tmt_overcrowded else SignalState.BULLISH_ENTRY
     elif div_exit or (t_sc >= th["offense_tilt_score"] and (t_sc - d_sc >= 10.0) and not tmt_overcrowded):
         regime = RegimeAllocation.TECH_OFFENSE
@@ -154,10 +177,10 @@ def evaluate_barbell_module(
         w_tech = 55.0
         w_div = 25.0
         w_cash = 20.0
-        headline = "OFFENSIVE BARBELL TILT: Overweight Hard Tech Leaders (AI / Computing / Semiconductors)"
-        notes.append("Focus offensive capital on top RRG Leading/Improving tech ETFs while TMT crowding stays below 38.5%.")
+        headline = "OFFENSIVE BARBELL TILT: Overweight Hard Tech Leaders (Computing / CN Sub / Semiconductors)"
+        notes.append("Focus offensive capital on top RRG Leading/Improving tech baskets while TMT crowding stays below 38.5%.")
         if div_exit:
-            notes.append("Dividend exit checklist triggered (crowding/tight spread/cyclical trap); trim Dividend back to core floor.")
+            notes.append("Dividend exit checklist triggered (crowding/tight spread/commodity breakdown); trim Dividend back to core floor.")
         m_state = SignalState.BULLISH_ENTRY
     else:
         regime = RegimeAllocation.BALANCED_BARBELL
@@ -165,9 +188,9 @@ def evaluate_barbell_module(
         w_tech = 37.5
         w_div = 37.5
         w_cash = 25.0
-        headline = "BALANCED BARBELL REGIME: Equal Core Weight Across Hard Tech Offense & Dividend Defense"
-        notes.append("Maintain 37.5% Hard Tech ETFs + 37.5% Dividend Low-Vol ETFs + 25% Treasury/Cash buffer.")
-        notes.append("Rebalance counter-cyclically only when return scissors or sector crowding hits 90th+ percentile extremes.")
+        headline = "BALANCED BARBELL REGIME: Equal Core Weight Across Hard Tech Offense & CSI Dividend Defense"
+        notes.append("Maintain 37.5% Hard Tech ETFs + 37.5% CSI Dividend ETFs + 25% Treasury/Cash buffer.")
+        notes.append("Rebalance counter-cyclically when return scissors or sector crowding reaches 90th+ percentile extremes.")
         m_state = SignalState.NEUTRAL_HOLD
 
     cockpit_score = round(0.35 * sys_env + 0.35 * t_sc + 0.30 * d_sc, 2)
@@ -183,16 +206,30 @@ def evaluate_barbell_module(
             "regime": regime.value,
             "systemic_env_score": round(sys_env, 2),
             "weights": {"tech": w_tech, "dividend": w_div, "cash_bond": w_cash},
+            "triggers": {
+                "is_double_kill": is_double_kill,
+                "tmt_overcrowded": tmt_overcrowded,
+                "div_exit_triggered": div_exit,
+                "missing_modules": missing_mods,
+            },
         },
     )
 
-    # M5.35: Barbell Inverse-Volatility Risk-Parity Benchmark & Active Risk-Contribution Share
+    # M5.35: Barbell Inverse-Volatility Risk-Parity Benchmark & Exact Covariance-Aware Risk Contribution (Audit D6)
+    rho_20 = 0.0
     if not tech_close.empty and not div_close.empty:
-        vol_t_s = compute_realized_vol_ann(tech_close.pct_change(), 20)
-        vol_d_s = compute_realized_vol_ann(div_close.reindex(tech_close.index).ffill().pct_change(), 20)
+        t_rets = tech_close.pct_change()
+        d_rets = div_close.reindex(tech_close.index).ffill().pct_change()
+        vol_t_s = compute_realized_vol_ann(t_rets, 20)
+        vol_d_s = compute_realized_vol_ann(d_rets, 20)
         rp_tech_s = 100.0 * vol_d_s / safe_denom(vol_t_s + vol_d_s)
         cur_vt = float(vol_t_s.dropna().iloc[-1]) if not vol_t_s.dropna().empty else 30.0
         cur_vd = float(vol_d_s.dropna().iloc[-1]) if not vol_d_s.dropna().empty else 13.0
+        aligned_rets = pd.DataFrame({"t": t_rets, "d": d_rets}).dropna().iloc[-20:]
+        if len(aligned_rets) >= 10:
+            corr_val = float(aligned_rets["t"].corr(aligned_rets["d"]))
+            if not pd.isna(corr_val):
+                rho_20 = float(min(0.99, max(-0.99, corr_val)))
     else:
         rp_tech_s = pd.Series(dtype=float)
         cur_vt = 30.0
@@ -200,9 +237,12 @@ def evaluate_barbell_module(
 
     rp_tech_pct = 100.0 * cur_vd / max(1e-6, cur_vt + cur_vd)
     rp_div_pct = 100.0 - rp_tech_pct
-    risk_num_t = w_tech * cur_vt
-    risk_num_d = w_div * cur_vd
-    tech_risk_contrib = 100.0 * risk_num_t / max(1e-6, risk_num_t + risk_num_d)
+    # Exact Euler variance risk contribution on the equity risk sub-portfolio: RC_i = w_i * (Sigma w)_i / (w^T Sigma w)
+    cov_td = rho_20 * cur_vt * cur_vd
+    mrc_t = w_tech * (w_tech * (cur_vt ** 2) + w_div * cov_td)
+    mrc_d = w_div * (w_div * (cur_vd ** 2) + w_tech * cov_td)
+    port_var = max(1e-9, mrc_t + mrc_d)
+    tech_risk_contrib = float(min(100.0, max(0.0, 100.0 * mrc_t / port_var)))
     r_rp = build_indicator_reading(
         indicator_id="M5.35",
         name="Barbell Inverse-Vol Risk-Parity & Risk Budget Share",
@@ -214,11 +254,12 @@ def evaluate_barbell_module(
         signal=SignalState.WARNING if tech_risk_contrib >= 82.0 else SignalState.NEUTRAL_HOLD,
         interpretation=(
             f"Equal-risk equity split is {rp_tech_pct:.1f}% Tech / {rp_div_pct:.1f}% Dividend "
-            f"(Tech 20D vol {cur_vt:.1f}% vs Div {cur_vd:.1f}%; active Tech risk share={tech_risk_contrib:.1f}%)."
+            f"(Tech 20D vol {cur_vt:.1f}% vs Div {cur_vd:.1f}%, corr {rho_20:+.2f}; active Tech variance share={tech_risk_contrib:.1f}%)."
         ),
         extra={
             "tech_vol_20d_pct": round(cur_vt, 2),
             "dividend_vol_20d_pct": round(cur_vd, 2),
+            "equity_corr_20d": round(rho_20, 3),
             "risk_parity_tech_pct": round(rp_tech_pct, 2),
             "risk_parity_dividend_pct": round(rp_div_pct, 2),
             "active_tech_risk_contrib_pct": round(tech_risk_contrib, 2),
@@ -257,16 +298,17 @@ def _make_master_reading(
     interpretation: str,
     extra: dict[str, Any],
 ) -> IndicatorReading:
+    # Point-in-time synthesis score: never fabricate fake 3Y percentiles, Z-scores, or 0.0 deltas (Audit D5)
     return IndicatorReading(
         indicator_id=indicator_id,
         name=name,
         module=module,
         raw_value=raw_value,
         unit=unit,
-        percentile_3y=raw_value,
-        zscore_3y=round((raw_value - 50.0) / 15.0, 2),
-        delta_5d=0.0,
-        delta_20d=0.0,
+        percentile_3y=None,
+        zscore_3y=None,
+        delta_5d=None,
+        delta_20d=None,
         signal=signal,
         interpretation=interpretation,
         extra=extra,

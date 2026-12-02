@@ -15,12 +15,12 @@ ENTRIES_M1_M2: tuple[IndicatorDocSpec, ...] = (
         polarity="contrarian_value",
         unit="%",
         name=BiText(
-            zh="全A股债风险溢价 ERP（100/PE - 10Y国债）",
-            en="All-A Equity Risk Premium (ERP: 100/PE - CN10Y)",
+            zh="全A盈利收益率减10Y国债利差 ERP（100/PE - 10Y国债）",
+            en="All-A Earnings-Yield Spread / ERP (100/PE - CN10Y)",
         ),
         tagline=BiText(
-            zh="衡量股票相对无风险国债的长期估值赔率锚——越高代表股市越便宜、长期胜率越高。",
-            en="Long-horizon valuation odds of equities over risk-free government bonds; higher = cheaper equities.",
+            zh="衡量股票盈利收益率相对国债收益率的中长期估值背景锚——用于评估中长期条件赔率而非短线择时。",
+            en="Medium-to-long-horizon valuation backdrop comparing All-A earnings yield against 10Y sovereign yields.",
         ),
         data_source=BiText(
             zh="中证指数官网直连：中证全指(000985.CSI，5,100+成分股)逐日官方 PE_TTM + 中债10年期国债到期收益率(CN10Y，850日长周期)",
@@ -410,16 +410,16 @@ ENTRIES_M1_M2: tuple[IndicatorDocSpec, ...] = (
         polarity="sweet_spot",
         unit="%",
         name=BiText(
-            zh="融资买入占比、宽基ETF净流向 & 涨停炸板热度",
-            en="Margin Buy Ratio, Broad ETF Flow & Limit-Up / Broken-Board Heat",
+            zh="融资买入占比、融资净买额、宽基ETF份额流向 & 炸板率",
+            en="Margin Buy Ratio, Margin Net Buy, Broad ETF Share Flow & Broken-Board Rate",
         ),
         tagline=BiText(
-            zh="刻画散户杠杆游资情绪温度计——看两融加杠杆速度与打板接力赚钱/亏钱效应。",
-            en="Retail leverage & speculative sentiment gauge combining margin buying share and limit-up failure rate.",
+            zh="分列两融杠杆交易热度、宽基ETF真实份额申赎金额（亿元）与当日涨停炸板率。",
+            en="Separately tracks margin purchase ratio/net buy (100M RMB), broad ETF share net creation (100M RMB), and broken limit-up rate.",
         ),
         data_source=BiText(
-            zh="沪深京两融每日融资买入额(东方财富数据中心) + 腾讯全A涨停家数、触及涨停家数与炸板率",
-            en="Daily SSE/SZSE margin purchase amount + All-A sealed limit-up vs broken limit-up counts",
+            zh="东方财富两融数据中心(RZMRE/RZJME，T+1因果对齐) + 腾讯核心宽基ETF流通份额变动 + 腾讯全A涨跌停实时截面",
+            en="EastMoney SSE/SZSE Margin disclosures (T+1 causal) + Tencent Broad ETF share changes + Live All-A limit-up cross-section",
         ),
         meaning=BiText(
             zh=(
@@ -1006,16 +1006,15 @@ ENTRIES_M1_M2: tuple[IndicatorDocSpec, ...] = (
             zh=(
                 "港股与离岸市场没有涨跌停限制且直接反映全球宏观基金对中国资产的态度：\n"
                 "• **离岸人民币（USD/CNH 下降 = 人民币升值）**：人民币升值往往伴随外资回流大盘核心资产与港股科技；\n"
-                "• **恒生科技（HSTECH）与 A50 期货**：常在 A 股开盘前或休市期间率先反映重磅政策与海外映射，形成高胜率的跨市场先行指标。"
+                "• **恒生科技（HSTECH）与 A50 期货**：按港交所 16:00 与新交所 17:00 收盘时间戳严格因果对齐（15:00 决策截面绝不前视），主卡展示与模块计分统一采用 5 日离岸合成收益率。"
             ),
             en=(
-                "Offshore China assets price global institutional flows without onshore trading halts: RMB appreciation (falling USD/CNH) paired with "
-                "outperforming SGX A50 and Hang Seng Tech provides a reliable leading indicator for onshore risk appetite."
+                "Offshore China assets enforce HKEX 16:00 and SGX 17:00 UTC causal cutoffs (no 15:00 lookahead), scoring and displaying the unified 5D offshore return composite."
             ),
         ),
         formula=BiText(
-            zh="Offshore_Composite_5D (%) = 0.40 × Ret_5D(A50) + 0.35 × Ret_5D(HSTECH) - 0.25 × [ 3.0 × Ret_5D(USDCNH) ]",
-            en="Offshore_Composite_5D (%) = 0.40 × Ret_5D(A50) + 0.35 × Ret_5D(HSTECH) - 0.25 × [ 3.0 × Ret_5D(USDCNH) ]",
+            zh="Offshore_Composite_5D (%) = 0.60 × Ret_5D(HSTECH) + 0.40 × Ret_5D(A50)   (辅助监控 USD/CNH 汇率水平)",
+            en="Offshore_Composite_5D (%) = 0.60 × Ret_5D(HSTECH) + 0.40 × Ret_5D(A50)   (paired with USD/CNH level)",
         ),
         signals=SignalPlaybook(
             bullish=BiText(

@@ -482,12 +482,12 @@ ENTRIES_M3_M6: tuple[IndicatorDocSpec, ...] = (
         polarity="contrarian_value",
         unit="%",
         name=BiText(
-            zh="中证红利股息率减 10Y / 30Y 国债双利差",
-            en="CSI Dividend Yield minus CN10Y & CN30Y Sovereign Bond Spreads",
+            zh="中证红利实现股息率减 10Y / 30Y 国债双利差",
+            en="CSI Dividend Realized Yield minus CN10Y & CN30Y Sovereign Spreads",
         ),
         tagline=BiText(
-            zh="险资（保险长钱 OCI 账户）配置红利股的底层定价锚——股息率比长债高得越多，长线托底买盘越硬核。",
-            en="Core pricing anchor for Chinese insurance/pension OCI allocations: excess dividend yield over 10Y and 30Y sovereign bonds.",
+            zh="长期红利配置的估值锚——基于中证红利全收益与价格指数反推实现分红点数收益率（较成分股静态公布值存在约10bp调样差异）。",
+            en="Valuation anchor comparing trailing 244-session realized cash dividend yield (from H00922 vs 000922) against 10Y/30Y Treasury yields.",
         ),
         data_source=BiText(
             zh="中证指数官网直连：中证红利全收益(H00922) ÷ 价格指数(000922) 精确解算近244日实现股息率(TTM) - 中债10Y/30Y国债收益率",
@@ -1353,11 +1353,11 @@ ENTRIES_M3_M6: tuple[IndicatorDocSpec, ...] = (
         formula=BiText(
             zh=(
                 "RiskParity_Tech_Share (%) = 100 × Vol_Div_20D / (Vol_Tech_20D + Vol_Div_20D)\n"
-                "Active_Tech_Risk_Contrib (%) = 100 × (W_Tech × Vol_Tech_20D) / (W_Tech × Vol_Tech_20D + W_Div × Vol_Div_20D)"
+                "Active_Tech_Risk_Contrib (%) = 100 × [ W_T (W_T σ_T² + W_D ρ_{T,D} σ_T σ_D) ] / (W_T² σ_T² + W_D² σ_D² + 2 W_T W_D ρ_{T,D} σ_T σ_D)"
             ),
             en=(
                 "RiskParity_Tech_Share (%) = 100 × Vol_Div_20D / (Vol_Tech_20D + Vol_Div_20D)\n"
-                "Active_Tech_Risk_Contrib (%) = 100 × (W_Tech × Vol_Tech_20D) / (W_Tech × Vol_Tech_20D + W_Div × Vol_Div_20D)"
+                "Active_Tech_Risk_Contrib (%) = 100 × [ W_T (W_T σ_T² + W_D ρ_{T,D} σ_T σ_D) ] / (W_T² σ_T² + W_D² σ_D² + 2 W_T W_D ρ_{T,D} σ_T σ_D)"
             ),
         ),
         signals=SignalPlaybook(
@@ -1456,12 +1456,12 @@ ENTRIES_M3_M6: tuple[IndicatorDocSpec, ...] = (
         polarity="momentum_up",
         unit="price",
         name=BiText(
-            zh="模块6B：自选个股“大盘 × 板块 × 个股”三级共振与 2倍ATR 吊灯止损",
-            en="Module 6B: Individual Stock 3-Level Resonance & 2×ATR Chandelier Stop-Loss",
+            zh="模块6B：自选个股“大盘 × 板块 × 个股”三级共振与 2×ATR 人民币波动参考位",
+            en="Module 6B: Individual Stock 3-Level Resonance & Unadjusted RMB 2×ATR Volatility Reference",
         ),
         tagline=BiText(
-            zh="杜绝“看对板块却买到后排跟跌股”与“浮盈变深套”——用三级过滤锁定真龙头，并给出精确到分的动态移动止损价。",
-            en=" Evaluates watchlist equities across Macro × Parent Sector Crowding × Stock Excess Alpha, paired with a dynamic 2×ATR trailing stop.",
+            zh="趋势与超额收益基于复权序列计算，而现价、ATR 与 2×ATR 波动参考位严格还原至当日真实人民币交易价格尺度。",
+            en="Computes trend/alpha on backward-adjusted series while scaling Close, ATR, and 2×ATR volatility reference strictly to unadjusted RMB trading prices.",
         ),
         data_source=BiText(
             zh="模块一大盘评分 + 所属父板块拥挤度分位与走势 + 个股后复权均线/LLT/右偏RSRS/真实波幅ATR({atr_window})",

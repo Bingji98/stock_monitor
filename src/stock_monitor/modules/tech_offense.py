@@ -36,24 +36,25 @@ def evaluate_tech_offense_module(
     # 1. Evaluate all Barbell Offense baskets (Semiconductor, Computing/Optical, AI, + any opted-in offense sector)
     offense_specs = provider.universe.list_assets(barbell_role=BarbellRole.OFFENSE, include_in_barbell=True)
     sub_diags = [evaluate_sector_basket(sp, provider, cfg) for sp in offense_specs]
-    sub_diags_sorted = sorted(sub_diags, key=lambda d: float(d.get("score") or 0.0), reverse=True)
+    sub_diags_sorted = sorted(sub_diags, key=lambda d: 0.0 if d.get("score") is None else float(d["score"]), reverse=True)
 
-    # Synthesize equal-weighted Hard Tech Composite index from offense baskets
-    comp_closes: list[pd.Series] = []
-    comp_highs: list[pd.Series] = []
-    comp_lows: list[pd.Series] = []
+    # Synthesize daily equal-weighted Hard Tech Composite index without start-date weight drift (Audit D8)
+    basket_rets: list[pd.Series] = []
+    rel_highs: list[pd.Series] = []
+    rel_lows: list[pd.Series] = []
     for sp in offense_specs:
         b = provider.get_asset_bars(sp.symbol, price_mode="adj_bwd")
         if not b.empty:
-            norm_f = 1000.0 / float(b["close"].iloc[0])
-            comp_closes.append(b["close"] * norm_f)
-            comp_highs.append(b["high"] * norm_f)
-            comp_lows.append(b["low"] * norm_f)
+            bc = b["close"].astype(float)
+            basket_rets.append(bc.pct_change())
+            rel_highs.append(b["high"].astype(float) / safe_denom(bc))
+            rel_lows.append(b["low"].astype(float) / safe_denom(bc))
 
-    if comp_closes:
-        tech_close = pd.concat(comp_closes, axis=1).mean(axis=1)
-        tech_high = pd.concat(comp_highs, axis=1).mean(axis=1)
-        tech_low = pd.concat(comp_lows, axis=1).mean(axis=1)
+    if basket_rets:
+        eq_ret = pd.concat(basket_rets, axis=1).mean(axis=1).fillna(0.0)
+        tech_close = 1000.0 * (1.0 + eq_ret).cumprod()
+        tech_high = tech_close * pd.concat(rel_highs, axis=1).mean(axis=1).reindex(tech_close.index).fillna(1.0)
+        tech_low = tech_close * pd.concat(rel_lows, axis=1).mean(axis=1).reindex(tech_close.index).fillna(1.0)
     else:
         tech_close = pd.Series(dtype=float)
         tech_high = pd.Series(dtype=float)
@@ -298,7 +299,7 @@ def evaluate_tech_offense_module(
     else:
         vpc_s = pd.Series(dtype=float)
     cur_vpc = float(vpc_s.dropna().iloc[-1]) if not vpc_s.dropna().empty else 0.0
-    sub_rets_20d = [float(d.get("ret_20d_pct") or 0.0) for d in sub_diags]
+    sub_rets_20d = [0.0 if d.get("ret_20d_pct") is None else float(d["ret_20d_pct"]) for d in sub_diags]
     sub_disp_20d = float(np.std(sub_rets_20d)) if len(sub_rets_20d) >= 2 else 0.0
     tech_up_20d = len(tech_close) >= 21 and float(tech_close.iloc[-1]) > float(tech_close.iloc[-21])
     if cur_vpc >= 0.35 and tech_up_20d:

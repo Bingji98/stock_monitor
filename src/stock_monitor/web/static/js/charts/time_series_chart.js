@@ -3,7 +3,7 @@
  * Powers `#scissors-chart` (Hard Tech minus Dividend 20D Spread) and any future 1D series chart.
  */
 
-import { mountInteractiveChart, nearestIndexOnX } from "../chart_engine.js?v=mod5";
+import { mountInteractiveChart, nearestIndexOnX } from "../chart_engine.js?v=mod6";
 import { el, fmtNum, fmtSigned, resolveSessionDate, svgEl } from "../dom.js";
 
 /**
@@ -18,6 +18,7 @@ export function renderTimeSeriesChart(host, opts) {
     baselineValue = 0,
     summaryText = "",
     hintText = "",
+    seriesDates = [],
     availableDates = [],
     selectedAsOf = "",
     L,
@@ -73,7 +74,9 @@ export function renderTimeSeriesChart(host, opts) {
       // Start / Mid / End X-axis session date labels
       const tickIndices = values.length >= 3 ? [0, Math.floor((values.length - 1) / 2), values.length - 1] : [0];
       tickIndices.forEach((idx) => {
-        const dt = resolveSessionDate(idx, values.length, availableDates, selectedAsOf);
+        const dt = (seriesDates && seriesDates.length === values.length)
+          ? seriesDates[idx]
+          : resolveSessionDate(idx, values.length, availableDates, selectedAsOf);
         if (!dt) return;
         const anchor = idx === 0 ? "start" : (idx === values.length - 1 ? "end" : "middle");
         const dTxt = svgEl("text", { x: sx(idx).toFixed(1), y: H - 10, fill: "#94a3b8", "font-size": "10", "text-anchor": anchor });
@@ -122,7 +125,9 @@ export function renderTimeSeriesChart(host, opts) {
 
     describeHit(hit, isPinned) {
       const [px, py] = pxPts[hit.ptIdx];
-      const dtStr = resolveSessionDate(hit.ptIdx, values.length, availableDates, selectedAsOf);
+      const dtStr = (seriesDates && seriesDates.length === values.length)
+        ? seriesDates[hit.ptIdx]
+        : resolveSessionDate(hit.ptIdx, values.length, availableDates, selectedAsOf);
       const posTag = hit.ptIdx === values.length - 1 ? ` (${L.tipLatest})` : (hit.ptIdx === 0 ? ` (${L.tipStart})` : "");
       return formatTooltip({
         ptIdx: hit.ptIdx,
@@ -142,7 +147,10 @@ export function renderTimeSeriesChart(host, opts) {
 export function renderScissorsChart(host, barbellMod, ctx) {
   const { L, lookbackWin, availableDates, selectedAsOf } = ctx;
   const m31 = (barbellMod.readings || []).find((r) => r.indicator_id === "M5.31");
-  const vals = ((m31 && m31.extra && m31.extra.history_values) || []).slice(-lookbackWin);
+  const allVals = (m31 && m31.extra && m31.extra.history_values) || [];
+  const allDates = (m31 && m31.extra && m31.extra.history_dates) || [];
+  const vals = allVals.slice(-lookbackWin);
+  const sDates = allDates.length === allVals.length ? allDates.slice(-lookbackWin) : [];
   if (!vals.length) {
     host.replaceChildren();
     return;
@@ -155,6 +163,7 @@ export function renderScissorsChart(host, barbellMod, ctx) {
 
   renderTimeSeriesChart(host, {
     values: vals,
+    seriesDates: sDates,
     unit: "%",
     lineColor: "#f59e0b",
     fillColor: "rgba(245, 158, 11, 0.12)",

@@ -59,21 +59,22 @@ def evaluate_broad_market_module(provider: MarketDataProvider, cfg: AppConfig) -
     erp_pct = r_erp.percentile_3y
     pe_max_bull = float(th.get("pe_bullish_max_pct", 45.0))
     if erp_pct is not None:
+        pe_disp = 0.0 if cur_pe is None else cur_pe
         if erp_pct >= th["erp_bullish_pct"] and (pe_pct is None or pe_pct <= pe_max_bull):
             erp_sig = SignalState.BULLISH_ENTRY
             erp_txt = (
-                f"Dual valuation cheap: ERP at {erp_pct:.0f}th pct & All-A PE {cur_pe or 0.0:.2f}x "
-                f"({pe_pct if pe_pct is not None else 0.0:.0f}th pct <= {pe_max_bull:.0f}%); high strategic odds."
+                f"Dual valuation cheap: Earnings-Yield Spread (ERP) at {erp_pct:.0f}th pct & All-A PE {pe_disp:.2f}x "
+                f"({pe_pct if pe_pct is not None else 0.0:.0f}th pct <= {pe_max_bull:.0f}%); favorable medium-term odds."
             )
         elif erp_pct >= th["erp_bullish_pct"] and pe_pct is not None and pe_pct > pe_max_bull:
             erp_sig = SignalState.NEUTRAL_HOLD
             erp_txt = (
-                f"ERP wide ({erp_pct:.0f}th pct) on low CN10Y yields, but All-A PE {cur_pe or 0.0:.2f}x sits at "
+                f"ERP wide ({erp_pct:.0f}th pct) on low CN10Y yields, but All-A PE {pe_disp:.2f}x sits at "
                 f"{pe_pct:.0f}th pct (>{pe_max_bull:.0f}%); hold rather than bottom-fish."
             )
         elif erp_pct <= th["erp_bearish_pct"]:
             erp_sig = SignalState.BEARISH_EXIT
-            erp_txt = f"ERP compressed ({erp_pct:.0f}th pct, PE {cur_pe or 0.0:.2f}x); poor equity risk-reward vs bonds."
+            erp_txt = f"ERP compressed ({erp_pct:.0f}th pct, PE {pe_disp:.2f}x); thin equity valuation cushion vs bonds."
         else:
             erp_sig = SignalState.NEUTRAL_HOLD
             pe_note = f", All-A PE {cur_pe:.2f}x ({pe_pct:.0f}th pct)" if (cur_pe is not None and pe_pct is not None) else ""

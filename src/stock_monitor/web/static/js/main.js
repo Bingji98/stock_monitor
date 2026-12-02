@@ -3,12 +3,12 @@
  * Orchestrates API sync, state, i18n, and delegates all visual graphics to `js/charts/*`.
  */
 
-import { renderRRGChart } from "./charts/rrg_chart.js?v=mod5";
-import { renderInteractiveSparkline } from "./charts/sparkline_chart.js?v=mod5";
-import { renderScissorsChart } from "./charts/time_series_chart.js?v=mod5";
+import { renderRRGChart } from "./charts/rrg_chart.js?v=mod6";
+import { renderInteractiveSparkline } from "./charts/sparkline_chart.js?v=mod6";
+import { renderScissorsChart } from "./charts/time_series_chart.js?v=mod6";
 import { el, fmtNum, fmtSigned, scoreColor } from "./dom.js";
-import { I18N, WINDOW_VALUES } from "./i18n.js?v=mod5";
-import { applyDocumentLang, bindLangSwitcher, getLang } from "./lang.js?v=mod5";
+import { I18N, WINDOW_VALUES } from "./i18n.js?v=mod6";
+import { applyDocumentLang, bindLangSwitcher, getLang } from "./lang.js?v=mod6";
 
 let currentPayload = null;
 let availableDates = [];
@@ -29,20 +29,20 @@ function sigText(sig) {
 
 function getWinRet(item) {
   if (lookbackWin === 7) return item.ret_7d_pct;
-  if (lookbackWin === 90) return item.ret_90d_pct !== undefined ? item.ret_90d_pct : item.ret_60d_pct;
-  if (lookbackWin === 180) return item.ret_180d_pct !== undefined ? item.ret_180d_pct : item.ret_60d_pct;
-  if (lookbackWin === 250) return item.ret_250d_pct !== undefined ? item.ret_250d_pct : item.ret_60d_pct;
-  if (lookbackWin === 750) return item.ret_750d_pct !== undefined ? item.ret_750d_pct : item.ret_60d_pct;
+  if (lookbackWin === 90) return item.ret_90d_pct !== undefined ? item.ret_90d_pct : null;
+  if (lookbackWin === 180) return item.ret_180d_pct !== undefined ? item.ret_180d_pct : null;
+  if (lookbackWin === 250) return item.ret_250d_pct !== undefined ? item.ret_250d_pct : null;
+  if (lookbackWin === 750) return item.ret_750d_pct !== undefined ? item.ret_750d_pct : null;
   return item.ret_30d_pct !== undefined ? item.ret_30d_pct : item.ret_20d_pct;
 }
 
 function getReadingDelta(r) {
   const ex = r.extra || {};
   if (lookbackWin === 7) return ex.delta_7d;
-  if (lookbackWin === 90) return ex.delta_90d !== undefined ? ex.delta_90d : ex.delta_60d;
-  if (lookbackWin === 180) return ex.delta_180d !== undefined ? ex.delta_180d : ex.delta_60d;
-  if (lookbackWin === 250) return ex.delta_250d !== undefined ? ex.delta_250d : ex.delta_60d;
-  if (lookbackWin === 750) return ex.delta_750d !== undefined ? ex.delta_750d : ex.delta_60d;
+  if (lookbackWin === 90) return ex.delta_90d !== undefined ? ex.delta_90d : null;
+  if (lookbackWin === 180) return ex.delta_180d !== undefined ? ex.delta_180d : null;
+  if (lookbackWin === 250) return ex.delta_250d !== undefined ? ex.delta_250d : null;
+  if (lookbackWin === 750) return ex.delta_750d !== undefined ? ex.delta_750d : null;
   return ex.delta_30d !== undefined ? ex.delta_30d : r.delta_20d;
 }
 
@@ -324,8 +324,11 @@ function renderModuleIndicators(mod) {
     );
     card.appendChild(valRow);
 
-    const hist = ((r.extra && r.extra.history_values) || []).slice(-lookbackWin);
-    card.appendChild(renderInteractiveSparkline(r, hist, chartCtx));
+    const allHist = (r.extra && r.extra.history_values) || [];
+    const allDates = (r.extra && r.extra.history_dates) || [];
+    const hist = allHist.slice(-lookbackWin);
+    const sDates = allDates.length === allHist.length ? allDates.slice(-lookbackWin) : [];
+    card.appendChild(renderInteractiveSparkline(r, hist, chartCtx, sDates));
     card.appendChild(el("p", "ind-interp", r.interpretation));
     host.appendChild(card);
   });
