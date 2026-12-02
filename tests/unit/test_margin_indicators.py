@@ -192,3 +192,35 @@ def test_m1_11_and_m3_25_and_stock_margin_diagnostics(tmp_path: Path) -> None:
     assert "融资" in zh_m25["name"] and "融资" in zh_m25["interpretation"]
     cat_zh = render_catalog(cfg, lang="zh", snapshot_dict=zh_snap)
     assert cat_zh["core_indicator_count"] == 42
+
+
+def test_incremental_equity_margin_auto_backfills_cold_symbols_and_handles_omitted_optional_keys(tmp_path: Path) -> None:
+    """Verify cold symbols (<250 rows) trigger 1350-day backfill even at lmt=2 and omitted RZJME/RZMRE keys do not crash."""
+    from unittest.mock import MagicMock
+    from stock_monitor.data.sources.live_source import LiveMarketSource
+
+    store = SQLiteStore(tmp_path / "mrg_cold.db")
+    store.init_schema()
+    src = LiveMarketSource(lookback_bars=850)
+    captured_urls: list[str] = []
+
+    def _fake_get(_c: object, url: str, retries: int = 2) -> MagicMock:
+        captured_urls.append(url)
+        resp = MagicMock()
+        # Intentionally omit RZMRE & RZJME keys to test pandas 3.x Series fallback safety!
+        resp.json.return_value = {
+            "result": {
+                "pages": 1,
+                "data": [{"DATE": "2026-12-01 00:00:00", "SCODE": "300308", "RZYE": 1.65e10, "RZYEZB": 3.01}],
+            }
+        }
+        return resp
+
+    src._get_with_retry = _fake_get  # type: ignore[method-assign]
+    src._ingest_equity_margin(MagicMock(), store, ["300308.SZ"], lmt=2)
+    assert len(captured_urls) == 1
+    assert "2023-" in captured_urls[0]  # 1350-day full backfill triggered automatically for cold symbol!
+    eq_m = store.read_margin_equities(["300308.SZ"])
+    assert len(eq_m) == 1
+    assert float(eq_m.iloc[0]["rzyezb_pct"]) == pytest.approx(3.01)
+    assert pd.isna(eq_m.iloc[0]["rzjme_yi"])

@@ -1419,8 +1419,10 @@ class LiveMarketSource:
         trin_s = ((adv_s.clip(lower=1) / dec_s.clip(lower=1)) / (amt_up_s / amt_dn_s)).clip(lower=0.35, upper=3.5)
 
         m_rows: list[dict[str, Any]] = []
-        m_pg_size = 50 if lmt <= 40 else 500
-        m_pages = 1 if lmt <= 40 else 3
+        existing_m_mkt_cnt = len(store.read_margin_market())
+        need_full_m_mkt = lmt > 40 or existing_m_mkt_cnt < 250
+        m_pg_size = 500 if need_full_m_mkt else 50
+        m_pages = 3 if need_full_m_mkt else 1
         for pn in range(1, m_pages + 1):
             try:
                 url = (
@@ -1447,9 +1449,11 @@ class LiveMarketSource:
             mkt_on_pub = tot_amt_s.reindex(mdf.index)
             margin_raw = 100.0 * rzmre_pub / mkt_on_pub.replace(0.0, np.nan)
             margin_pct_s = margin_raw.reindex(idx_dates).ffill().clip(lower=4.0, upper=16.0)
-            ltsz = pd.to_numeric(mdf["LTSZ"], errors="coerce").reindex(idx_dates).ffill()
+            ltsz_col = mdf["LTSZ"] if "LTSZ" in mdf.columns else pd.Series(np.nan, index=mdf.index)
+            rzjme_col = mdf["RZJME"] if "RZJME" in mdf.columns else pd.Series(np.nan, index=mdf.index)
+            ltsz = pd.to_numeric(ltsz_col, errors="coerce").reindex(idx_dates).ffill()
             ff_turn_s = (100.0 * tot_mkt / ltsz.replace(0.0, np.nan)).clip(lower=0.8, upper=8.5)
-            margin_net_s = pd.to_numeric(mdf.get("RZJME", np.nan), errors="coerce").reindex(idx_dates).ffill() / 1e8
+            margin_net_s = pd.to_numeric(rzjme_col, errors="coerce").reindex(idx_dates).ffill() / 1e8
 
             if "RZYE" in mdf.columns and "RZYEZB" in mdf.columns:
                 mm_df = pd.DataFrame(
@@ -1458,8 +1462,8 @@ class LiveMarketSource:
                         "rzye_yi": pd.to_numeric(mdf["RZYE"], errors="coerce").to_numpy() / 1e8,
                         "rzyezb_pct": pd.to_numeric(mdf["RZYEZB"], errors="coerce").to_numpy(),
                         "rzmre_yi": rzmre_pub.to_numpy() / 1e8,
-                        "rzjme_yi": pd.to_numeric(mdf.get("RZJME", 0.0), errors="coerce").fillna(0.0).to_numpy() / 1e8,
-                        "ltsz_yi": pd.to_numeric(mdf.get("LTSZ", np.nan), errors="coerce").to_numpy() / 1e8,
+                        "rzjme_yi": pd.to_numeric(rzjme_col, errors="coerce").fillna(0.0).to_numpy() / 1e8,
+                        "ltsz_yi": pd.to_numeric(ltsz_col, errors="coerce").to_numpy() / 1e8,
                     }
                 ).dropna(subset=["rzye_yi", "rzyezb_pct"])
                 if not mm_df.empty:
@@ -1610,15 +1614,29 @@ class LiveMarketSource:
         if not code_to_sym:
             return
 
-        cal_days = max(18, int(lmt * 1.65) + 12) if lmt < self.lookback_bars else 1350
-        cutoff_dt = (datetime.now(_CST).date() - timedelta(days=cal_days)).isoformat()
-        codes_sorted = sorted(code_to_sym.keys())
+        # Split symbols into warm (>=250 stored rows) vs cold/newly-added (<250 rows) so incremental syncs auto-backfill new tickers
+        ex_eq_m = store.read_margin_equities(list(code_to_sym.values()))
+        sym_counts = ex_eq_m["symbol"].value_counts().to_dict() if not ex_eq_m.empty else {}
+        inc_days = max(18, int(lmt * 1.65) + 12)
+        warm_codes: list[str] = []
+        cold_codes: list[str] = []
+        for c_part, full_sym in sorted(code_to_sym.items()):
+            if lmt < self.lookback_bars and int(sym_counts.get(full_sym, 0)) >= 250:
+                warm_codes.append(c_part)
+            else:
+                cold_codes.append(c_part)
 
-        # Chunk into groups of <=16 tickers so URL length stays compact and EastMoney responds in ~0.3s
-        chunks = [codes_sorted[i : i + 16] for i in range(0, len(codes_sorted), 16)]
+        today_d = datetime.now(_CST).date()
+        work_jobs: list[tuple[list[str], str]] = []
+        for grp, c_days in ((warm_codes, inc_days), (cold_codes, 1350)):
+            if grp:
+                cut_s = (today_d - timedelta(days=c_days)).isoformat()
+                for i in range(0, len(grp), 16):
+                    work_jobs.append((grp[i : i + 16], cut_s))
         out_rows: list[dict[str, Any]] = []
 
-        def _fetch_chunk(code_chunk: list[str]) -> list[dict[str, Any]]:
+        def _fetch_chunk(job: tuple[list[str], str]) -> list[dict[str, Any]]:
+            code_chunk, cutoff_dt = job
             in_str = ",".join(f'"{c}"' for c in code_chunk)
             base_url = (
                 "https://datacenter-web.eastmoney.com/api/data/v1/get?"
@@ -1644,9 +1662,10 @@ class LiveMarketSource:
                 pass
             return chunk_data
 
-        with ThreadPoolExecutor(max_workers=min(4, len(chunks))) as pool:
-            for batch_rows in pool.map(_fetch_chunk, chunks):
-                out_rows.extend(batch_rows)
+        if work_jobs:
+            with ThreadPoolExecutor(max_workers=min(4, len(work_jobs))) as pool:
+                for batch_rows in pool.map(_fetch_chunk, work_jobs):
+                    out_rows.extend(batch_rows)
 
         if not out_rows:
             return
@@ -1657,14 +1676,17 @@ class LiveMarketSource:
         df = df.dropna(subset=["symbol"]).copy()
         if df.empty:
             return
+        zb_col = df["RZYEZB"] if "RZYEZB" in df.columns else pd.Series(np.nan, index=df.index)
+        mre_col = df["RZMRE"] if "RZMRE" in df.columns else pd.Series(np.nan, index=df.index)
+        jme_col = df["RZJME"] if "RZJME" in df.columns else pd.Series(np.nan, index=df.index)
         eq_m_out = pd.DataFrame(
             {
                 "symbol": df["symbol"].to_numpy(),
                 "trade_date": pd.to_datetime(df["DATE"]).dt.strftime("%Y-%m-%d").to_numpy(),
                 "rzye_yi": pd.to_numeric(df["RZYE"], errors="coerce").to_numpy() / 1e8,
-                "rzyezb_pct": pd.to_numeric(df.get("RZYEZB", np.nan), errors="coerce").to_numpy(),
-                "rzmre_yi": pd.to_numeric(df.get("RZMRE", np.nan), errors="coerce").to_numpy() / 1e8,
-                "rzjme_yi": pd.to_numeric(df.get("RZJME", np.nan), errors="coerce").to_numpy() / 1e8,
+                "rzyezb_pct": pd.to_numeric(zb_col, errors="coerce").to_numpy(),
+                "rzmre_yi": pd.to_numeric(mre_col, errors="coerce").to_numpy() / 1e8,
+                "rzjme_yi": pd.to_numeric(jme_col, errors="coerce").to_numpy() / 1e8,
             }
         ).dropna(subset=["rzye_yi"])
         eq_m_out = eq_m_out.drop_duplicates(subset=["symbol", "trade_date"], keep="first")
