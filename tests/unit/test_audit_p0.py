@@ -125,7 +125,7 @@ def test_a2_incremental_sync_preserves_older_historical_rows_unchanged(tmp_path:
                     "free_float_mv": 2.0e11,
                     "adj_factor": 1.0,
                     "is_st": 0,
-                    "is_suspended": 0,
+                    "volume": 5.0e7,
                     "listed_days": 999,
                 }
             )
@@ -282,7 +282,7 @@ def test_d1_csi_dividend_uses_official_index_and_total_return_without_4stock_hij
                     "free_float_mv": 3.0e11,
                     "adj_factor": 1.0,
                     "is_st": 0,
-                    "is_suspended": 0,
+                    "volume": 5.0e7,
                     "listed_days": 999,
                 }
             )
@@ -334,7 +334,7 @@ def test_d3_watchlist_stock_reports_unadjusted_rmb_price_and_stop_scale(tmp_path
                 "free_float_mv": 4.2e11,
                 "adj_factor": adj_factor,
                 "is_st": 0,
-                "is_suspended": 0,
+                "volume": 5.0e7,
                 "listed_days": 999,
             }
         )

@@ -15,6 +15,11 @@ from stock_monitor.domain.universe import AssetSpec
 from stock_monitor.operators.breadth import compute_pct_above_ma
 
 
+_TOTAL_RETURN_INDEX_MAP: dict[str, str] = {
+    "000922.CSI": "H00922.CSI",
+}
+
+
 class MarketDataProvider:
     """Provides clean canonical panels to indicator modules without exposing upstream scrapers."""
 
@@ -63,8 +68,19 @@ class MarketDataProvider:
             if not eq.empty:
                 return self._format_equity_df(eq, price_mode=price_mode)
 
-        # 2. Check index_bars (benchmarks, ETFs, or pre-indexed baskets)
+        # 2. Check index_bars (benchmarks, ETFs, or official indices; use Total-Return series in adj_bwd mode when available)
         idx_df = self._clip_col(self.store.read_index_bars([symbol]))
+        if price_mode == "adj_bwd" and symbol in _TOTAL_RETURN_INDEX_MAP:
+            tr_df = self._clip_col(self.store.read_index_bars([_TOTAL_RETURN_INDEX_MAP[symbol]]))
+            if not tr_df.empty:
+                tr_indexed = tr_df.set_index("trade_date").sort_index()
+                if not idx_df.empty:
+                    p_indexed = idx_df.set_index("trade_date").sort_index()
+                    for col in ("amount", "pe_ttm", "div_yield_ttm", "ma20_breadth_pct", "ma60_breadth_pct"):
+                        if col in p_indexed.columns and (col not in tr_indexed.columns or tr_indexed[col].isna().all()):
+                            tr_indexed[col] = p_indexed[col].reindex(tr_indexed.index)
+                return tr_indexed
+
         if not idx_df.empty and (spec is None or spec.asset_class != AssetClass.SECTOR_BASKET or not spec.members):
             return idx_df.set_index("trade_date").sort_index()
 

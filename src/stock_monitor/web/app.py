@@ -106,6 +106,20 @@ def create_app(
     universe = UniverseStore(cfg, store)
     engine = DashboardEngine(cfg=cfg, store=store, universe=universe)
     scenarios = engine.available_scenarios()
+    demo_engines: dict[str, DashboardEngine] = {}
+
+    def _get_demo_engine(scen: str) -> DashboardEngine:
+        d_eng = demo_engines.get(scen)
+        if d_eng is None:
+            demo_db = resolved_db.with_name(f"{resolved_db.stem}_demo_{scen}.db")
+            d_store = SQLiteStore(demo_db)
+            d_store.init_schema()
+            d_eng = DashboardEngine(cfg=cfg, store=d_store, universe=universe)
+            demo_engines[scen] = d_eng
+        return d_eng
+
+    def _active_engine(scen: str) -> DashboardEngine:
+        return engine if scen == "live" else _get_demo_engine(scen)
 
     def _now_cst() -> datetime:
         return (now_fn() if now_fn else datetime.now(_CST)).astimezone(_CST)
@@ -125,9 +139,10 @@ def create_app(
     static_dir = Path(__file__).resolve().parent / "static"
 
     def _ensure_demo_seeded(scenario: str) -> dict[str, Any]:
-        snap_dict = store.load_latest_cockpit_snapshot(scenario=scenario)
+        d_eng = _get_demo_engine(scenario)
+        snap_dict = d_eng.store.load_latest_cockpit_snapshot(scenario=scenario)
         if snap_dict is None:
-            snap = engine.seed_demo_and_compute(scenario=scenario, lookback_days=280)
+            snap = d_eng.seed_demo_and_compute(scenario=scenario, lookback_days=280)
             snap_dict = snap.to_dict()
         return snap_dict
 
@@ -171,7 +186,8 @@ def create_app(
         lang = request.query_params.get("lang", "zh").strip().lower()
         lang_norm = "zh" if lang.startswith("zh") else "en"
         scen = state_box["active_scenario"]
-        raw_snap = store.load_latest_cockpit_snapshot(scenario=scen) or store.load_latest_cockpit_snapshot()
+        act_store = _active_engine(scen).store
+        raw_snap = act_store.load_latest_cockpit_snapshot(scenario=scen) or store.load_latest_cockpit_snapshot(scenario="live")
         loc_snap = localize_snapshot(raw_snap, lang_norm) if raw_snap is not None else None
         payload = render_catalog(cfg, lang=lang_norm, snapshot_dict=loc_snap)
         return SafeJSONResponse(payload)
@@ -235,13 +251,14 @@ def create_app(
 
         cache_hit = False
         sync_reason = "demo"
+        act_eng = _active_engine(scen)
         if scen == "live":
             base_snap, cache_hit, sync_reason = _get_or_sync_live(
                 force_manual=False,
                 auto_refresh=(force_refresh and not as_of),
             )
             snap_dict = (
-                engine.compute_snapshot(scenario="live", as_of_date=as_of).to_dict()
+                act_eng.compute_snapshot(scenario="live", as_of_date=as_of).to_dict()
                 if as_of
                 else base_snap
             )
@@ -249,12 +266,12 @@ def create_app(
             state_box["active_scenario"] = scen
             base_snap = _ensure_demo_seeded(scen)
             snap_dict = (
-                engine.compute_snapshot(scenario=scen, as_of_date=as_of).to_dict()
+                act_eng.compute_snapshot(scenario=scen, as_of_date=as_of).to_dict()
                 if as_of
                 else base_snap
             )
 
-        sse_dates = [d.strftime("%Y-%m-%d") for d in reversed(engine.provider.get_sse_dates())]
+        sse_dates = [d.strftime("%Y-%m-%d") for d in reversed(act_eng.provider.get_sse_dates())]
         active_as_of = snap_dict.get("as_of_date") or (sse_dates[0] if sse_dates else "")
         localized_snap = localize_snapshot(snap_dict, lang=lang)
 
@@ -287,7 +304,7 @@ def create_app(
             snap, telemetry = engine.sync_realtime_and_compute(fast_incremental=False)
             state_box["last_synced_at"] = str(telemetry.get("synced_at", state_box["last_synced_at"]))
             return snap.to_dict()
-        return engine.seed_demo_and_compute(scenario=scen, lookback_days=280).to_dict()
+        return _get_demo_engine(scen).seed_demo_and_compute(scenario=scen, lookback_days=280).to_dict()
 
     async def add_sector_api(request: Request) -> SafeJSONResponse:
         try:
@@ -357,7 +374,7 @@ def create_app(
             return SafeJSONResponse({"error": str(exc)}, status_code=400)
         universe.remove_asset(symbol)
         scen = state_box["active_scenario"]
-        snap_dict = engine.compute_snapshot(scenario=scen).to_dict()
+        snap_dict = _active_engine(scen).compute_snapshot(scenario=scen).to_dict()
         return SafeJSONResponse({"status": "deleted", "symbol": symbol, "snapshot": snap_dict})
 
     routes = [

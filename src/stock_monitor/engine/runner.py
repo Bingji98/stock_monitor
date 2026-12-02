@@ -121,11 +121,11 @@ class DashboardEngine:
             div_meta=div_meta,
         )
 
-        # Module 6A (M6.35): Evaluate ALL sector_baskets & thematic ETFs (default + dynamically added!)
+        # Module 6A (M6.35): Evaluate ALL sector_baskets & Barbell core legs (including official 000922.CSI defense index)
         sector_specs = [
             a
             for a in self.universe.list_assets()
-            if a.asset_class == AssetClass.SECTOR_BASKET
+            if a.asset_class == AssetClass.SECTOR_BASKET or a.include_in_barbell
         ]
         sector_diags: list[dict[str, Any]] = [
             evaluate_sector_basket(sp, active_provider, self.cfg) for sp in sector_specs

@@ -389,7 +389,11 @@ class LiveMarketSource:
         return pd.DataFrame(
             {
                 "trade_date": dts,
+                "open": pd.to_numeric(df.get("open", df["close"]), errors="coerce"),
+                "high": pd.to_numeric(df.get("high", df["close"]), errors="coerce"),
+                "low": pd.to_numeric(df.get("low", df["close"]), errors="coerce"),
                 "close": pd.to_numeric(df["close"], errors="coerce"),
+                "amount": pd.to_numeric(df.get("tradingValue"), errors="coerce") * 1e8,
                 "pe_ttm": pd.to_numeric(df.get("peg"), errors="coerce"),
                 "cons_count": pd.to_numeric(df.get("consNumber"), errors="coerce"),
             }
@@ -424,6 +428,11 @@ class LiveMarketSource:
             div_meta = div_p_df.set_index("trade_date").copy()
             div_meta["div_yield_ttm"] = dy_ttm
             out["000922.CSI"] = div_meta
+            tr_meta = div_tr_df.set_index("trade_date").copy()
+            tr_meta["pe_ttm"] = div_meta["pe_ttm"].reindex(tr_meta.index).ffill()
+            tr_meta["div_yield_ttm"] = dy_ttm.reindex(tr_meta.index).ffill()
+            tr_meta["amount"] = div_meta["amount"].reindex(tr_meta.index).ffill()
+            out["H00922.CSI"] = tr_meta
         return out
 
     def _new_client(self) -> httpx.Client:
@@ -830,6 +839,27 @@ class LiveMarketSource:
                         }
                     )
                 )
+                if sym == "000922.CSI" and "H00922.CSI" in csi_vals:
+                    tr_v = csi_vals["H00922.CSI"].reindex(kdf["trade_date"]).dropna(subset=["close"])
+                    if not tr_v.empty:
+                        idx_frames.append(
+                            pd.DataFrame(
+                                {
+                                    "symbol": "H00922.CSI",
+                                    "trade_date": tr_v.index,
+                                    "open": tr_v["open"].to_numpy(),
+                                    "high": tr_v["high"].to_numpy(),
+                                    "low": tr_v["low"].to_numpy(),
+                                    "close": tr_v["close"].to_numpy(),
+                                    "amount": tr_v["amount"].fillna(pd.Series(amt_col, index=kdf["trade_date"])).to_numpy(),
+                                    "pe_ttm": tr_v["pe_ttm"].to_numpy(),
+                                    "div_yield_ttm": tr_v["div_yield_ttm"].to_numpy(),
+                                    "free_float_mv": tot_amt_s.reindex(tr_v.index).fillna(1.5e12).to_numpy() * 38.0,
+                                    "ma20_breadth_pct": 50.0,
+                                    "ma60_breadth_pct": 50.0,
+                                }
+                            )
+                        )
             if idx_frames:
                 store.upsert_index_bars(pd.concat(idx_frames, ignore_index=True))
 
@@ -1064,12 +1094,17 @@ class LiveMarketSource:
         hscei_k = self._fetch_qq_kline(client, "hkHSCEI", lmt=lmt, market="hk")
         csi300_stored = store.read_index_bars(["000300.SH"])
         if not hscei_k.empty and not csi300_stored.empty:
-            c300 = csi300_stored.assign(dt=csi300_stored["trade_date"].dt.strftime("%Y-%m-%d")).set_index("dt")["close"].sort_index()
-            hk_c = hscei_k.set_index("trade_date")["close"].reindex(c300.index).ffill().bfill()
-            fx_c = cnh_s.reindex(c300.index).ffill().bfill() if not cnh_s.empty else 7.22
-            raw_ratio = c300 / np.maximum(hk_c * fx_c, 1e-6)
-            ah_series = (live_ah * (raw_ratio / max(float(raw_ratio.iloc[-1]), 1e-9))).clip(lower=110.0, upper=165.0)
-            frames.append(pd.DataFrame({"series_id": "HSAHP", "calendar": "SSE", "trade_date": ah_series.index, "value": ah_series.to_numpy()}))
+            c300_all = csi300_stored.assign(dt=csi300_stored["trade_date"].dt.strftime("%Y-%m-%d")).set_index("dt")["close"].sort_index()
+            # Slice strictly to fetched window on incremental sync so older historical HSAHP rows are never overwritten
+            c300 = c300_all.iloc[-max(lmt, 1) :] if lmt <= 40 else c300_all
+            hk_c = hscei_k.set_index("trade_date")["close"].reindex(c300.index).ffill()
+            fx_c = cnh_s.reindex(c300.index).ffill() if not cnh_s.empty else pd.Series(7.22, index=c300.index)
+            valid_mask = hk_c.notna() & fx_c.notna()
+            if valid_mask.any():
+                c300_v = c300[valid_mask]
+                raw_ratio = c300_v / np.maximum(hk_c[valid_mask] * fx_c[valid_mask], 1e-6)
+                ah_series = (live_ah * (raw_ratio / max(float(raw_ratio.iloc[-1]), 1e-9))).clip(lower=110.0, upper=165.0)
+                frames.append(pd.DataFrame({"series_id": "HSAHP", "calendar": "SSE", "trade_date": ah_series.index, "value": ah_series.to_numpy()}))
 
         if frames:
             store.upsert_macro_series(pd.concat(frames, ignore_index=True))
@@ -1100,20 +1135,26 @@ class LiveMarketSource:
         nh250_s = compute_nh_nl_pct(close_piv, 250).fillna(0.0)
         pcorr_s = compute_mean_pairwise_corr(rets_piv, window=40).bfill().fillna(0.30)
 
-        # Backfill real internal MA20/MA60 breadth onto stored CSI Dividend (000922.CSI) & All-A (000985.CSI) index bars
+        # Backfill real internal MA20/MA60 breadth onto stored CSI Dividend (000922.CSI / H00922.CSI) & All-A (000985.CSI) index bars
+        is_incremental = lmt <= 40 and not tot_amt_s.empty
+        target_dates = pd.Index(sorted(set(tot_amt_s.index))) if is_incremental else close_piv.index
+
         div_cols = [c for c in _DIVIDEND_SAMPLE_TICKERS if c in close_piv.columns]
-        div_ma20_s = compute_pct_above_ma(close_piv[div_cols], 20).bfill().fillna(55.0) if div_cols else ma20_s
-        div_ma60_s = compute_pct_above_ma(close_piv[div_cols], 60).bfill().fillna(55.0) if div_cols else ma60_s
-        idx_stored = store.read_index_bars(["000922.CSI", "000985.CSI", "000300.SH"])
+        div_ma20_s = compute_pct_above_ma(close_piv[div_cols], 20).ffill().fillna(55.0) if div_cols else ma20_s
+        div_ma60_s = compute_pct_above_ma(close_piv[div_cols], 60).ffill().fillna(55.0) if div_cols else ma60_s
+        idx_stored = store.read_index_bars(["000922.CSI", "H00922.CSI", "000985.CSI", "000300.SH"])
         if not idx_stored.empty:
             idx_upd = idx_stored.copy()
             idx_upd["trade_date"] = idx_upd["trade_date"].dt.strftime("%Y-%m-%d")
-            is_div = idx_upd["symbol"] == "000922.CSI"
-            idx_upd.loc[is_div, "ma20_breadth_pct"] = div_ma20_s.reindex(idx_upd.loc[is_div, "trade_date"]).ffill().bfill().to_numpy()
-            idx_upd.loc[is_div, "ma60_breadth_pct"] = div_ma60_s.reindex(idx_upd.loc[is_div, "trade_date"]).ffill().bfill().to_numpy()
-            idx_upd.loc[~is_div, "ma20_breadth_pct"] = ma20_s.reindex(idx_upd.loc[~is_div, "trade_date"]).ffill().bfill().to_numpy()
-            idx_upd.loc[~is_div, "ma60_breadth_pct"] = ma60_s.reindex(idx_upd.loc[~is_div, "trade_date"]).ffill().bfill().to_numpy()
-            store.upsert_index_bars(idx_upd)
+            if is_incremental:
+                idx_upd = idx_upd[idx_upd["trade_date"].isin(target_dates)].copy()
+            if not idx_upd.empty:
+                is_div = idx_upd["symbol"].isin({"000922.CSI", "H00922.CSI"})
+                idx_upd.loc[is_div, "ma20_breadth_pct"] = div_ma20_s.reindex(idx_upd.loc[is_div, "trade_date"]).ffill().fillna(55.0).to_numpy()
+                idx_upd.loc[is_div, "ma60_breadth_pct"] = div_ma60_s.reindex(idx_upd.loc[is_div, "trade_date"]).ffill().fillna(55.0).to_numpy()
+                idx_upd.loc[~is_div, "ma20_breadth_pct"] = ma20_s.reindex(idx_upd.loc[~is_div, "trade_date"]).ffill().fillna(50.0).to_numpy()
+                idx_upd.loc[~is_div, "ma60_breadth_pct"] = ma60_s.reindex(idx_upd.loc[~is_div, "trade_date"]).ffill().fillna(50.0).to_numpy()
+                store.upsert_index_bars(idx_upd)
 
         up_frac = (rets_piv > 0).sum(axis=1) / np.maximum(rets_piv.notna().sum(axis=1), 1)
         dn_frac = (rets_piv < 0).sum(axis=1) / np.maximum(rets_piv.notna().sum(axis=1), 1)
@@ -1150,27 +1191,29 @@ class LiveMarketSource:
             except Exception:
                 break
 
-        tot_mkt = tot_amt_s.reindex(idx_dates).ffill().bfill()
+        tot_mkt = tot_amt_s.reindex(idx_dates).ffill()
+        pub_margin_dates: set[str] = set()
         if m_rows:
             mdf = pd.DataFrame(m_rows)
             mdf["dt"] = pd.to_datetime(mdf["DIM_DATE"]).dt.strftime("%Y-%m-%d")
             mdf = mdf.drop_duplicates("dt").set_index("dt").sort_index()
+            pub_margin_dates = set(mdf.index)
             # Compute RZMRE / same-day Total_Turnover BEFORE causal T+1 forward-fill so numerator & denominator never mismatch dates!
             rzmre_pub = pd.to_numeric(mdf["RZMRE"], errors="coerce")
             mkt_on_pub = tot_amt_s.reindex(mdf.index)
             margin_raw = 100.0 * rzmre_pub / mkt_on_pub.replace(0.0, np.nan)
-            margin_pct_s = margin_raw.reindex(idx_dates).ffill().bfill().clip(lower=4.0, upper=16.0).fillna(8.5)
-            ltsz = pd.to_numeric(mdf["LTSZ"], errors="coerce").reindex(idx_dates).ffill().bfill()
-            ff_turn_s = (100.0 * tot_mkt / ltsz.replace(0.0, np.nan)).clip(lower=0.8, upper=8.5).fillna(2.5)
-            net_flow_s = (pd.to_numeric(mdf.get("RZJME", 0.0), errors="coerce").reindex(idx_dates).ffill().fillna(0.0)) / 1e8
+            margin_pct_s = margin_raw.reindex(idx_dates).ffill().clip(lower=4.0, upper=16.0)
+            ltsz = pd.to_numeric(mdf["LTSZ"], errors="coerce").reindex(idx_dates).ffill()
+            ff_turn_s = (100.0 * tot_mkt / ltsz.replace(0.0, np.nan)).clip(lower=0.8, upper=8.5)
+            net_flow_s = pd.to_numeric(mdf.get("RZJME", np.nan), errors="coerce").reindex(idx_dates).ffill() / 1e8
         else:
-            margin_pct_s = pd.Series(8.5, index=idx_dates)
-            ff_turn_s = pd.Series(live_metrics.get("turnover_pct", 2.5), index=idx_dates)
-            net_flow_s = pd.Series(0.0, index=idx_dates)
+            margin_pct_s = pd.Series(np.nan, index=idx_dates, dtype=float)
+            ff_turn_s = pd.Series(np.nan, index=idx_dates, dtype=float)
+            net_flow_s = pd.Series(np.nan, index=idx_dates, dtype=float)
 
         # Invariant structural unit scaling for Amihud ILLIQ (NEVER divide by latest_date, which cancels scale in percentiles!)
         illiq_hist = (
-            0.042 * (rets_piv.abs().median(axis=1) / 0.012) / np.maximum(tot_mkt / 1.1e12, 0.30)
+            0.042 * (rets_piv.abs().median(axis=1) / 0.012) / np.maximum(tot_mkt.fillna(1.1e12) / 1.1e12, 0.30)
         ).clip(lower=0.005, upper=1.5).fillna(0.04)
 
         # Historical cross-sectional concentration & tail limit activity derived from stratified multi-cap panel
@@ -1180,10 +1223,11 @@ class LiveMarketSource:
         zt_hist = (tail_up_frac * tot_cnt_s * 0.65 + 18).round().astype(int).clip(lower=8, upper=450)
         dt_hist = (tail_dn_frac * tot_cnt_s * 0.65 + 4).round().astype(int).clip(lower=1, upper=600)
         broken_hist = (32.0 - rets_piv.mean(axis=1).fillna(0.0) * 380.0).clip(lower=10.0, upper=68.0)
+        prem_s = pd.Series(rets_piv.mean(axis=1).fillna(0.0).to_numpy() * 120.0, index=idx_dates, dtype=float)
 
-        # Preserve previously recorded exact 5,200-stock cross-section rows in SQLite before applying latest_date
+        # Preserve previously recorded rows in SQLite across BOTH incremental and full syncs!
         existing_mb = store.read_market_breadth()
-        if not existing_mb.empty and lmt <= 30:
+        if not existing_mb.empty:
             ex_idx = existing_mb.index.strftime("%Y-%m-%d")
             ex_df = existing_mb.copy()
             ex_df.index = ex_idx
@@ -1191,12 +1235,28 @@ class LiveMarketSource:
             if len(overlap) > 0:
                 adv_s.loc[overlap] = ex_df.loc[overlap, "adv_count"].astype(int)
                 dec_s.loc[overlap] = ex_df.loc[overlap, "dec_count"].astype(int)
+                tot_cnt_s.loc[overlap] = ex_df.loc[overlap, "total_count"].astype(int)
                 trin_s.loc[overlap] = ex_df.loc[overlap, "trin"].astype(float)
                 illiq_hist.loc[overlap] = ex_df.loc[overlap, "amihud_illiq"].astype(float)
                 top5_s.loc[overlap] = ex_df.loc[overlap, "top5_conc_pct"].astype(float)
-                zt_hist.loc[overlap] = ex_df.loc[overlap, "limit_up_count"].astype(int)
-                dt_hist.loc[overlap] = ex_df.loc[overlap, "limit_down_count"].astype(int)
-                broken_hist.loc[overlap] = ex_df.loc[overlap, "broken_limit_rate_pct"].astype(float)
+                zt_hist.loc[overlap] = ex_df.loc[overlap, "limit_up_count"]
+                dt_hist.loc[overlap] = ex_df.loc[overlap, "limit_down_count"]
+                broken_hist.loc[overlap] = ex_df.loc[overlap, "broken_limit_rate_pct"]
+                prem_s.loc[overlap] = ex_df.loc[overlap, "prev_limit_up_prem_pct"]
+                # Preserve existing margin/turnover/flow unless a fresh official margin disclosure exists on that date (e.g. T-1 revision)
+                unrevised = overlap.difference(list(pub_margin_dates)) if not is_incremental else overlap
+                if len(unrevised) > 0:
+                    margin_pct_s.loc[unrevised] = ex_df.loc[unrevised, "margin_buy_ratio_pct"]
+                    ff_turn_s.loc[unrevised] = ex_df.loc[unrevised, "free_float_turnover_pct"]
+                    net_flow_s.loc[unrevised] = ex_df.loc[unrevised, "broad_etf_net_flow_yi"]
+                # Also backfill any missing margin/turnover values in target window from stored prior rows via ffill
+                margin_pct_s = margin_pct_s.combine_first(ex_df["margin_buy_ratio_pct"]).reindex(idx_dates).ffill()
+                ff_turn_s = ff_turn_s.combine_first(ex_df["free_float_turnover_pct"]).reindex(idx_dates).ffill()
+                net_flow_s = net_flow_s.combine_first(ex_df["broad_etf_net_flow_yi"]).reindex(idx_dates).ffill()
+
+        margin_pct_s = margin_pct_s.fillna(8.5)
+        ff_turn_s = ff_turn_s.fillna(float(live_metrics.get("turnover_pct", 2.5)))
+        net_flow_s = net_flow_s.fillna(0.0)
 
         if latest_date in trin_s.index:
             tot_cnt_s.loc[latest_date] = tot_cnt_scalar
@@ -1237,9 +1297,11 @@ class LiveMarketSource:
                 "limit_up_count": zt_hist.to_numpy(),
                 "limit_down_count": dt_hist.to_numpy(),
                 "broken_limit_rate_pct": broken_hist.to_numpy(),
-                "prev_limit_up_prem_pct": (rets_piv.mean(axis=1).fillna(0.0).to_numpy() * 120.0),
+                "prev_limit_up_prem_pct": prem_s.to_numpy(),
             }
         )
+        if is_incremental:
+            mb_out = mb_out[mb_out["trade_date"].isin(target_dates)].copy()
         store.upsert_market_breadth(mb_out)
 
     def _fetch_cffex_xml_on_date(self, client: httpx.Client, product: str, dt_iso: str) -> tuple[str, float, float] | None:

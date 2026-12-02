@@ -96,20 +96,23 @@ class DemoScenarioSource:
             div_yield[-30:] = np.linspace(5.3, 5.85, 30)
 
         index_rows: list[pd.DataFrame] = []
+        div_amt_arr = total_mkt_amt * (
+            0.045 + (0.045 * tail if self.scenario == "dividend_crowded_trap" else -0.012 * tail if self.scenario == "tech_boom_crowded" else 0.0)
+        )
+        div_tr_close = div_close * np.cumprod(1.0 + div_yield / 25200.0)
         idx_map = {
             "000985.CSI": (all_a_close, total_mkt_amt, pe_all_a, 2.1),
             "000300.SH": (csi300_close, total_mkt_amt * 0.26, pe_all_a * 0.78, 3.0),
             "000852.SH": (csi1000_close, total_mkt_amt * 0.21, pe_all_a * 1.8, 1.2),
             "000688.SH": (star50_close, total_mkt_amt * 0.09, pe_all_a * 2.4, 0.8),
             "511090.SH": (tl_close, 8.0e9 * np.ones(n), np.nan, 2.3),
-            "000922.CSI": (
-                div_close,
-                total_mkt_amt * (0.045 + (0.045 * tail if self.scenario == "dividend_crowded_trap" else -0.012 * tail if self.scenario == "tech_boom_crowded" else 0.0)),
-                7.2 * np.ones(n),
-                div_yield,
-            ),
+            "000922.CSI": (div_close, div_amt_arr, 7.2 * np.ones(n), div_yield),
+            "H00922.CSI": (div_tr_close, div_amt_arr, 7.2 * np.ones(n), div_yield),
         }
         for sym, (cls_arr, amt_arr, pe_arr, dy_arr) in idx_map.items():
+            ma20_arr = np.clip(50.0 + 25.0 * np.sin(np.linspace(0, 6, n)), 8.0, 92.0)
+            if sym in {"000922.CSI", "H00922.CSI"} and self.scenario == "dividend_crowded_trap":
+                ma20_arr[-30:] = np.linspace(45.0, 28.0, 30)
             index_rows.append(
                 pd.DataFrame(
                     {
@@ -123,7 +126,7 @@ class DemoScenarioSource:
                         "pe_ttm": pe_arr,
                         "div_yield_ttm": dy_arr,
                         "free_float_mv": total_mkt_amt * 38.0,
-                        "ma20_breadth_pct": np.clip(50.0 + 25.0 * np.sin(np.linspace(0, 6, n)), 8.0, 92.0),
+                        "ma20_breadth_pct": ma20_arr,
                         "ma60_breadth_pct": np.clip(52.0 + 20.0 * np.sin(np.linspace(0, 4, n)), 12.0, 88.0),
                     }
                 )

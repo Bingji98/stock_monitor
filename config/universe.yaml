@@ -117,10 +117,10 @@ assets:
       - "600584.SH"  # JCET (Advanced Packaging)
       - "002156.SZ"  # Tongfu Microelectronics (Advanced Packaging)
 
-  # --- Dividend Defense Core (CSI Dividend & HK High-Dividend Reference) ---
+  # --- Dividend Defense Core (Official 100-Stock CSI Dividend Index & Sub-Bucket Diagnostics) ---
   - symbol: "000922.CSI"
-    name: "CSI Dividend Low-Vol"
-    asset_class: "sector_basket"
+    name: "CSI Dividend"
+    asset_class: "index"
     calendar: "SSE"
     barbell_role: "defense"
     include_in_barbell: true
@@ -128,7 +128,6 @@ assets:
     benchmark: "000300.SH"
     etf_proxy: "515080.SH"
     weighting: "free_float_mv"
-    members: ["600900.SH", "601398.SH", "601088.SH", "601857.SH"]
     sub_bucket_map:
       stable: ["600900.SH", "601398.SH"]
       cyclical: ["601088.SH", "601857.SH"]

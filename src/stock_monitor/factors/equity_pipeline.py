@@ -34,6 +34,7 @@ def evaluate_stock_diagnostics(
 ) -> dict[str, Any]:
     """Evaluate a single watchlist stock across Broad x Parent Sector x Stock Technicals."""
     bars = provider.get_asset_bars(spec.symbol, price_mode="adj_bwd")
+    raw_bars = provider.get_asset_bars(spec.symbol, price_mode="raw")
     bench_bars = provider.get_asset_bars(spec.benchmark, price_mode="adj_bwd")
 
     if bars.empty or bench_bars.empty:
@@ -87,14 +88,23 @@ def evaluate_stock_diagnostics(
         pd.DataFrame({"stk": amt}),
     )
 
-    cur_close = float(close.iloc[-1])
+    cur_adj_close = float(close.iloc[-1])
+    cur_raw_close = (
+        float(raw_bars["close"].astype(float).iloc[-1])
+        if not raw_bars.empty and "close" in raw_bars.columns
+        else cur_adj_close
+    )
+    # Forward-normalize adjusted series to current RMB trading quote scale (qfq at as_of_date)
+    rmb_scale = cur_raw_close / max(cur_adj_close, 1e-9)
+    qfq_close = close * rmb_scale
+    qfq_high = high * rmb_scale
+    qfq_low = low * rmb_scale
+    qfq_llt = llt * rmb_scale
 
-    def _stk_ret(days: int, allow_full_fallback: bool = False) -> float:
+    def _stk_ret(days: int) -> float | None:
         if len(close) >= days + 1:
-            return 100.0 * (cur_close / float(close.iloc[-(days + 1)]) - 1.0)
-        if allow_full_fallback and len(close) >= 251:
-            return 100.0 * (cur_close / float(close.iloc[0]) - 1.0)
-        return 0.0
+            return round(100.0 * (cur_adj_close / float(close.iloc[-(days + 1)]) - 1.0), 2)
+        return None
 
     ret_7d = _stk_ret(7)
     ret_30d = _stk_ret(30)
@@ -102,22 +112,26 @@ def evaluate_stock_diagnostics(
     ret_90d = _stk_ret(90)
     ret_180d = _stk_ret(180)
     ret_250d = _stk_ret(250)
-    ret_750d = _stk_ret(750, allow_full_fallback=True)
-    cur_atr = float(atr_14.dropna().iloc[-1]) if not atr_14.dropna().empty else cur_close * 0.025
-    stop_2atr = round(max(0.01, cur_close - 2.0 * cur_atr), 3)
+    ret_750d = _stk_ret(750)
+    rmb_atr_s = compute_atr(qfq_high, qfq_low, qfq_close, window=14)
+    cur_atr = float(rmb_atr_s.dropna().iloc[-1]) if not rmb_atr_s.dropna().empty else cur_raw_close * 0.025
+    stop_2atr = round(max(0.01, cur_raw_close - 2.0 * cur_atr), 3)
+    chandelier_20d = round(max(0.01, float(qfq_high.iloc[-20:].max()) - 2.0 * cur_atr), 3)
     ma_bull = bool(
         not ma20.dropna().empty
         and not ma60.dropna().empty
-        and cur_close > float(ma20.iloc[-1]) > float(ma60.iloc[-1])
+        and cur_adj_close > float(ma20.iloc[-1]) > float(ma60.iloc[-1])
     )
     rsrs_val = float(rsrs_df["right_skewed_rsrs"].dropna().iloc[-1]) if not rsrs_df["right_skewed_rsrs"].dropna().empty else 0.0
     cur_bias = float(bias_20.dropna().iloc[-1]) if not bias_20.dropna().empty else 0.0
     cur_rsi = float(rsi_14.dropna().iloc[-1]) if not rsi_14.dropna().empty else 50.0
     cur_turn_pct = float(turn_pct_3y.dropna().iloc[-1]) if not turn_pct_3y.dropna().empty else 50.0
 
-    # 3-Level Resonance Logic: Broad Gate x Sector Crowding Gate x Stock Alpha/Trend Gate
-    broad_ok = (broad_score or 50.0) >= 35.0
-    sec_crowd = float(sec_info.get("crowding_percentile_3y") or 50.0)
+    # 3-Level Resonance Logic: Broad Gate x Sector Crowding Gate x Stock Alpha/Trend Gate (preserve explicit 0.0!)
+    b_val = 50.0 if broad_score is None else float(broad_score)
+    broad_ok = b_val >= 35.0
+    raw_sec_crowd = sec_info.get("crowding_percentile_3y")
+    sec_crowd = 50.0 if raw_sec_crowd is None else float(raw_sec_crowd)
     sec_overcrowded = sec_crowd >= cfg.thresholds["tech"]["sector_crowding_red_percentile"]
     stock_strong = ma_bull and (rsrs_val > 0.2 or alpha_vs_sec_20d > 0.0)
 
@@ -152,15 +166,16 @@ def evaluate_stock_diagnostics(
         "symbol": spec.symbol,
         "name": spec.name,
         "parent_sector": parent_sec,
-        "close": round(cur_close, 3),
-        "ret_7d_pct": round(ret_7d, 2),
-        "ret_30d_pct": round(ret_30d, 2),
-        "ret_60d_pct": round(ret_60d, 2),
-        "ret_90d_pct": round(ret_90d, 2),
-        "ret_180d_pct": round(ret_180d, 2),
-        "ret_250d_pct": round(ret_250d, 2),
-        "ret_750d_pct": round(ret_750d, 2),
+        "close": round(cur_raw_close, 3),
+        "ret_7d_pct": ret_7d,
+        "ret_30d_pct": ret_30d,
+        "ret_60d_pct": ret_60d if ret_60d is not None else 0.0,
+        "ret_90d_pct": ret_90d,
+        "ret_180d_pct": ret_180d,
+        "ret_250d_pct": ret_250d,
+        "ret_750d_pct": ret_750d,
         "stop_loss_2atr": stop_2atr,
+        "chandelier_20d_ref": chandelier_20d,
         "atr_14": round(cur_atr, 3),
         "ma_bull_aligned": ma_bull,
         "alpha_vs_sector_20d_pct": round(alpha_vs_sec_20d, 2),
@@ -175,7 +190,7 @@ def evaluate_stock_diagnostics(
         "resonance_state": res_state,
         "signal": sig.value,
         "verdict": verdict,
-        "history_dates": [d.strftime("%Y-%m-%d") for d in pd.to_datetime(close.iloc[-90:].index)],
-        "history_close": [round(float(v), 3) for v in close.iloc[-90:].to_numpy()],
-        "history_llt": [round(float(v), 3) for v in llt.iloc[-90:].to_numpy()],
+        "history_dates": [d.strftime("%Y-%m-%d") for d in pd.to_datetime(qfq_close.iloc[-750:].index)],
+        "history_close": [round(float(v), 3) for v in qfq_close.iloc[-750:].to_numpy()],
+        "history_llt": [round(float(v), 3) for v in qfq_llt.iloc[-750:].to_numpy()],
     }
