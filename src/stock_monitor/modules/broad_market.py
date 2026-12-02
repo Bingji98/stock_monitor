@@ -201,8 +201,8 @@ def evaluate_broad_market_module(provider: MarketDataProvider, cfg: AppConfig) -
     r_illiq_tmp = build_indicator_reading(
         indicator_id="M1.06_illiq", name="ILLIQ", module="broad_market", series=illiq_s, unit="", pct_window=win_pct, min_periods=min_p
     )
-    cur_turn = float(turn_s.iloc[-1]) if not turn_s.empty else 2.5
-    illiq_pct = r_illiq_tmp.percentile_3y or 50.0
+    cur_turn = float(turn_s.dropna().iloc[-1]) if not turn_s.dropna().empty else 2.5
+    illiq_pct = 50.0 if r_illiq_tmp.percentile_3y is None else float(r_illiq_tmp.percentile_3y)
     if illiq_pct >= 92.0:
         liq_sig = SignalState.BEARISH_EXIT
         liq_txt = f"Amihud illiquidity spiked to {illiq_pct:.0f}th pct; thin order-book flash-crash fragility!"
@@ -229,15 +229,18 @@ def evaluate_broad_market_module(provider: MarketDataProvider, cfg: AppConfig) -
     )
 
     # M1.07: Top 5% Turnover Concentration & Mean Pairwise Correlation
-    conc_s = mb["top5_conc_pct"] if not mb.empty else pd.Series(dtype=float)
-    cur_conc = float(conc_s.iloc[-1]) if not conc_s.empty else 40.0
+    conc_s = mb["top5_conc_pct"] if not mb.empty and "top5_conc_pct" in mb.columns else pd.Series(dtype=float)
+    cur_conc = float(conc_s.dropna().iloc[-1]) if not conc_s.dropna().empty else None
     cur_corr = float(mb["pairwise_corr"].dropna().iloc[-1]) if not mb.empty and not mb["pairwise_corr"].dropna().empty else 0.3
-    if cur_conc >= th["top5_conc_crowded"]:
+    if cur_conc is not None and cur_conc >= th["top5_conc_crowded"]:
         c_sig = SignalState.WARNING
-        c_txt = f"Top 5% stocks absorb {cur_conc:.1f}% of All-A turnover; extreme liquidity crowding."
-    else:
+        c_txt = f"Top 5% stocks absorb {cur_conc:.1f}% of All-A turnover (>={th['top5_conc_crowded']}% crowding alert)."
+    elif cur_conc is not None:
         c_sig = SignalState.NEUTRAL_HOLD
-        c_txt = f"Top 5% turnover concentration {cur_conc:.1f}%, pairwise stock correlation {cur_corr:.2f}."
+        c_txt = f"Top 5% turnover concentration {cur_conc:.1f}%, 40D pairwise stock correlation {cur_corr:.2f}."
+    else:
+        c_sig = SignalState.WARMUP
+        c_txt = "Top 5% turnover concentration awaiting live cross-sectional observations."
     r_conc = build_indicator_reading(
         indicator_id="M1.07",
         name="Top 5% Turnover Concentration & Pairwise Corr",
@@ -249,26 +252,36 @@ def evaluate_broad_market_module(provider: MarketDataProvider, cfg: AppConfig) -
         signal=c_sig,
         interpretation=c_txt,
         extra={"pairwise_corr": round(cur_corr, 3)},
+        allow_static_signal=True,
     )
 
-    # M1.08: Margin Buy Ratio %, Broad ETF Net Flow & Limit-Up Ecosystem
+    # M1.08: Margin Buy Ratio %, Margin Net Buy, Broad ETF Share Flow & Limit-Up Ecosystem
     mrg_s = mb["margin_buy_ratio_pct"] if not mb.empty else pd.Series(dtype=float)
-    cur_mrg = float(mrg_s.iloc[-1]) if not mrg_s.empty else 8.5
-    cur_etf = float(mb["broad_etf_net_flow_yi"].iloc[-1]) if not mb.empty else 0.0
-    cur_brk = float(mb["broken_limit_rate_pct"].dropna().iloc[-1]) if not mb.empty else 25.0
-    cur_prm = float(mb["prev_limit_up_prem_pct"].iloc[-1]) if not mb.empty else 1.5
+    cur_mrg = float(mrg_s.dropna().iloc[-1]) if not mrg_s.dropna().empty else 8.5
+    mrg_net_col = mb["margin_net_buy_yi"] if (not mb.empty and "margin_net_buy_yi" in mb.columns) else pd.Series(dtype=float)
+    cur_mrg_net = float(mrg_net_col.dropna().iloc[-1]) if not mrg_net_col.dropna().empty else None
+    etf_col = mb["broad_etf_net_flow_yi"] if (not mb.empty and "broad_etf_net_flow_yi" in mb.columns) else pd.Series(dtype=float)
+    cur_etf = float(etf_col.dropna().iloc[-1]) if not etf_col.dropna().empty else None
+    brk_col = mb["broken_limit_rate_pct"] if (not mb.empty and "broken_limit_rate_pct" in mb.columns) else pd.Series(dtype=float)
+    cur_brk = float(brk_col.dropna().iloc[-1]) if not brk_col.dropna().empty else None
+    prm_col = mb["prev_limit_up_prem_pct"] if (not mb.empty and "prev_limit_up_prem_pct" in mb.columns) else pd.Series(dtype=float)
+    cur_prm = float(prm_col.dropna().iloc[-1]) if not prm_col.dropna().empty else None
+
+    mrg_net_note = f", margin net buy {cur_mrg_net:+.1f}x100M RMB" if cur_mrg_net is not None else ""
+    etf_note = f", ETF share flow {cur_etf:+.1f}x100M RMB" if cur_etf is not None else ""
+    brk_note = f", broken limit-up {cur_brk:.1f}%" if cur_brk is not None else ""
     if cur_mrg <= th["margin_buy_cold"]:
         m_sig = SignalState.BULLISH_ENTRY
-        m_txt = f"Margin buy ratio depressed at {cur_mrg:.2f}% (ETF net flow {cur_etf:+.1f}B RMB); leverage washed out."
-    elif cur_mrg >= th["margin_buy_hot"] or cur_brk >= th["broken_limit_warn"]:
+        m_txt = f"Margin buy ratio depressed at {cur_mrg:.2f}%{mrg_net_note}{etf_note}; leverage washed out."
+    elif cur_mrg >= th["margin_buy_hot"] or (cur_brk is not None and cur_brk >= th["broken_limit_warn"]):
         m_sig = SignalState.WARNING
-        m_txt = f"Retail heat elevated: margin buy {cur_mrg:.2f}%, broken limit-up rate {cur_brk:.1f}%, prev-ZT prem {cur_prm:+.2f}%."
+        m_txt = f"Sentiment heat elevated: margin buy {cur_mrg:.2f}%{mrg_net_note}{brk_note}."
     else:
         m_sig = SignalState.NEUTRAL_HOLD
-        m_txt = f"Margin buy {cur_mrg:.2f}%, ETF flow {cur_etf:+.1f}B RMB, broken limit-up {cur_brk:.1f}%."
+        m_txt = f"Margin buy {cur_mrg:.2f}%{mrg_net_note}{etf_note}{brk_note}."
     r_mrg = build_indicator_reading(
         indicator_id="M1.08",
-        name="Margin Buy Ratio, ETF Flow & Limit-Up Heat",
+        name="Margin Buy Ratio, ETF Share Flow & Limit-Up Heat",
         module="broad_market",
         series=mrg_s,
         unit="%",
@@ -277,9 +290,10 @@ def evaluate_broad_market_module(provider: MarketDataProvider, cfg: AppConfig) -
         signal=m_sig,
         interpretation=m_txt,
         extra={
-            "broad_etf_net_flow_bn": round(cur_etf, 2),
-            "broken_limit_rate_pct": round(cur_brk, 1),
-            "prev_limit_up_prem_pct": round(cur_prm, 2),
+            "margin_net_buy_yi": round(cur_mrg_net, 2) if cur_mrg_net is not None else None,
+            "broad_etf_net_flow_yi": round(cur_etf, 2) if cur_etf is not None else None,
+            "broken_limit_rate_pct": round(cur_brk, 1) if cur_brk is not None else None,
+            "prev_limit_up_prem_pct": round(cur_prm, 2) if cur_prm is not None else None,
         },
     )
 
@@ -295,7 +309,7 @@ def evaluate_broad_market_module(provider: MarketDataProvider, cfg: AppConfig) -
     r_bb_tmp = build_indicator_reading(
         indicator_id="M1.09", name="BB", module="broad_market", series=bb_ratio_s, unit="x", pct_window=win_pct, min_periods=min_p
     )
-    bb_pct = r_bb_tmp.percentile_3y or 50.0
+    bb_pct = 50.0 if r_bb_tmp.percentile_3y is None else float(r_bb_tmp.percentile_3y)
     if bb_pct <= 25.0:
         bb_sig = SignalState.BULLISH_ENTRY
         bb_txt = f"Vol/Turnover resistance low ({bb_pct:.0f}th pct): ample turnover smoothly absorbing volatility (Bull regime)."

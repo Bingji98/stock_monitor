@@ -21,6 +21,7 @@ _ALLOWED_TABLES: frozenset[str] = frozenset(
         "futures_daily",
         "options_daily",
         "macro_offshore_daily",
+        "etf_shares_daily",
     }
 )
 _IDENT_RE = re.compile(r"^[a-z_][a-z0-9_]*$")
@@ -110,16 +111,18 @@ class SQLiteStore:
             trin REAL,
             log_trin REAL,
             trin_ma10 REAL,
-            free_float_turnover_pct REAL NOT NULL,
-            amihud_illiq REAL NOT NULL,
-            top5_conc_pct REAL NOT NULL,
+            free_float_turnover_pct REAL,
+            amihud_illiq REAL,
+            top5_conc_pct REAL,
             pairwise_corr REAL,
-            margin_buy_ratio_pct REAL NOT NULL,
-            broad_etf_net_flow_yi REAL NOT NULL,
-            limit_up_count INTEGER NOT NULL,
-            limit_down_count INTEGER NOT NULL,
+            margin_buy_ratio_pct REAL,
+            margin_net_buy_yi REAL,
+            broad_etf_net_flow_yi REAL,
+            limit_up_count INTEGER,
+            limit_down_count INTEGER,
             broken_limit_rate_pct REAL,
-            prev_limit_up_prem_pct REAL NOT NULL
+            prev_limit_up_prem_pct REAL,
+            breadth_source TEXT DEFAULT 'sample_72'
         );
 
         CREATE TABLE IF NOT EXISTS sw_sector_daily (
@@ -141,22 +144,34 @@ class SQLiteStore:
             far_price REAL NOT NULL,
             far_dte INTEGER NOT NULL,
             expected_div_pts REAL NOT NULL DEFAULT 0.0,
+            far_expected_div_pts REAL DEFAULT 0.0,
+            front_contract TEXT,
+            far_contract TEXT,
             volume REAL NOT NULL DEFAULT 0.0,
             total_oi REAL NOT NULL DEFAULT 0.0,
-            top20_long REAL NOT NULL DEFAULT 0.0,
-            top20_short REAL NOT NULL DEFAULT 0.0,
+            top20_long REAL,
+            top20_short REAL,
             near_higher_than_far INTEGER NOT NULL DEFAULT 0,
+            seat_obs_date TEXT,
             PRIMARY KEY (symbol, trade_date)
         );
 
         CREATE TABLE IF NOT EXISTS options_daily (
             underlying TEXT NOT NULL,
             trade_date TEXT NOT NULL,
-            ivix REAL NOT NULL,
-            volume_pcr REAL NOT NULL,
-            oi_pcr REAL NOT NULL,
-            skew_25d REAL NOT NULL,
+            ivix REAL,
+            volume_pcr REAL,
+            oi_pcr REAL,
+            skew_25d REAL,
             PRIMARY KEY (underlying, trade_date)
+        );
+
+        CREATE TABLE IF NOT EXISTS etf_shares_daily (
+            symbol TEXT NOT NULL,
+            trade_date TEXT NOT NULL,
+            shares REAL NOT NULL,
+            close REAL NOT NULL,
+            PRIMARY KEY (symbol, trade_date)
         );
 
         CREATE TABLE IF NOT EXISTS macro_offshore_daily (
@@ -177,6 +192,18 @@ class SQLiteStore:
         """
         with self._connect() as conn:
             conn.executescript(ddl)
+            migrations = [
+                ("market_breadth_daily", "margin_net_buy_yi", "REAL"),
+                ("market_breadth_daily", "breadth_source", "TEXT DEFAULT 'sample_72'"),
+                ("futures_daily", "far_expected_div_pts", "REAL DEFAULT 0.0"),
+                ("futures_daily", "front_contract", "TEXT"),
+                ("futures_daily", "far_contract", "TEXT"),
+                ("futures_daily", "seat_obs_date", "TEXT"),
+            ]
+            for tbl, col_name, col_type in migrations:
+                existing_cols = {r[1] for r in conn.execute(f"PRAGMA table_info({tbl})").fetchall()}
+                if col_name not in existing_cols:
+                    conn.execute(f"ALTER TABLE {tbl} ADD COLUMN {col_name} {col_type}")
 
     def _upsert_df(self, table: str, df: pd.DataFrame) -> None:
         if table not in _ALLOWED_TABLES:
@@ -217,6 +244,24 @@ class SQLiteStore:
 
     def upsert_macro_series(self, df: pd.DataFrame) -> None:
         self._upsert_df("macro_offshore_daily", df)
+
+    def upsert_etf_shares(self, df: pd.DataFrame) -> None:
+        self._upsert_df("etf_shares_daily", df)
+
+    def read_etf_shares(self, symbols: Sequence[str] | None = None) -> pd.DataFrame:
+        with self._connect() as conn:
+            if symbols:
+                ph = ", ".join(["?"] * len(symbols))
+                df = pd.read_sql_query(
+                    f"SELECT * FROM etf_shares_daily WHERE symbol IN ({ph}) ORDER BY trade_date ASC",
+                    conn,
+                    params=list(symbols),
+                )
+            else:
+                df = pd.read_sql_query("SELECT * FROM etf_shares_daily ORDER BY trade_date ASC", conn)
+        if not df.empty:
+            df["trade_date"] = pd.to_datetime(df["trade_date"])
+        return df
 
     def save_universe_override(self, symbol: str, spec_dict: dict[str, Any], is_deleted: bool = False) -> None:
         now = datetime.now(timezone.utc).isoformat()
@@ -322,6 +367,9 @@ class SQLiteStore:
         if not df.empty:
             df["trade_date"] = pd.to_datetime(df["trade_date"])
             df = df.set_index("trade_date")
+            for col in df.columns:
+                if col != "breadth_source":
+                    df[col] = pd.to_numeric(df[col], errors="coerce")
         return df
 
     def read_sw_sector_daily(self, sectors: Sequence[str] | None = None) -> pd.DataFrame:
@@ -352,6 +400,9 @@ class SQLiteStore:
                 df = pd.read_sql_query("SELECT * FROM futures_daily ORDER BY trade_date ASC", conn)
         if not df.empty:
             df["trade_date"] = pd.to_datetime(df["trade_date"])
+            for col in ("spot_price", "front_price", "far_price", "expected_div_pts", "far_expected_div_pts", "volume", "total_oi", "top20_long", "top20_short"):
+                if col in df.columns:
+                    df[col] = pd.to_numeric(df[col], errors="coerce")
         return df
 
     def read_options_daily(self, underlyings: Sequence[str] | None = None) -> pd.DataFrame:
@@ -367,6 +418,9 @@ class SQLiteStore:
                 df = pd.read_sql_query("SELECT * FROM options_daily ORDER BY trade_date ASC", conn)
         if not df.empty:
             df["trade_date"] = pd.to_datetime(df["trade_date"])
+            for col in ("ivix", "volume_pcr", "oi_pcr", "skew_25d"):
+                if col in df.columns:
+                    df[col] = pd.to_numeric(df[col], errors="coerce")
         return df
 
     def read_macro_series(self, series_ids: Sequence[str] | None = None) -> pd.DataFrame:

@@ -34,6 +34,7 @@ def build_indicator_reading(
     signal: SignalState = SignalState.NEUTRAL_HOLD,
     interpretation: str = "",
     extra: dict[str, Any] | None = None,
+    allow_static_signal: bool = False,
 ) -> IndicatorReading:
     """Build a standardized IndicatorReading from a causal time series."""
     if series.empty:
@@ -63,24 +64,20 @@ def build_indicator_reading(
     d90 = _clean_float(s.iloc[-1] - s.iloc[-91]) if len(s) >= 91 else None
     d180 = _clean_float(s.iloc[-1] - s.iloc[-181]) if len(s) >= 181 else None
     d250 = _clean_float(s.iloc[-1] - s.iloc[-251]) if len(s) >= 251 else None
-    d750 = (
-        _clean_float(s.iloc[-1] - s.iloc[-751])
-        if len(s) >= 751
-        else (_clean_float(s.iloc[-1] - s.iloc[0]) if len(s) >= 251 else None)
-    )
+    d750 = _clean_float(s.iloc[-1] - s.iloc[-751]) if len(s) >= 751 else None
 
-    effective_signal = SignalState.WARMUP if (raw is None or pct_val is None) else signal
-    effective_interp = (
-        "Insufficient historical lookback window (warmup)"
-        if effective_signal == SignalState.WARMUP
-        else interpretation
-    )
+    if raw is None or (pct_val is None and not allow_static_signal):
+        effective_signal = SignalState.WARMUP
+        effective_interp = "Insufficient historical lookback window (warmup)"
+    else:
+        effective_signal = signal
+        effective_interp = interpretation
 
-    # Embed up to 750 sessions (~3 trading years) for 7D/30D/90D/180D/1Y/3Y interactive charts
+    # Embed 1:1 paired dates and values up to 750 sessions (~3 trading years)
     clean_s = s.dropna()
-    tail_vals_s = clean_s.iloc[-750:]
-    tail_dates_s = clean_s.iloc[-90:]
+    tail_s = clean_s.iloc[-750:]
     extra_payload = dict(extra or {})
+    extra_payload["obs_count"] = int(len(clean_s))
     extra_payload["delta_7d"] = d7
     extra_payload["delta_30d"] = d30
     extra_payload["delta_60d"] = d60
@@ -88,8 +85,8 @@ def build_indicator_reading(
     extra_payload["delta_180d"] = d180
     extra_payload["delta_250d"] = d250
     extra_payload["delta_750d"] = d750
-    extra_payload["history_dates"] = [d.strftime("%Y-%m-%d") for d in pd.to_datetime(tail_dates_s.index)]
-    extra_payload["history_values"] = [round(float(v), 4) for v in tail_vals_s.to_numpy()]
+    extra_payload["history_dates"] = [d.strftime("%Y-%m-%d") for d in pd.to_datetime(tail_s.index)]
+    extra_payload["history_values"] = [round(float(v), 4) for v in tail_s.to_numpy()]
 
     return IndicatorReading(
         indicator_id=indicator_id,

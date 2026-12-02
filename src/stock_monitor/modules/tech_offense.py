@@ -231,24 +231,24 @@ def evaluate_tech_offense_module(
         },
     )
 
-    # M3.22: STAR 50 ETF Option (588000) iVIX, PCR & Call Skew
+    # M3.22: STAR 50 ETF Front-Month Option (588000) ATM IV, PCR & Call Skew
     opt_star = provider.get_options("588000.SH")
     star_iv = opt_star["ivix"] if not opt_star.empty else pd.Series(dtype=float)
-    cur_s_iv = float(star_iv.iloc[-1]) if not star_iv.empty else 25.0
-    cur_s_pcr = float(opt_star["volume_pcr"].iloc[-1]) if not opt_star.empty else 0.85
-    cur_s_skew = float(opt_star["skew_25d"].iloc[-1]) if not opt_star.empty else 1.0
+    cur_s_iv = float(star_iv.dropna().iloc[-1]) if not star_iv.dropna().empty else 25.0
+    cur_s_pcr = float(opt_star["volume_pcr"].dropna().iloc[-1]) if not opt_star.empty and not opt_star["volume_pcr"].dropna().empty else 0.85
+    cur_s_skew = float(opt_star["skew_25d"].dropna().iloc[-1]) if not opt_star.empty and not opt_star["skew_25d"].dropna().empty else 1.0
     if cur_s_skew >= 8.5 and cur_s_iv >= 32.0:
         so_sig = SignalState.BEARISH_EXIT
-        so_txt = f"STAR50 Option Call Skew extreme ({cur_s_skew:+.1f}, iVIX {cur_s_iv:.1f}%): retail call speculation overheated!"
+        so_txt = f"STAR50 Option Call Skew elevated ({cur_s_skew:+.1f}, Front ATM IV {cur_s_iv:.1f}%): call crowding alert."
     elif cur_s_pcr >= 1.25 and cur_s_iv >= 34.0 and cur_s_skew < -2.0:
         so_sig = SignalState.BULLISH_ENTRY
-        so_txt = f"STAR50 Option panic put climax (iVIX {cur_s_iv:.1f}%, PCR {cur_s_pcr:.2f}); hard-tech fear floor."
+        so_txt = f"STAR50 Option put protection spike (Front ATM IV {cur_s_iv:.1f}%, PCR {cur_s_pcr:.2f}); contrarian fear floor."
     else:
         so_sig = SignalState.NEUTRAL_HOLD
-        so_txt = f"STAR50 Option iVIX {cur_s_iv:.1f}%, PCR {cur_s_pcr:.2f}, 25D Call Skew {cur_s_skew:+.1f}."
+        so_txt = f"STAR50 Front-Month ATM IV {cur_s_iv:.1f}%, PCR {cur_s_pcr:.2f}, 25D Call Skew {cur_s_skew:+.1f}."
     r_star_opt = build_indicator_reading(
         indicator_id="M3.22",
-        name="STAR 50 Option (588000) iVIX, PCR & Call Skew",
+        name="STAR 50 Option (588000) Front ATM IV, PCR & Skew",
         module="tech_offense",
         series=star_iv,
         unit="%",
@@ -257,6 +257,7 @@ def evaluate_tech_offense_module(
         signal=so_sig,
         interpretation=so_txt,
         extra={"volume_pcr": round(cur_s_pcr, 2), "skew_25d": round(cur_s_skew, 2)},
+        allow_static_signal=True,
     )
 
     # M3.23: Global Tech Supply-Chain Mapping (UTC-Causal US SOX & GFEX Silicon SI)

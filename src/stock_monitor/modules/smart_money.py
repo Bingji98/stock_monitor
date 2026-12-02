@@ -36,11 +36,12 @@ def evaluate_smart_money_module(
     for sym in ("IH", "IF", "IC", "IM"):
         fdf = provider.get_futures(sym)
         if not fdf.empty:
+            far_div = fdf["far_expected_div_pts"] if "far_expected_div_pts" in fdf.columns and fdf["far_expected_div_pts"].notna().any() else fdf["expected_div_pts"]
             basis_map[sym] = compute_annualized_basis_pct(
                 fdf["front_price"], fdf["spot_price"], fdf["front_dte"], fdf["expected_div_pts"]
             )
             far_basis_map[sym] = compute_annualized_basis_pct(
-                fdf["far_price"], fdf["spot_price"], fdf["far_dte"], fdf["expected_div_pts"]
+                fdf["far_price"], fdf["spot_price"], fdf["far_dte"], far_div
             )
 
     im_df = provider.get_futures("IM")
@@ -134,19 +135,20 @@ def evaluate_smart_money_module(
     r_nsr_tmp = build_indicator_reading(
         indicator_id="M2.12", name="NSR", module="smart_money", series=nsr_s, unit="%", pct_window=win_pct, min_periods=min_p
     )
-    nsr_pct = r_nsr_tmp.percentile_3y or 50.0
-    if nsr_pct >= th["net_short_extreme_pct"] and (r_nsr_tmp.delta_5d or 0.0) < 0.0:
+    nsr_pct = 50.0 if r_nsr_tmp.percentile_3y is None else float(r_nsr_tmp.percentile_3y)
+    nsr_d5 = 0.0 if r_nsr_tmp.delta_5d is None else float(r_nsr_tmp.delta_5d)
+    if nsr_pct >= th["net_short_extreme_pct"] and nsr_d5 < 0.0:
         ns_sig = SignalState.BULLISH_ENTRY
-        ns_txt = f"Top-20 net short crowding ({nsr_pct:.0f}th pct) rolling over downward; short-hedge pressure easing."
+        ns_txt = f"Top-20 member seat net short ({nsr_pct:.0f}th pct) rolling over downward; short-seat concentration easing."
     elif cur_spec >= th["speculation_vol_oi_warn"]:
         ns_sig = SignalState.WARNING
-        ns_txt = f"High intraday churn (Vol/OI = {cur_spec:.2f}x, net short {nsr_pct:.0f}th pct); inflection volatility."
+        ns_txt = f"High intraday churn (Vol/OI = {cur_spec:.2f}x, seat net short {nsr_pct:.0f}th pct); inflection volatility."
     else:
         ns_sig = SignalState.NEUTRAL_HOLD
-        ns_txt = f"Top-20 net short at {nsr_pct:.0f}th pct, Vol/OI speculation ratio {cur_spec:.2f}x."
+        ns_txt = f"Top-20 member seat net short at {nsr_pct:.0f}th pct, Vol/OI speculation ratio {cur_spec:.2f}x."
     r_nsr = build_indicator_reading(
         indicator_id="M2.12",
-        name="Top-20 Net Short Ratio & Vol/OI Speculation",
+        name="Top-20 Member Seat Net Short Ratio & Vol/OI",
         module="smart_money",
         series=nsr_s,
         unit="%",
@@ -155,12 +157,15 @@ def evaluate_smart_money_module(
         signal=ns_sig,
         interpretation=ns_txt,
         extra={"vol_oi_ratio": round(cur_spec, 2)},
+        allow_static_signal=True,
     )
 
-    # M2.13: Stock-Bond Correlation (CSI300 vs 30Y TL) & TL-TS Curve Regime (Double-Kill Guard!)
+    # M2.13: Stock-Bond Correlation (CSI300 vs 30Y TL) & Yield Curve Regime (CN30Y - CN10Y)
     csi300 = provider.get_asset_bars("000300.SH", price_mode="adj_bwd")
     tl_df = provider.get_futures("TL")
     ts_df = provider.get_futures("TS")
+    cn10_mac = provider.get_macro_aligned("CN10Y")["value"]
+    cn30_mac = provider.get_macro_aligned("CN30Y")["value"]
     is_double_kill = False
     curve_regime = "Neutral"
     if not csi300.empty and not tl_df.empty:
@@ -174,14 +179,33 @@ def evaluate_smart_money_module(
         tl_10d = float(tl_close.iloc[-1] / tl_close.iloc[-11] - 1.0) if len(tl_close) >= 11 else 0.0
         is_double_kill = bool(cur_corr >= th["stock_bond_pos_corr"] and eq_10d < -0.025 and tl_10d < -0.004)
 
-        if not ts_df.empty:
+        cn10_c = cn10_mac.dropna()
+        cn30_c = cn30_mac.dropna()
+        if len(cn10_c) >= 11 and len(cn30_c) >= 11:
+            d10 = float(cn10_c.iloc[-1] - cn10_c.iloc[-11])
+            d30 = float(cn30_c.iloc[-1] - cn30_c.iloc[-11])
+            d_slope = d30 - d10
+            if d_slope >= 0.03 and d30 > 0.02:
+                curve_regime = "Bear Steepening (Reflation)"
+            elif d_slope >= 0.03 and d10 < -0.02:
+                curve_regime = "Bull Steepening (Monetary Easing)"
+            elif d_slope <= -0.03 and d30 < -0.02:
+                curve_regime = "Bull Flattening (Asset Famine / Bond Huddle)"
+            elif d_slope <= -0.03 and d10 > 0.02:
+                curve_regime = "Bear Flattening (Liquidity Tightening)"
+            else:
+                curve_regime = "Neutral Curve"
+        elif not ts_df.empty:
             ts_close = ts_df["front_price"].reindex(csi300.index).ffill()
             ts_10d = float(ts_close.iloc[-1] / ts_close.iloc[-11] - 1.0) if len(ts_close) >= 11 else 0.0
+            # Approximate modified duration normalization (TL ~18y vs TS ~1.9y) when macro yields unavailable
+            d30_est = -tl_10d / 0.18
+            d2_est = -ts_10d / 0.019
             curve_regime = (
                 "Bear Steepening (Reflation)"
-                if tl_10d < -0.002 and tl_10d < ts_10d
+                if (d30_est - d2_est) >= 0.03 and d30_est > 0.02
                 else "Bull Flattening (Asset Famine / Bond Huddle)"
-                if tl_10d > 0.003 and tl_10d > ts_10d
+                if (d30_est - d2_est) <= -0.03 and d30_est < -0.02
                 else "Neutral Curve"
             )
     else:
@@ -247,24 +271,24 @@ def evaluate_smart_money_module(
         extra={"backwardation_pct": round(cur_back, 1), "hc_rb_ratio": round(hc_rb, 3)},
     )
 
-    # M2.15: Index Option iVIX, PCR & 25D Skew
+    # M2.15: CSI300 ETF Front-Month ATM IV, PCR & 25D Skew
     opt_300 = provider.get_options("510300.SH")
     ivix_s = opt_300["ivix"] if not opt_300.empty else pd.Series(dtype=float)
-    cur_iv = float(ivix_s.iloc[-1]) if not ivix_s.empty else 18.0
-    cur_pcr = float(opt_300["volume_pcr"].iloc[-1]) if not opt_300.empty else 0.9
-    cur_skew = float(opt_300["skew_25d"].iloc[-1]) if not opt_300.empty else 0.0
+    cur_iv = float(ivix_s.dropna().iloc[-1]) if not ivix_s.dropna().empty else 18.0
+    cur_pcr = float(opt_300["volume_pcr"].dropna().iloc[-1]) if not opt_300.empty and not opt_300["volume_pcr"].dropna().empty else 0.9
+    cur_skew = float(opt_300["skew_25d"].dropna().iloc[-1]) if not opt_300.empty and not opt_300["skew_25d"].dropna().empty else 0.0
     if cur_iv > 26.0 and cur_pcr > 1.25 and cur_skew < -3.0:
         opt_sig = SignalState.BULLISH_ENTRY
-        opt_txt = f"Crash-insurance climax (iVIX {cur_iv:.1f}, PCR {cur_pcr:.2f}, Skew {cur_skew:+.1f}); contrarian floor."
+        opt_txt = f"Put protection surge (Front ATM IV {cur_iv:.1f}%, PCR {cur_pcr:.2f}, Skew {cur_skew:+.1f}); contrarian fear zone."
     elif cur_iv > 26.0 and cur_skew > 7.5:
         opt_sig = SignalState.WARNING
-        opt_txt = f"FOMO call-buying mania (iVIX {cur_iv:.1f}, Call Skew {cur_skew:+.1f}); upside euphoria warning."
+        opt_txt = f"Call-buying heat elevated (Front ATM IV {cur_iv:.1f}%, Call Skew {cur_skew:+.1f}); upside crowding warning."
     else:
         opt_sig = SignalState.NEUTRAL_HOLD
-        opt_txt = f"CSI300 Option iVIX {cur_iv:.1f}%, Vol PCR {cur_pcr:.2f}, 25D Skew {cur_skew:+.1f}."
+        opt_txt = f"CSI300 ETF Front-Month ATM IV {cur_iv:.1f}%, Vol PCR {cur_pcr:.2f}, 25D Skew {cur_skew:+.1f}."
     r_opt = build_indicator_reading(
         indicator_id="M2.15",
-        name="CSI300 Option iVIX, PCR & 25D Skew",
+        name="CSI300 ETF Front-Month ATM IV, PCR & Skew",
         module="smart_money",
         series=ivix_s,
         unit="%",
@@ -273,26 +297,38 @@ def evaluate_smart_money_module(
         signal=opt_sig,
         interpretation=opt_txt,
         extra={"volume_pcr": round(cur_pcr, 2), "skew_25d": round(cur_skew, 2)},
+        allow_static_signal=True,
     )
 
-    # M2.16: Offshore Lead Compass (SGX A50, HKEX HSTECH & USD/CNH)
+    # M2.16: Offshore Lead Compass (5D Composite Return of HKEX HSTECH & SGX A50 + USD/CNH)
     a50_s = provider.get_macro_aligned("A50")["value"]
     hstech_s = provider.get_macro_aligned("HSTECH")["value"]
     cnh_s = provider.get_macro_aligned("USDCNH")["value"]
-    hstech_5d = 100.0 * (float(hstech_s.dropna().iloc[-1]) / float(hstech_s.dropna().iloc[-6]) - 1.0) if len(hstech_s.dropna()) >= 6 else 0.0
+    hstech_5d_s = 100.0 * hstech_s.pct_change(5) if not hstech_s.empty else pd.Series(dtype=float)
+    a50_5d_s = 100.0 * a50_s.pct_change(5) if not a50_s.empty else pd.Series(dtype=float)
+    if not hstech_5d_s.dropna().empty and not a50_5d_s.dropna().empty:
+        off_comp_s = 0.60 * hstech_5d_s + 0.40 * a50_5d_s.reindex(hstech_5d_s.index).ffill().fillna(0.0)
+    elif not hstech_5d_s.dropna().empty:
+        off_comp_s = hstech_5d_s
+    else:
+        off_comp_s = a50_5d_s
+    hstech_5d = float(hstech_5d_s.dropna().iloc[-1]) if not hstech_5d_s.dropna().empty else 0.0
+    a50_5d = float(a50_5d_s.dropna().iloc[-1]) if not a50_5d_s.dropna().empty else 0.0
+    cur_off_5d = float(off_comp_s.dropna().iloc[-1]) if not off_comp_s.dropna().empty else 0.0
     cnh_cur = float(cnh_s.dropna().iloc[-1]) if not cnh_s.dropna().empty else 7.20
-    off_sig = SignalState.BULLISH_ENTRY if hstech_5d > 3.0 else SignalState.WARNING if hstech_5d < -4.0 else SignalState.NEUTRAL_HOLD
+    off_sig = SignalState.BULLISH_ENTRY if cur_off_5d > 2.2 else SignalState.WARNING if cur_off_5d < -3.0 else SignalState.NEUTRAL_HOLD
     r_off = build_indicator_reading(
         indicator_id="M2.16",
-        name="Offshore Lead (SGX A50, HSTECH & USD/CNH)",
+        name="Offshore 5D Lead Composite (HSTECH + A50 & USD/CNH)",
         module="smart_money",
-        series=a50_s,
-        unit="pts",
+        series=off_comp_s,
+        unit="%",
         pct_window=win_pct,
         min_periods=min_p,
         signal=off_sig,
-        interpretation=f"HSTECH 5D {hstech_5d:+.1f}%, USD/CNH at {cnh_cur:.3f}.",
-        extra={"hstech_5d_pct": round(hstech_5d, 2), "usdcnh": round(cnh_cur, 4)},
+        interpretation=f"Offshore 5D composite {cur_off_5d:+.2f}% (HSTECH {hstech_5d:+.1f}%, A50 {a50_5d:+.1f}%), USD/CNH {cnh_cur:.3f}.",
+        extra={"hstech_5d_pct": round(hstech_5d, 2), "a50_5d_pct": round(a50_5d, 2), "usdcnh": round(cnh_cur, 4)},
+        allow_static_signal=True,
     )
 
     # M2.17: China-US 10Y Yield Spread (CN10Y - Causal US10Y) & Global Discount Rate Anchor

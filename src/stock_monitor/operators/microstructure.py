@@ -13,12 +13,12 @@ def compute_amihud_illiq(
     amounts_df: pd.DataFrame,
     scale: float = 1e8,
 ) -> pd.Series:
-    """Cross-sectional mean Amihud illiquidity (|return| per 100M RMB turnover), skipping 0-turnover halts."""
+    """Cross-sectional median Amihud illiquidity (|decimal return| per 100M RMB turnover), skipping 0-turnover halts."""
     rets = returns_df.astype(float).abs()
     amts = amounts_df.astype(float)
     valid_amts = amts.where(amts > 1e-9, np.nan)
-    ratio = (rets / valid_amts) * scale
-    return ratio.mean(axis=1, skipna=True)
+    ratio = ((rets / valid_amts) * scale).clip(upper=2.0)
+    return ratio.median(axis=1, skipna=True)
 
 
 def compute_top_k_turnover_concentration(

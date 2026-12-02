@@ -2,10 +2,89 @@
 
 from __future__ import annotations
 
+from datetime import date, timedelta
+
 import numpy as np
 import pandas as pd
 
 from stock_monitor.domain.enums import ExchangeCalendar
+
+# Official SSE / SZSE / CFFEX weekday holiday closures (2023 - 2027)
+_CN_HOLIDAY_RANGES: tuple[tuple[str, str], ...] = (
+    # 2023
+    ("2023-01-02", "2023-01-02"),
+    ("2023-01-23", "2023-01-27"),
+    ("2023-04-05", "2023-04-05"),
+    ("2023-05-01", "2023-05-03"),
+    ("2023-06-22", "2023-06-23"),
+    ("2023-09-29", "2023-10-06"),
+    # 2024
+    ("2024-01-01", "2024-01-01"),
+    ("2024-02-09", "2024-02-16"),
+    ("2024-04-04", "2024-04-05"),
+    ("2024-05-01", "2024-05-03"),
+    ("2024-06-10", "2024-06-10"),
+    ("2024-09-16", "2024-09-17"),
+    ("2024-10-01", "2024-10-07"),
+    # 2025
+    ("2025-01-01", "2025-01-01"),
+    ("2025-01-28", "2025-02-04"),
+    ("2025-04-04", "2025-04-04"),
+    ("2025-05-01", "2025-05-05"),
+    ("2025-06-02", "2025-06-02"),
+    ("2025-10-01", "2025-10-08"),
+    # 2026 (SSE Announcement c_20251222_10802507)
+    ("2026-01-01", "2026-01-02"),
+    ("2026-02-16", "2026-02-23"),
+    ("2026-04-06", "2026-04-06"),
+    ("2026-05-01", "2026-05-05"),
+    ("2026-06-19", "2026-06-19"),
+    ("2026-09-25", "2026-09-25"),
+    ("2026-10-01", "2026-10-07"),
+    # 2027
+    ("2027-01-01", "2027-01-01"),
+    ("2027-02-05", "2027-02-12"),
+    ("2027-04-05", "2027-04-05"),
+    ("2027-05-03", "2027-05-05"),
+    ("2027-06-09", "2027-06-09"),
+    ("2027-09-15", "2027-09-15"),
+    ("2027-10-01", "2027-10-07"),
+)
+
+
+def _expand_holidays() -> frozenset[date]:
+    days: set[date] = set()
+    for start_s, end_s in _CN_HOLIDAY_RANGES:
+        cur = date.fromisoformat(start_s)
+        end = date.fromisoformat(end_s)
+        while cur <= end:
+            days.add(cur)
+            cur += timedelta(days=1)
+    return frozenset(days)
+
+
+CN_STATUTORY_HOLIDAYS: frozenset[date] = _expand_holidays()
+
+
+def is_cn_trading_day(d: date) -> bool:
+    """Return True iff `d` is a Mon-Fri session not closed for a Mainland China statutory holiday."""
+    return d.weekday() < 5 and d not in CN_STATUTORY_HOLIDAYS
+
+
+def next_cn_trading_day(d: date) -> date:
+    """Return `d` if it is a Mainland trading day, else roll forward to the next active session."""
+    cur = d
+    while not is_cn_trading_day(cur):
+        cur += timedelta(days=1)
+    return cur
+
+
+def prev_cn_trading_day(d: date) -> date:
+    """Return `d` if it is a Mainland trading day, else step backward to the prior active session."""
+    cur = d
+    while not is_cn_trading_day(cur):
+        cur -= timedelta(days=1)
+    return cur
 
 # Canonical daily session close UTC hour+minute offsets from trade_date 00:00 UTC
 _SESSION_CLOSE_UTC_OFFSETS: dict[ExchangeCalendar, pd.Timedelta] = {
