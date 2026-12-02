@@ -124,7 +124,7 @@ ENTRIES_M2: tuple[IndicatorDocSpec, ...] = (
         module_id="smart_money",
         category="core_indicator",
         polarity="regime_compass",
-        unit="score",
+        unit="%",
         name=BiText(
             zh="期指 持仓量(OI) × 价格 × 基差 三维共振状态",
             en="Futures Open Interest (OI) × Price × Basis 3D Resonance",
@@ -134,19 +134,19 @@ ENTRIES_M2: tuple[IndicatorDocSpec, ...] = (
             en="Classifies futures microstructure into Long Buildup, Short Covering, Long Liquidation, or Panic Shorting.",
         ),
         data_source=BiText(
-            zh="中金所 IF / IM 连续合约总持仓量(OI)5日变化、价格5日变化与基差变化",
-            en="5D changes in CFFEX IF/IM aggregate Open Interest (OI), price, and annualized basis",
+            zh="中金所 IM 全市场四合约汇总总持仓量(Total OI) 5日变化率、现货价格变化与基差变化",
+            en="CFFEX IM 4-contract aggregate Open Interest (Total OI) 5D % change, spot return, and annualized basis shift",
         ),
         meaning=BiText(
             zh=(
-                "单看涨跌不知真假，加入**持仓量（Open Interest，场内真金白银未平仓合约总数）**与**基差变化**才能看清主力底牌：\n"
+                "单看涨跌不知真假，加入**全合约汇总持仓量（Total OI，当月+下月+随后两季月未平仓合约总数，消除换月断层）**与**基差变化**才能看清主力底牌：\n"
                 "1. **增仓上行 + 基差走强** = 多头主动进攻建仓（最健康主升浪）；\n"
                 "2. **减仓上行 + 贴水急收** = 空头止损平仓推升（逼空修复，持续性取决于后续有无新多接力）；\n"
                 "3. **增仓下跌 + 贴水恶化** = 空头主动砸盘建仓（最危险主跌浪，严禁盲目接飞刀）；\n"
                 "4. **减仓下跌** = 多头止损离场尾声（离见底不远）。"
             ),
             en=(
-                "Combining 5D price direction, Open Interest (OI) expansion/contraction, and basis shifts decodes institutional intent:\n"
+                "Combining price direction, product-wide Open Interest (sum of all 4 listed contracts, eliminating roll cliffs), and basis shifts decodes institutional intent:\n"
                 "• OI↑ + Price↑ + Basis↑ = Genuine Long Buildup (strongest trend);\n"
                 "• OI↓ + Price↑ = Short-Covering Rally;\n"
                 "• OI↑ + Price↓ + Basis↓ = Aggressive Short Attack (dangerous); \n"
@@ -154,8 +154,14 @@ ENTRIES_M2: tuple[IndicatorDocSpec, ...] = (
             ),
         ),
         formula=BiText(
-            zh="State_t = f( sign(Δ_5D Price), sign(Δ_5D OI), sign(Δ_5D Basis) )  → 映射为三维共振得分 [0, 100]",
-            en="State_t = f( sign(Δ_5D Price), sign(Δ_5D OI), sign(Δ_5D Basis) )  → Mapped to 3D Resonance Score [0, 100]",
+            zh=(
+                "OI_Chg_5D_t (%) = 100 × (Total_OI_t / Total_OI_{t-5} - 1)\n"
+                "Resonance_State_t = classify( Δ_1D Spot, Δ_1D Total_OI, Δ_1D AnnBasis )"
+            ),
+            en=(
+                "OI_Chg_5D_t (%) = 100 × (Total_OI_t / Total_OI_{t-5} - 1)\n"
+                "Resonance_State_t = classify( Δ_1D Spot, Δ_1D Total_OI, Δ_1D AnnBasis )"
+            ),
         ),
         signals=SignalPlaybook(
             bullish=BiText(
@@ -296,7 +302,7 @@ ENTRIES_M2: tuple[IndicatorDocSpec, ...] = (
         module_id="smart_money",
         category="core_indicator",
         polarity="momentum_up",
-        unit="%",
+        unit="ratio",
         name=BiText(
             zh="工业品/沪金比、商品近月升水占比 & 热卷/螺纹比",
             en="Industrial/Gold Ratio, Commodity Backwardation % & HC/RB Manufacturing Ratio",

@@ -442,6 +442,11 @@ class LiveMarginSyncMixin:
         src_s = pd.Series("sample_72", index=idx_dates, dtype=object)
 
         # Preserve previously recorded rows in SQLite across BOTH incremental and full syncs!
+        sample_ma20 = ma20_s.copy()
+        sample_ma60 = ma60_s.copy()
+        sample_ma200 = ma200_s.copy()
+        sample_nh60 = nh60_s.copy()
+        sample_nh250 = nh250_s.copy()
         existing_mb = store.read_market_breadth()
         if not existing_mb.empty:
             ex_idx = existing_mb.index.strftime("%Y-%m-%d")
@@ -468,6 +473,11 @@ class LiveMarginSyncMixin:
                         ma200_s.loc[full_ov] = ex_df.loc[full_ov, "ma200_pct"].astype(float)
                         nh60_s.loc[full_ov] = ex_df.loc[full_ov, "nh60_nl60_pct"].astype(float)
                         nh250_s.loc[full_ov] = ex_df.loc[full_ov, "nh250_nl250_pct"].astype(float)
+                        if "pairwise_corr" in ex_df.columns:
+                            ex_pc = ex_df.loc[full_ov, "pairwise_corr"].astype(float)
+                            valid_pc = ex_pc.dropna().index
+                            if len(valid_pc) > 0:
+                                pcorr_s.loc[valid_pc] = ex_pc.loc[valid_pc]
                 unrevised = overlap.difference(list(pub_margin_dates)) if not is_incremental else overlap
                 if len(unrevised) > 0:
                     margin_pct_s.loc[unrevised] = ex_df.loc[unrevised, "margin_buy_ratio_pct"]
@@ -485,6 +495,17 @@ class LiveMarginSyncMixin:
         ff_turn_s = ff_turn_s.fillna(float(live_metrics.get("turnover_pct", 2.5)))
 
         if latest_date in trin_s.index and live_metrics:
+            if not existing_mb.empty and latest_date in ex_df.index:
+                if pd.notna(ex_df.loc[latest_date, "top5_conc_pct"]):
+                    top5_s.loc[latest_date] = float(ex_df.loc[latest_date, "top5_conc_pct"])
+                if pd.notna(ex_df.loc[latest_date, "limit_up_count"]):
+                    zt_hist.loc[latest_date] = float(ex_df.loc[latest_date, "limit_up_count"])
+                if pd.notna(ex_df.loc[latest_date, "limit_down_count"]):
+                    dt_hist.loc[latest_date] = float(ex_df.loc[latest_date, "limit_down_count"])
+                if pd.notna(ex_df.loc[latest_date, "broken_limit_rate_pct"]):
+                    broken_hist.loc[latest_date] = float(ex_df.loc[latest_date, "broken_limit_rate_pct"])
+                if pd.notna(ex_df.loc[latest_date, "prev_limit_up_prem_pct"]):
+                    prem_s.loc[latest_date] = float(ex_df.loc[latest_date, "prev_limit_up_prem_pct"])
             tot_l = max(1, tot_cnt_scalar)
             adv_l = min(max(0, int(live_metrics.get("adv_count", adv_s.loc[latest_date]))), tot_l)
             dec_l = min(max(0, int(live_metrics.get("dec_count", dec_s.loc[latest_date]))), tot_l - adv_l)
@@ -504,7 +525,42 @@ class LiveMarginSyncMixin:
             if "broken_limit_rate_pct" in live_metrics:
                 brk_v = live_metrics["broken_limit_rate_pct"]
                 broken_hist.loc[latest_date] = float(brk_v) if brk_v is not None else np.nan
-            src_s.loc[latest_date] = "live_all_a"
+            if (
+                not existing_mb.empty
+                and "breadth_source" in ex_df.columns
+                and latest_date in ex_df.index
+                and str(ex_df.loc[latest_date, "breadth_source"]) == "full_all_a"
+            ):
+                ma20_s.loc[latest_date] = float(ex_df.loc[latest_date, "ma20_pct"])
+                ma60_s.loc[latest_date] = float(ex_df.loc[latest_date, "ma60_pct"])
+                ma200_s.loc[latest_date] = float(ex_df.loc[latest_date, "ma200_pct"])
+                nh60_s.loc[latest_date] = float(ex_df.loc[latest_date, "nh60_nl60_pct"])
+                nh250_s.loc[latest_date] = float(ex_df.loc[latest_date, "nh250_nl250_pct"])
+                if "pairwise_corr" in ex_df.columns and pd.notna(ex_df.loc[latest_date, "pairwise_corr"]):
+                    pcorr_s.loc[latest_date] = float(ex_df.loc[latest_date, "pairwise_corr"])
+                src_s.loc[latest_date] = "full_all_a"
+            else:
+                if not existing_mb.empty and "breadth_source" in ex_df.columns:
+                    prior_full = ex_df[
+                        (ex_df.index < latest_date)
+                        & ex_df["breadth_source"].isin(["full_all_a", "live_all_a"])
+                    ]
+                    if not prior_full.empty:
+                        prev_dt = str(prior_full.index[-1])
+                        has_prev_sample = prev_dt in sample_ma20.index
+                        d_ma20 = float(sample_ma20.loc[latest_date] - sample_ma20.loc[prev_dt]) if has_prev_sample else 0.0
+                        d_ma60 = float(sample_ma60.loc[latest_date] - sample_ma60.loc[prev_dt]) if has_prev_sample else 0.0
+                        d_ma200 = float(sample_ma200.loc[latest_date] - sample_ma200.loc[prev_dt]) if has_prev_sample else 0.0
+                        d_nh60 = float(sample_nh60.loc[latest_date] - sample_nh60.loc[prev_dt]) if has_prev_sample else 0.0
+                        d_nh250 = float(sample_nh250.loc[latest_date] - sample_nh250.loc[prev_dt]) if has_prev_sample else 0.0
+                        ma20_s.loc[latest_date] = float(np.clip(float(prior_full.loc[prev_dt, "ma20_pct"]) + d_ma20, 0.0, 100.0))
+                        ma60_s.loc[latest_date] = float(np.clip(float(prior_full.loc[prev_dt, "ma60_pct"]) + d_ma60, 0.0, 100.0))
+                        ma200_s.loc[latest_date] = float(np.clip(float(prior_full.loc[prev_dt, "ma200_pct"]) + d_ma200, 0.0, 100.0))
+                        nh60_s.loc[latest_date] = float(np.clip(float(prior_full.loc[prev_dt, "nh60_nl60_pct"]) + d_nh60, -100.0, 100.0))
+                        nh250_s.loc[latest_date] = float(np.clip(float(prior_full.loc[prev_dt, "nh250_nl250_pct"]) + d_nh250, -100.0, 100.0))
+                        if "pairwise_corr" in prior_full.columns and pd.notna(prior_full.loc[prev_dt, "pairwise_corr"]):
+                            pcorr_s.loc[latest_date] = float(prior_full.loc[prev_dt, "pairwise_corr"])
+                src_s.loc[latest_date] = "live_all_a"
 
         log_trin_s = np.log(trin_s)
         trin_ma10_s = np.exp(log_trin_s.rolling(10, min_periods=1).mean())

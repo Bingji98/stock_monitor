@@ -20,6 +20,7 @@ from stock_monitor.data.sources.live_calendar_policy import (
     _active_cffex_contracts,
     _active_commodity_contracts,
     _active_option_yymm,
+    _listed_cffex_yymms,
     _seasonal_expected_div_pts,
     _sse_option_expiry_date,
 )
@@ -313,19 +314,23 @@ class LiveDerivativesSyncMixin:
             f_div_list: list[float] = []
             q_div_list: list[float] = []
             needed_yymms: set[str] = set()
+            listed_per_dt: list[tuple[str, ...]] = []
             for dt_s, sp_val in zip(dts, sp_s.fillna(0.0).to_numpy()):
                 d_obj = date.fromisoformat(dt_s[:10])
                 f_ym, fd, q_ym, qd = _active_cffex_contracts(d_obj)
+                listed_yms = tuple(dict.fromkeys(_listed_cffex_yymms(d_obj)))
                 f_ym_list.append(f"{sym}{f_ym}")
                 q_ym_list.append(f"{sym}{q_ym}")
                 f_dte_list.append(fd)
                 q_dte_list.append(qd)
                 f_div_list.append(_seasonal_expected_div_pts(d_obj, float(sp_val), fd, sym))
                 q_div_list.append(_seasonal_expected_div_pts(d_obj, float(sp_val), qd, sym))
+                listed_per_dt.append(listed_yms)
                 needed_yymms.add(f_ym)
                 needed_yymms.add(q_ym)
+                needed_yymms.update(listed_yms)
 
-            # Pull dated contract K-lines concurrently (quarters + active front months)
+            # Pull dated contract K-lines concurrently (all 4 listed contracts per trading date)
             def _pull_dated_idx(ym: str) -> tuple[str, pd.DataFrame]:
                 return f"{sym}{ym}", self._fetch_sina_futures(client, f"{sym}{ym}", lmt=None)
 
@@ -345,10 +350,20 @@ class LiveDerivativesSyncMixin:
                 if fc in dated_map and dt_s in dated_map[fc].index:
                     row_f = dated_map[fc].loc[dt_s]
                     f_px_arr[pos] = float(row_f["close"])
-                    if float(row_f["oi"]) > 0:
-                        oi_arr[pos] = float(row_f["oi"])
                 if qc in dated_map and dt_s in dated_map[qc].index:
                     far_px_arr[pos] = float(dated_map[qc].loc[dt_s]["close"])
+                sum_oi = 0.0
+                sum_vol = 0.0
+                for ym in listed_per_dt[pos]:
+                    cid = f"{sym}{ym}"
+                    if cid in dated_map and dt_s in dated_map[cid].index:
+                        r_c = dated_map[cid].loc[dt_s]
+                        sum_oi += max(0.0, float(r_c["oi"]))
+                        sum_vol += max(0.0, float(r_c["volume"]))
+                if sum_oi > 0.0:
+                    oi_arr[pos] = max(sum_oi, oi_arr[pos])
+                if sum_vol > 0.0:
+                    vol_arr[pos] = max(sum_vol, vol_arr[pos])
 
             oi_s = pd.Series(oi_arr, index=dts, dtype=float)
             l_ratio_s = pd.Series(np.nan, index=dts, dtype=float)

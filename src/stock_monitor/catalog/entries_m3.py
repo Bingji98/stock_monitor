@@ -128,7 +128,7 @@ ENTRIES_M3: tuple[IndicatorDocSpec, ...] = (
         module_id="tech_offense",
         category="core_indicator",
         polarity="momentum_up",
-        unit="%",
+        unit="idx",
         name=BiText(
             zh="硬科技超额相对强弱（RS vs 沪深300）& 20日乖离率",
             en="Hard Tech Excess Relative Strength (RS vs CSI 300) & 20D BIAS (%)",
@@ -250,7 +250,7 @@ ENTRIES_M3: tuple[IndicatorDocSpec, ...] = (
         module_id="tech_offense",
         category="core_indicator",
         polarity="momentum_up",
-        unit="score",
+        unit="sharpe",
         name=BiText(
             zh="科技内部 JdK RRG 四象限排名 & 20日夏普动量",
             en="Intra-Tech JdK RRG Quadrant & 20D Risk-Adjusted Sharpe Momentum Leader",
@@ -365,32 +365,38 @@ ENTRIES_M3: tuple[IndicatorDocSpec, ...] = (
         module_id="tech_offense",
         category="core_indicator",
         polarity="momentum_up",
-        unit="%",
+        unit="pts",
         name=BiText(
-            zh="全球硬科技映射（因果对齐费城半导体SOX & 广期所工业硅）",
-            en="Global Semiconductor Mapping (UTC-Causal US SOX & GFEX Silicon Futures)",
+            zh="全球硬科技映射（因果对齐美股半导体SOXX & 广期所工业硅）",
+            en="Global Semiconductor Mapping (UTC-Causal US SOXX ETF & GFEX Silicon Futures)",
         ),
         tagline=BiText(
             zh="给「算力基础设施」与「半导体周期」提供全球产业景气外部锚——看隔夜英伟达/台积电/博通链与国内硅料上游温度。",
-            en="External global tech anchor pairing UTC-aligned US Philadelphia Semiconductor Index (SOX) with domestic GFEX Industrial Silicon (SI).",
+            en="External global tech anchor pairing UTC-aligned US Semiconductor ETF (SOXX) with domestic GFEX Industrial Silicon (SI).",
         ),
         data_source=BiText(
-            zh="美股费城半导体指数ETF(SOXX，T-1严格UTC因果对齐) + 广期所工业硅主力期货(SI)",
-            en="US iShares Semiconductor (SOXX, T-1 UTC-aligned prior to CST session) + GFEX Industrial Silicon Futures (SI)",
+            zh="美股 iShares 半导体 ETF (usSOXX.OQ，跟踪费城半导体指数，T-1 严格 UTC 因果对齐) + 广期所工业硅主力期货(SI)",
+            en="US iShares Semiconductor ETF (usSOXX.OQ proxy for SOX, T-1 UTC-aligned prior to CST session) + GFEX Industrial Silicon Futures (SI)",
         ),
         meaning=BiText(
             zh=(
-                "A 股硬科技中，**算力基础设施（光模块/PCB/服务器）**与**半导体存储周期**高度受全球 AI 资本开支与海外晶圆景气驱动——**费城半导体指数（SOX）**是全球算力与芯片周期的总风向标。"
+                "A 股硬科技中，**算力基础设施（光模块/PCB/服务器）**与**半导体存储周期**高度受全球 AI 资本开支与海外晶圆景气驱动——系统通过高流动性美股 **SOXX ETF**（与费城半导体指数日频收益相关性 >0.995）进行严格 T-1 UTC 因果对齐跟踪。"
                 "同时辅以广期所 **工业硅期货（SI）** 观测国内泛硅能源/晶硅材料上游供需价格底部是否企稳。"
             ),
             en=(
-                "Optical modules, AI PCBs, and memory cycles track global AI capex priced nightly in the US Philadelphia Semiconductor Index (SOX), "
+                "Optical modules, AI PCBs, and memory cycles track global AI capex priced nightly in US semiconductors (tracked via liquid iShares SOXX ETF, T-1 UTC-causal), "
                 "complemented by domestic GFEX Industrial Silicon (SI) futures to monitor upstream silicon material pricing."
             ),
         ),
         formula=BiText(
-            zh="Global_Semi_Pulse_t (%) = 0.70 × Ret_20D(SOX_{t_causal}) + 0.30 × Ret_20D(GFEX_SI_t)",
-            en="Global_Semi_Pulse_t (%) = 0.70 × Ret_20D(SOX_{t_causal}) + 0.30 × Ret_20D(GFEX_SI_t)",
+            zh=(
+                "Primary_Series = Price(SOXX_{t_causal})  [USD/pts]\n"
+                "SOX_5D_Ret (%) = 100 × (SOXX_{t_causal} / SOXX_{t_causal-5} - 1),  Corr_40D = Corr(Ret_Tech, Ret_SOXX),  SI_20D (%)"
+            ),
+            en=(
+                "Primary_Series = Price(SOXX_{t_causal})  [USD/pts]\n"
+                "SOX_5D_Ret (%) = 100 × (SOXX_{t_causal} / SOXX_{t_causal-5} - 1),  Corr_40D = Corr(Ret_Tech, Ret_SOXX),  SI_20D (%)"
+            ),
         ),
         signals=SignalPlaybook(
             bullish=BiText(

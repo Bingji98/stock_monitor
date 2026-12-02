@@ -76,6 +76,33 @@ def _active_cffex_contracts(ref: date | None = None) -> tuple[str, int, str, int
     return front_yymm, front_dte, far_yymm, far_dte
 
 
+def _listed_cffex_yymms(ref: date | None = None) -> tuple[str, str, str, str]:
+    """Return the exact 4 CFFEX listed contracts (current, next, subsequent 2 quarters) on `ref`."""
+    today = ref or date.today()
+    y, m = today.year, today.month
+    if today > _cffex_expiry_date(y, m):
+        m += 1
+        if m > 12:
+            m = 1
+            y += 1
+    ny, nm = (y + 1, 1) if m == 12 else (y, m + 1)
+    q_list: list[str] = []
+    qy, qm = ny, nm
+    while len(q_list) < 2:
+        qm += 1
+        if qm > 12:
+            qm = 1
+            qy += 1
+        if qm in {3, 6, 9, 12}:
+            q_list.append(f"{qy % 100:02d}{qm:02d}")
+    return (
+        f"{y % 100:02d}{m:02d}",
+        f"{ny % 100:02d}{nm:02d}",
+        q_list[0],
+        q_list[1],
+    )
+
+
 def _active_commodity_contracts(ref: date | None = None) -> tuple[str, str]:
     """Return (front_main_yymm, next_main_yymm) across standard Chinese 01/05/09 main contract cycle."""
     today = ref or date.today()

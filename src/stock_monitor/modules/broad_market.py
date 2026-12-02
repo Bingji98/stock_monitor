@@ -181,7 +181,7 @@ def evaluate_broad_market_module(
         name="Size-Normalized McClellan Oscillator",
         module="broad_market",
         series=mcc_s,
-        unit="bps",
+        unit="pts",
         pct_window=win_pct,
         min_periods=min_p,
         signal=mcc_sig,
@@ -344,30 +344,30 @@ def evaluate_broad_market_module(
 
     # M1.10: Zweig Breadth Thrust (ZBT) & McClellan Summation Index (MSI)
     if not mb.empty:
-        zbt_s = compute_zweig_breadth_thrust(mb["adv_count"], mb["dec_count"], span=10)
+        zbt_s = compute_zweig_breadth_thrust(mb["adv_count"], mb["dec_count"], span=10) * 100.0
         msi_s = compute_mcclellan_summation_index(mb["adv_count"], mb["dec_count"], mb["total_count"], window=250)
     else:
         zbt_s = pd.Series(dtype=float)
         msi_s = pd.Series(dtype=float)
-    cur_zbt = float(zbt_s.dropna().iloc[-1]) if not zbt_s.dropna().empty else 0.5
-    min_zbt_10d = float(zbt_s.dropna().iloc[-11:].min()) if len(zbt_s.dropna()) >= 11 else 0.5
+    cur_zbt = float(zbt_s.dropna().iloc[-1]) if not zbt_s.dropna().empty else 50.0
+    min_zbt_10d = float(zbt_s.dropna().iloc[-11:].min()) if len(zbt_s.dropna()) >= 11 else 50.0
     cur_msi = float(msi_s.dropna().iloc[-1]) if not msi_s.dropna().empty else 1000.0
-    zbt_thrust = cur_zbt >= 0.615 and min_zbt_10d <= 0.42
+    zbt_thrust = cur_zbt >= 61.5 and min_zbt_10d <= 40.0
     if zbt_thrust:
         z_sig = SignalState.BULLISH_ENTRY
-        z_txt = f"ZWEIG BREADTH THRUST TRIGGERED: ZBT surged from {min_zbt_10d:.3f} to {cur_zbt:.3f} (MSI {cur_msi:.0f})!"
-    elif cur_zbt <= 0.38:
+        z_txt = f"ZWEIG BREADTH THRUST TRIGGERED: ZBT surged from {min_zbt_10d:.1f}% to {cur_zbt:.1f}% (MSI {cur_msi:.0f})!"
+    elif cur_zbt <= 38.0:
         z_sig = SignalState.BULLISH_ENTRY
-        z_txt = f"ZBT washed out at {cur_zbt:.3f} (<0.38 oversold floor, MSI {cur_msi:.0f}); watch for rebound thrust."
+        z_txt = f"ZBT washed out at {cur_zbt:.1f}% (<38.0% oversold floor, MSI {cur_msi:.0f}); watch for rebound thrust."
     else:
         z_sig = SignalState.NEUTRAL_HOLD
-        z_txt = f"10D Zweig Breadth ratio {cur_zbt:.3f}, 250D McClellan Summation Index {cur_msi:.0f}."
+        z_txt = f"10D Zweig Breadth {cur_zbt:.1f}%, 250D McClellan Summation Index {cur_msi:.0f}."
     r_zbt = build_indicator_reading(
         indicator_id="M1.10",
         name="Zweig Breadth Thrust (ZBT) & McClellan Summation",
         module="broad_market",
         series=zbt_s,
-        unit="ratio",
+        unit="%",
         pct_window=win_pct,
         min_periods=min_p,
         signal=z_sig,

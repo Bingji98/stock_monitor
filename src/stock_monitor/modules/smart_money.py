@@ -95,9 +95,18 @@ def evaluate_smart_money_module(
 
     # M2.11: OI x Price x Basis 3D Resonance State
     if not im_df.empty and not im_basis.empty:
-        res_states = classify_oi_price_basis_resonance(im_df["spot_price"], im_df["total_oi"], im_basis)
+        oi_raw = im_df["total_oi"].astype(float)
+        if "front_contract" in im_df.columns:
+            roll_mask = im_df["front_contract"].astype(str) != im_df["front_contract"].astype(str).shift(1)
+            one_d_rat = (oi_raw / safe_denom(oi_raw.shift(1))).fillna(1.0)
+            sym_jump = np.maximum(one_d_rat, 1.0 / safe_denom(one_d_rat)) > 1.50
+            clean_rat = one_d_rat.where(~(roll_mask & sym_jump), 1.0).fillna(1.0)
+            oi_clean = float(oi_raw.dropna().iloc[0]) * clean_rat.cumprod() if not oi_raw.dropna().empty else oi_raw
+        else:
+            oi_clean = oi_raw
+        res_states = classify_oi_price_basis_resonance(im_df["spot_price"], oi_clean, im_basis)
         cur_state_str = str(res_states.iloc[-1])
-        oi_chg_5d = 100.0 * (im_df["total_oi"] / safe_denom(im_df["total_oi"].shift(5)) - 1.0)
+        oi_chg_5d = 100.0 * (oi_clean / safe_denom(oi_clean.shift(5)) - 1.0)
     else:
         cur_state_str = "neutral_equilibrium"
         oi_chg_5d = pd.Series(dtype=float)
