@@ -1084,6 +1084,16 @@ class LiveMarketSource:
             # 6. Margin Trading + Market Breadth Daily + Index Internal Breadth Backfill
             self._ingest_breadth_and_margin(client, store, tot_amt_s, live_metrics, latest_date, lmt=lmt)
 
+            # 6b. Individual Stock Margin Balance & Cap Ratio (`RPTA_WEB_RZRQ_GGMX`) for Core Baskets & Watchlist
+            margin_equities: set[str] = set()
+            for sp in assets:
+                if sp.asset_class == AssetClass.EQUITY:
+                    margin_equities.add(sp.symbol)
+                margin_equities.update(sp.members)
+                for bm in sp.sub_bucket_map.values():
+                    margin_equities.update(bm)
+            self._ingest_equity_margin(client, store, sorted(margin_equities), lmt=lmt)
+
             # 7. CFFEX Index & Treasury Futures + Sina Commodities + Official CFFEX Member XML
             self._ingest_all_futures(client, store, lmt=lmt)
 
@@ -1415,7 +1425,7 @@ class LiveMarketSource:
             try:
                 url = (
                     f"https://datacenter-web.eastmoney.com/api/data/v1/get?"
-                    f"reportName=RPTA_RZRQ_LSHJ&columns=DIM_DATE,RZMRE,LTSZ,RZJME"
+                    f"reportName=RPTA_RZRQ_LSHJ&columns=DIM_DATE,RZYE,RZYEZB,RZMRE,LTSZ,RZJME"
                     f"&pageNumber={pn}&pageSize={m_pg_size}&sortTypes=-1&sortColumns=DIM_DATE"
                 )
                 rj = self._get_with_retry(client, url).json()
@@ -1440,6 +1450,20 @@ class LiveMarketSource:
             ltsz = pd.to_numeric(mdf["LTSZ"], errors="coerce").reindex(idx_dates).ffill()
             ff_turn_s = (100.0 * tot_mkt / ltsz.replace(0.0, np.nan)).clip(lower=0.8, upper=8.5)
             margin_net_s = pd.to_numeric(mdf.get("RZJME", np.nan), errors="coerce").reindex(idx_dates).ffill() / 1e8
+
+            if "RZYE" in mdf.columns and "RZYEZB" in mdf.columns:
+                mm_df = pd.DataFrame(
+                    {
+                        "trade_date": mdf.index,
+                        "rzye_yi": pd.to_numeric(mdf["RZYE"], errors="coerce").to_numpy() / 1e8,
+                        "rzyezb_pct": pd.to_numeric(mdf["RZYEZB"], errors="coerce").to_numpy(),
+                        "rzmre_yi": rzmre_pub.to_numpy() / 1e8,
+                        "rzjme_yi": pd.to_numeric(mdf.get("RZJME", 0.0), errors="coerce").fillna(0.0).to_numpy() / 1e8,
+                        "ltsz_yi": pd.to_numeric(mdf.get("LTSZ", np.nan), errors="coerce").to_numpy() / 1e8,
+                    }
+                ).dropna(subset=["rzye_yi", "rzyezb_pct"])
+                if not mm_df.empty:
+                    store.upsert_margin_market(mm_df)
         else:
             margin_pct_s = pd.Series(np.nan, index=idx_dates, dtype=float)
             ff_turn_s = pd.Series(np.nan, index=idx_dates, dtype=float)
@@ -1567,6 +1591,85 @@ class LiveMarketSource:
         if is_incremental:
             mb_out = mb_out[mb_out["trade_date"].isin(target_dates)].copy()
         store.upsert_market_breadth(mb_out)
+
+    def _ingest_equity_margin(
+        self,
+        client: httpx.Client,
+        store: SQLiteStore,
+        symbols: Sequence[str],
+        *,
+        lmt: int = 850,
+    ) -> None:
+        """Batch-sync EastMoney official per-stock margin records (`RPTA_WEB_RZRQ_GGMX`, excluding short-selling noise)."""
+        code_to_sym: dict[str, str] = {}
+        for sym in symbols:
+            if "." in sym:
+                c_part = sym.split(".")[0]
+                if len(c_part) == 6 and c_part.isdigit():
+                    code_to_sym[c_part] = sym
+        if not code_to_sym:
+            return
+
+        cal_days = max(18, int(lmt * 1.65) + 12) if lmt < self.lookback_bars else 1350
+        cutoff_dt = (datetime.now(_CST).date() - timedelta(days=cal_days)).isoformat()
+        codes_sorted = sorted(code_to_sym.keys())
+
+        # Chunk into groups of <=16 tickers so URL length stays compact and EastMoney responds in ~0.3s
+        chunks = [codes_sorted[i : i + 16] for i in range(0, len(codes_sorted), 16)]
+        out_rows: list[dict[str, Any]] = []
+
+        def _fetch_chunk(code_chunk: list[str]) -> list[dict[str, Any]]:
+            in_str = ",".join(f'"{c}"' for c in code_chunk)
+            base_url = (
+                "https://datacenter-web.eastmoney.com/api/data/v1/get?"
+                "reportName=RPTA_WEB_RZRQ_GGMX&columns=DATE,SCODE,RZYE,RZYEZB,RZMRE,RZJME"
+                f"&filter=(SCODE%20in%20({in_str}))(DATE>=%27{cutoff_dt}%27)"
+                "&pageSize=500&sortTypes=-1&sortColumns=DATE"
+            )
+            chunk_data: list[dict[str, Any]] = []
+            try:
+                r1 = self._get_with_retry(client, f"{base_url}&pageNumber=1", retries=2).json()
+                res1 = r1.get("result") or {}
+                b1 = res1.get("data") or []
+                chunk_data.extend(b1)
+                total_pages = min(int(res1.get("pages") or 1), 40)
+                if total_pages > 1:
+                    for pn in range(2, total_pages + 1):
+                        rp = self._get_with_retry(client, f"{base_url}&pageNumber={pn}", retries=2).json()
+                        bp = ((rp.get("result") or {}).get("data")) or []
+                        if not bp:
+                            break
+                        chunk_data.extend(bp)
+            except Exception:
+                pass
+            return chunk_data
+
+        with ThreadPoolExecutor(max_workers=min(4, len(chunks))) as pool:
+            for batch_rows in pool.map(_fetch_chunk, chunks):
+                out_rows.extend(batch_rows)
+
+        if not out_rows:
+            return
+        df = pd.DataFrame(out_rows)
+        if "SCODE" not in df.columns or "DATE" not in df.columns or "RZYE" not in df.columns:
+            return
+        df["symbol"] = df["SCODE"].astype(str).map(code_to_sym)
+        df = df.dropna(subset=["symbol"]).copy()
+        if df.empty:
+            return
+        eq_m_out = pd.DataFrame(
+            {
+                "symbol": df["symbol"].to_numpy(),
+                "trade_date": pd.to_datetime(df["DATE"]).dt.strftime("%Y-%m-%d").to_numpy(),
+                "rzye_yi": pd.to_numeric(df["RZYE"], errors="coerce").to_numpy() / 1e8,
+                "rzyezb_pct": pd.to_numeric(df.get("RZYEZB", np.nan), errors="coerce").to_numpy(),
+                "rzmre_yi": pd.to_numeric(df.get("RZMRE", np.nan), errors="coerce").to_numpy() / 1e8,
+                "rzjme_yi": pd.to_numeric(df.get("RZJME", np.nan), errors="coerce").to_numpy() / 1e8,
+            }
+        ).dropna(subset=["rzye_yi"])
+        eq_m_out = eq_m_out.drop_duplicates(subset=["symbol", "trade_date"], keep="first")
+        if not eq_m_out.empty:
+            store.upsert_margin_equities(eq_m_out)
 
     def _ingest_all_futures(self, client: httpx.Client, store: SQLiteStore, lmt: int) -> None:
         fut_frames: list[pd.DataFrame] = []

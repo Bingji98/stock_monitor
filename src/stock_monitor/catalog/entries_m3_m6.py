@@ -472,6 +472,66 @@ ENTRIES_M3_M6: tuple[IndicatorDocSpec, ...] = (
             ),
         ),
     ),
+    IndicatorDocSpec(
+        indicator_id="M3.25",
+        module_id="tech_offense",
+        category="core_indicator",
+        polarity="sweet_spot",
+        unit="%",
+        name=BiText(
+            zh="硬科技三赛道融资杠杆拥挤度 & 「价滞杠杆增」背离",
+            en="Hard Tech 3-Track Margin Crowding & Leverage-Chasing Divergence",
+        ),
+        tagline=BiText(
+            zh="汇总算力/国产替代/半导体核心成分股真实融资存量占比——精准识别“股价破位但散户融资加速接飞刀”的高危背离。",
+            en="Aggregates exact cap-weighted constituent margin ratios across Hard Tech tracks to flag retail falling-knife leverage traps.",
+        ),
+        data_source=BiText(
+            zh="东方财富个股两融明细表（RPTA_WEB_RZRQ_GGMX：RZYE / RZYEZB / RZJME，T+1 早盘因果对齐）",
+            en="Official per-stock SSE/SZSE margin disclosures via EastMoney (RZYE, RZYEZB, RZJME), strictly T+1 causal",
+        ),
+        meaning=BiText(
+            zh=(
+                "A股融资盘高度扎堆于光模块、算力芯片、半导体等高弹性硬科技，而红利股几乎无杠杆盘。利用官方个股 `RZYE / (RZYEZB/100)` 可反推出当日精确流通市值（免除常股本假设漂移），进而合成硬科技整体与三赛道的真实杠杆拥挤度：\n"
+                "• **「价滞杠杆增」见顶背离**：当硬科技合成指数已跌破 20 日均线，但存量杠杆仍处近3年 **≥ {tech_margin_crowded_pct}%** 高位且近 5 日融资仍在净买入（散户加杠杆补仓接飞刀），极易引发随后的多杀多急跌；\n"
+                "• **「去杠杆出清」右侧前瞻**：急跌末期融资余额连续缩水、分位数回落至 ≤ 22% 时，浮筹清洗完毕。"
+            ),
+            en=(
+                "In China A-shares, retail margin concentrates heavily in AI/optical/semiconductor names. Using exact exchange-implied float cap (RZYE / [RZYEZB/100]) avoids constant-share drift. "
+                "When Tech breaks below MA20 while margin crowding stays ≥ {tech_margin_crowded_pct}% and 5D margin net buy remains positive, retail is leveraging into weakness—a classic unwind trap."
+            ),
+        ),
+        formula=BiText(
+            zh=(
+                "Implied_FloatCap_{i,t} = RZYE_{i,t} / (RZYEZB_{i,t} / 100)\n"
+                "Tech_Margin_Ratio_T (%) = 100 × (Sum_{i ∈ Tech} RZYE_{i, t<T}) / (Sum_{i ∈ Tech} Implied_FloatCap_{i, t<T})\n"
+                "Divergence = (Percentile_750D ≥ {tech_margin_crowded_pct}%) AND (Tech_Close_T < SMA_20) AND (NetBuy_5D_{t<T} > 0)"
+            ),
+            en=(
+                "Implied_FloatCap_{i,t} = RZYE_{i,t} / (RZYEZB_{i,t} / 100)\n"
+                "Tech_Margin_Ratio_T (%) = 100 × (Sum_{i ∈ Tech} RZYE_{i, t<T}) / (Sum_{i ∈ Tech} Implied_FloatCap_{i, t<T})\n"
+                "Divergence = (Percentile_750D ≥ {tech_margin_crowded_pct}%) AND (Tech_Close_T < SMA_20) AND (NetBuy_5D_{t<T} > 0)"
+            ),
+        ),
+        signals=SignalPlaybook(
+            bullish=BiText(
+                zh="近3年分位 ≤ 22% 且近5日融资净流向 ≤ 0：硬科技高危杠杆浮筹已完成去杠杆出清。",
+                en="3Y percentile ≤ 22% with non-positive 5D margin net flow: Leveraged overhang washed out.",
+            ),
+            neutral=BiText(
+                zh="近3年分位 22% ~ {tech_margin_crowded_pct}% 且顺应均线多头：良性趋势杠杆伴随。",
+                en="3Y percentile 22%–{tech_margin_crowded_pct}% alongside intact MA20 uptrend: Healthy trend participation.",
+            ),
+            bearish=BiText(
+                zh="触发「价滞杠杆增」背离（分位 ≥ {tech_margin_crowded_pct}% + 跌破MA20 + 5D净买 > 0），或单纯存量分位突破 {tech_margin_crowded_pct}%：收缩进攻杠杆敞口。",
+                en="Leverage-chasing divergence triggered (≥{tech_margin_crowded_pct}th pct + below MA20 + 5D net buy > 0) or extreme crowding.",
+            ),
+            pitfall=BiText(
+                zh="主升浪中段融资余额往往随股价上涨自然抬升，因此必须看“除流通市值后的占比分位”并结合均线破位判断，避免牛市半山腰恐高下车。",
+                en="Raw margin balances naturally rise with share prices during bull runs; always evaluate float-cap-normalized percentiles paired with MA20 trend state.",
+            ),
+        ),
+    ),
     # =========================================================================
     # MODULE 4: Dividend Low-Vol Defense & 5 Explicit Checklist Rules
     # =========================================================================

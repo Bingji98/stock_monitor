@@ -3,12 +3,12 @@
  * Orchestrates API sync, state, i18n, and delegates all visual graphics to `js/charts/*`.
  */
 
-import { renderRRGChart } from "./charts/rrg_chart.js?v=mod6";
-import { renderInteractiveSparkline } from "./charts/sparkline_chart.js?v=mod6";
-import { renderScissorsChart } from "./charts/time_series_chart.js?v=mod6";
+import { renderRRGChart } from "./charts/rrg_chart.js?v=mod7";
+import { renderInteractiveSparkline } from "./charts/sparkline_chart.js?v=mod7";
+import { renderScissorsChart } from "./charts/time_series_chart.js?v=mod7";
 import { el, fmtNum, fmtSigned, scoreColor } from "./dom.js";
-import { I18N, WINDOW_VALUES } from "./i18n.js?v=mod6";
-import { applyDocumentLang, bindLangSwitcher, getLang } from "./lang.js?v=mod6";
+import { I18N, WINDOW_VALUES } from "./i18n.js?v=mod7";
+import { applyDocumentLang, bindLangSwitcher, getLang } from "./lang.js?v=mod7";
 
 let currentPayload = null;
 let availableDates = [];
@@ -232,6 +232,13 @@ function renderSectors(sectors) {
     tr.appendChild(tdRet);
     tr.appendChild(el("td", "", s.rrg_quadrant));
     tr.appendChild(el("td", "", `${fmtNum(s.crowding_percentile_3y, 0)}%`));
+    const hasMrg = s.margin_cap_ratio_pct !== null && s.margin_cap_ratio_pct !== undefined;
+    const mrgPctStr = s.margin_crowding_percentile_3y !== null && s.margin_crowding_percentile_3y !== undefined
+      ? ` (${fmtNum(s.margin_crowding_percentile_3y, 0)}%)`
+      : "";
+    const tdMrg = el("td", "", hasMrg ? `${fmtNum(s.margin_cap_ratio_pct, 2)}%${mrgPctStr}` : "—");
+    if (hasMrg && Number(s.margin_crowding_percentile_3y) >= 85) tdMrg.style.color = "#f59e0b";
+    tr.appendChild(tdMrg);
     tr.appendChild(el("td", "", `${fmtNum(s.ma20_breadth_pct, 1)}%`));
     tr.appendChild(el("td", "", fmtNum(s.right_skewed_rsrs, 2)));
     tr.appendChild(el("td", "", fmtNum(s.score, 1)));
@@ -277,6 +284,12 @@ function renderStocks(stocks) {
     metrics.appendChild(el("span", "", `${L.retFmt(lookbackWin)}: ${stkRetStr}`));
     metrics.appendChild(el("span", "", `${L.stop2atr}: ${fmtNum(st.stop_loss_2atr, 2)}`));
     metrics.appendChild(el("span", "", `${L.alpha20d}: ${fmtSigned(st.alpha_vs_sector_20d_pct, 1)}%`));
+    if (st.margin_cap_ratio_pct !== null && st.margin_cap_ratio_pct !== undefined) {
+      const m5 = st.margin_net_5d_yi !== null && st.margin_net_5d_yi !== undefined
+        ? ` (5D ${fmtSigned(st.margin_net_5d_yi, 1)}${L.margin5dUnit})`
+        : "";
+      metrics.appendChild(el("span", "", `${L.marginCap}: ${fmtNum(st.margin_cap_ratio_pct, 2)}%${m5}`));
+    }
     metrics.appendChild(el("span", "", `RSRS: ${fmtNum(st.right_skewed_rsrs, 2)}`));
     card.appendChild(metrics);
     card.appendChild(el("p", "ind-interp", st.verdict));

@@ -365,7 +365,69 @@ def evaluate_broad_market_module(provider: MarketDataProvider, cfg: AppConfig) -
         extra={"mcclellan_summation_index": round(cur_msi, 1), "zbt_thrust_fired": zbt_thrust},
     )
 
-    readings = (r_erp, r_trin, r_breadth, r_mcc, r_nh, r_liq, r_conc, r_mrg, r_bb, r_zbt)
+    # M1.11: All-A Margin Balance / Circulating Cap Ratio (`RZYEZB`) & 5D Net Flow (T+1 Causal)
+    m_mkt_df = provider.get_margin_market_causal(mb.index if not mb.empty else None)
+    m_cap_s = m_mkt_df["rzyezb_pct"] if not m_mkt_df.empty else pd.Series(dtype=float)
+    r_mcap_tmp = build_indicator_reading(
+        indicator_id="M1.11_tmp", name="MCAP", module="broad_market", series=m_cap_s, unit="%", pct_window=win_pct, min_periods=min_p
+    )
+    cur_mcap = float(m_cap_s.dropna().iloc[-1]) if not m_cap_s.dropna().empty else None
+    cur_mbal = float(m_mkt_df["rzye_yi"].dropna().iloc[-1]) if not m_mkt_df.empty and not m_mkt_df["rzye_yi"].dropna().empty else None
+    cur_mnet5 = float(m_mkt_df["rzjme_5d_yi"].dropna().iloc[-1]) if not m_mkt_df.empty and not m_mkt_df["rzjme_5d_yi"].dropna().empty else None
+    obs_dt_str = str(m_mkt_df["obs_date"].dropna().iloc[-1]) if not m_mkt_df.empty and not m_mkt_df["obs_date"].dropna().empty else None
+    mcap_pct = r_mcap_tmp.percentile_3y
+    cold_th = float(th.get("margin_cap_cold_pct", 18.0))
+    crowd_th = float(th.get("margin_cap_crowded_pct", 88.0))
+    all_a_below_ma20 = (
+        len(all_a) >= 20
+        and float(all_a["close"].iloc[-1]) < float(all_a["close"].rolling(20, min_periods=10).mean().iloc[-1])
+    )
+    if cur_mcap is None:
+        mc_sig = SignalState.WARMUP
+        mc_txt = "All-A margin balance / circulating cap ratio awaiting T+1 exchange disclosures."
+    elif mcap_pct is not None and mcap_pct <= cold_th:
+        mc_sig = SignalState.BULLISH_ENTRY
+        mc_txt = (
+            f"Stock leverage washed out: Margin/Float-Cap {cur_mcap:.2f}% ({mcap_pct:.0f}th pct, "
+            f"balance {cur_mbal or 0:.0f}x100M RMB, 5D net {cur_mnet5 or 0:+.1f}x100M, T-1 {obs_dt_str})."
+        )
+    elif mcap_pct is not None and mcap_pct >= crowd_th and (all_a_below_ma20 or (cur_mnet5 is not None and cur_mnet5 < 0.0)):
+        mc_sig = SignalState.BEARISH_EXIT
+        mc_txt = (
+            f"High-leverage unwind alert: Margin/Float-Cap at {cur_mcap:.2f}% ({mcap_pct:.0f}th pct) with "
+            f"5D net flow {cur_mnet5 or 0:+.1f}x100M RMB (T-1 {obs_dt_str})!"
+        )
+    elif mcap_pct is not None and mcap_pct >= crowd_th:
+        mc_sig = SignalState.WARNING
+        mc_txt = (
+            f"Margin stock leverage elevated: Margin/Float-Cap {cur_mcap:.2f}% ({mcap_pct:.0f}th pct, "
+            f"balance {cur_mbal or 0:.0f}x100M RMB, 5D net {cur_mnet5 or 0:+.1f}x100M, T-1 {obs_dt_str})."
+        )
+    else:
+        mc_sig = SignalState.NEUTRAL_HOLD
+        mc_txt = (
+            f"Margin/Float-Cap {cur_mcap:.2f}% (balance {cur_mbal or 0:.0f}x100M RMB, "
+            f"5D net {cur_mnet5 or 0:+.1f}x100M, T-1 {obs_dt_str})."
+        )
+    r_mcap = build_indicator_reading(
+        indicator_id="M1.11",
+        name="All-A Margin Balance / Float Cap Ratio & 5D Flow",
+        module="broad_market",
+        series=m_cap_s,
+        unit="%",
+        pct_window=win_pct,
+        min_periods=min_p,
+        signal=mc_sig,
+        interpretation=mc_txt,
+        extra={
+            "margin_balance_yi": round(cur_mbal, 1) if cur_mbal is not None else None,
+            "margin_net_5d_yi": round(cur_mnet5, 2) if cur_mnet5 is not None else None,
+            "margin_obs_date": obs_dt_str,
+        },
+        allow_static_signal=True,
+    )
+
+    readings = (r_erp, r_trin, r_breadth, r_mcc, r_nh, r_liq, r_conc, r_mrg, r_bb, r_zbt, r_mcap)
     bull_trend = cur_ma200 >= 50.0
     erp_score = to_polarity_score_0_100(r_erp.percentile_3y, higher_is_bullish=True)
     inv_pe_score = to_polarity_score_0_100(pe_pct, higher_is_bullish=False)
@@ -382,7 +444,8 @@ def evaluate_broad_market_module(provider: MarketDataProvider, cfg: AppConfig) -
             (to_polarity_score_0_100(r_mcc.percentile_3y, higher_is_bullish=True), 1.0),
             (score_crowding_regime_0_100(r_liq.percentile_3y, trend_up=bull_trend), 1.1),
             (to_polarity_score_0_100(r_conc.percentile_3y, higher_is_bullish=False), 1.0),
-            (score_crowding_regime_0_100(r_mrg.percentile_3y, trend_up=bull_trend), 1.1),
+            (score_crowding_regime_0_100(r_mrg.percentile_3y, trend_up=bull_trend), 0.9),
+            (score_crowding_regime_0_100(r_mcap.percentile_3y, trend_up=bull_trend), 0.9),
             (to_polarity_score_0_100(r_bb.percentile_3y, higher_is_bullish=False), 1.2),
             (85.0 if zbt_thrust else to_polarity_score_0_100(r_zbt.percentile_3y, higher_is_bullish=True), 1.0),
         ],

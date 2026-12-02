@@ -143,6 +143,8 @@ def build_template_params(cfg: AppConfig) -> dict[str, Any]:
         "top5_conc_crowded": th["broad"]["top5_conc_crowded"],
         "margin_buy_cold": th["broad"]["margin_buy_cold"],
         "margin_buy_hot": th["broad"]["margin_buy_hot"],
+        "margin_cap_cold_pct": th["broad"].get("margin_cap_cold_pct", 18.0),
+        "margin_cap_crowded_pct": th["broad"].get("margin_cap_crowded_pct", 88.0),
         "broken_limit_warn": th["broad"]["broken_limit_warn"],
         # Smart money thresholds
         "im_deep_discount_ann_pct": th["smart_money"]["im_deep_discount_ann_pct"],
@@ -160,6 +162,7 @@ def build_template_params(cfg: AppConfig) -> dict[str, Any]:
         "rsrs_bullish_z": th["tech"]["rsrs_bullish_z"],
         "rsrs_bearish_z": th["tech"]["rsrs_bearish_z"],
         "bias_20d_overheat": th["tech"]["bias_20d_overheat"],
+        "tech_margin_crowded_pct": th["tech"].get("tech_margin_crowded_pct", 85.0),
         # Dividend thresholds
         "spread_10y_entry_percentile": th["dividend"]["spread_10y_entry_percentile"],
         "spread_10y_exit_percentile": th["dividend"]["spread_10y_exit_percentile"],

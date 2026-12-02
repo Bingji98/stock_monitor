@@ -22,6 +22,8 @@ _ALLOWED_TABLES: frozenset[str] = frozenset(
         "options_daily",
         "macro_offshore_daily",
         "etf_shares_daily",
+        "margin_market_daily",
+        "margin_equity_daily",
     }
 )
 _IDENT_RE = re.compile(r"^[a-z_][a-z0-9_]*$")
@@ -171,6 +173,25 @@ class SQLiteStore:
             trade_date TEXT NOT NULL,
             shares REAL NOT NULL,
             close REAL NOT NULL,
+            PRIMARY KEY (symbol, trade_date)
+        );
+
+        CREATE TABLE IF NOT EXISTS margin_market_daily (
+            trade_date TEXT PRIMARY KEY,
+            rzye_yi REAL NOT NULL,
+            rzyezb_pct REAL NOT NULL,
+            rzmre_yi REAL NOT NULL,
+            rzjme_yi REAL NOT NULL,
+            ltsz_yi REAL
+        );
+
+        CREATE TABLE IF NOT EXISTS margin_equity_daily (
+            symbol TEXT NOT NULL,
+            trade_date TEXT NOT NULL,
+            rzye_yi REAL NOT NULL,
+            rzyezb_pct REAL,
+            rzmre_yi REAL,
+            rzjme_yi REAL,
             PRIMARY KEY (symbol, trade_date)
         );
 
@@ -336,6 +357,40 @@ class SQLiteStore:
 
     def upsert_etf_shares(self, df: pd.DataFrame) -> None:
         self._upsert_df("etf_shares_daily", df)
+
+    def upsert_margin_market(self, df: pd.DataFrame) -> None:
+        self._upsert_df("margin_market_daily", df)
+
+    def read_margin_market(self) -> pd.DataFrame:
+        with self._connect() as conn:
+            df = pd.read_sql_query("SELECT * FROM margin_market_daily ORDER BY trade_date ASC", conn)
+        if not df.empty:
+            df["trade_date"] = pd.to_datetime(df["trade_date"])
+            for col in ("rzye_yi", "rzyezb_pct", "rzmre_yi", "rzjme_yi", "ltsz_yi"):
+                if col in df.columns:
+                    df[col] = pd.to_numeric(df[col], errors="coerce")
+        return df
+
+    def upsert_margin_equities(self, df: pd.DataFrame) -> None:
+        self._upsert_df("margin_equity_daily", df)
+
+    def read_margin_equities(self, symbols: Sequence[str] | None = None) -> pd.DataFrame:
+        with self._connect() as conn:
+            if symbols:
+                ph = ", ".join(["?"] * len(symbols))
+                df = pd.read_sql_query(
+                    f"SELECT * FROM margin_equity_daily WHERE symbol IN ({ph}) ORDER BY trade_date ASC",
+                    conn,
+                    params=list(symbols),
+                )
+            else:
+                df = pd.read_sql_query("SELECT * FROM margin_equity_daily ORDER BY trade_date ASC", conn)
+        if not df.empty:
+            df["trade_date"] = pd.to_datetime(df["trade_date"])
+            for col in ("rzye_yi", "rzyezb_pct", "rzmre_yi", "rzjme_yi"):
+                if col in df.columns:
+                    df[col] = pd.to_numeric(df[col], errors="coerce")
+        return df
 
     def read_etf_shares(self, symbols: Sequence[str] | None = None) -> pd.DataFrame:
         with self._connect() as conn:

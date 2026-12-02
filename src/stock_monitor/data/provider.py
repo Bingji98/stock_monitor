@@ -261,3 +261,103 @@ class MarketDataProvider:
             return pd.Series(dtype=float), ExchangeCalendar.SSE
         cal = ExchangeCalendar(str(raw["calendar"].iloc[0]))
         return raw.set_index("trade_date")["value"].sort_index(), cal
+
+    @staticmethod
+    def _align_t1_disclosed(
+        raw_df: pd.DataFrame,
+        target_dates: pd.DatetimeIndex,
+        value_cols: Sequence[str],
+    ) -> pd.DataFrame:
+        """Align T+1 ~08:45 CST disclosed exchange margin records onto session T (`obs_dt < session_dt`)."""
+        if raw_df.empty or len(target_dates) == 0:
+            cols = {c: np.nan for c in value_cols}
+            cols["obs_date"] = None
+            return pd.DataFrame(cols, index=target_dates)
+        left = pd.DataFrame({"session_dt": pd.to_datetime(target_dates)}).sort_values("session_dt")
+        right = raw_df.copy()
+        right["obs_dt"] = pd.to_datetime(right["trade_date"])
+        right["obs_date"] = right["obs_dt"].dt.strftime("%Y-%m-%d")
+        right = right.sort_values("obs_dt").drop_duplicates("obs_dt", keep="last")
+        avail_cols = [c for c in value_cols if c in right.columns]
+        merged = pd.merge_asof(
+            left,
+            right[["obs_dt", "obs_date", *avail_cols]],
+            left_on="session_dt",
+            right_on="obs_dt",
+            direction="backward",
+            allow_exact_matches=False,
+        )
+        merged = merged.drop(columns=["obs_dt"]).set_index("session_dt")
+        merged.index.name = "trade_date"
+        return merged.reindex(target_dates)
+
+    def get_margin_market_causal(self, target_dates: pd.DatetimeIndex | None = None) -> pd.DataFrame:
+        """Return All-A stock margin balance, cap ratio (`RZYEZB`), and 5D net flow aligned strictly `< T`."""
+        tgt = target_dates if target_dates is not None else self.get_sse_dates()
+        raw = self._clip_col(self.store.read_margin_market())
+        cols = ("rzye_yi", "rzyezb_pct", "rzmre_yi", "rzjme_yi", "rzjme_5d_yi", "ltsz_yi")
+        if raw.empty or len(tgt) == 0:
+            return self._align_t1_disclosed(pd.DataFrame(), tgt, cols)
+        work = raw.sort_values("trade_date").drop_duplicates("trade_date", keep="last").copy()
+        work["rzjme_5d_yi"] = work["rzjme_yi"].rolling(5, min_periods=1).sum()
+        return self._align_t1_disclosed(work, tgt, cols)
+
+    def get_margin_equity_causal(
+        self,
+        symbols: Sequence[str],
+        target_dates: pd.DatetimeIndex | None = None,
+    ) -> dict[str, pd.DataFrame]:
+        """Return per-equity T+1 causally aligned margin frames (`obs_dt < session_dt`)."""
+        tgt = target_dates if target_dates is not None else self.get_sse_dates()
+        cols = ("rzye_yi", "rzyezb_pct", "rzmre_yi", "rzjme_yi", "rzjme_5d_yi")
+        if not symbols or len(tgt) == 0:
+            return {}
+        raw = self._clip_col(self.store.read_margin_equities(list(symbols)))
+        out: dict[str, pd.DataFrame] = {}
+        for sym in symbols:
+            sub = raw[raw["symbol"] == sym].sort_values("trade_date").drop_duplicates("trade_date", keep="last").copy() if not raw.empty else pd.DataFrame()
+            if not sub.empty:
+                sub["rzjme_5d_yi"] = sub["rzjme_yi"].rolling(5, min_periods=1).sum()
+            out[sym] = self._align_t1_disclosed(sub, tgt, cols)
+        return out
+
+    def get_basket_margin_causal(
+        self,
+        members: Sequence[str],
+        target_dates: pd.DatetimeIndex | None = None,
+    ) -> pd.DataFrame:
+        """Aggregate constituent margin balance & exact implied-float-cap ratio (`RZYE / FloatCap`) causally."""
+        tgt = target_dates if target_dates is not None else self.get_sse_dates()
+        cols = ("rzye_yi", "rzyezb_pct", "rzmre_yi", "rzjme_yi", "rzjme_5d_yi")
+        if not members or len(tgt) == 0:
+            return self._align_t1_disclosed(pd.DataFrame(), tgt, cols)
+        raw = self._clip_col(self.store.read_margin_equities(list(members)))
+        if raw.empty:
+            return self._align_t1_disclosed(pd.DataFrame(), tgt, cols)
+
+        rzye_p = raw.pivot(index="trade_date", columns="symbol", values="rzye_yi").sort_index().ffill(limit=3)
+        zb_p = raw.pivot(index="trade_date", columns="symbol", values="rzyezb_pct").reindex(rzye_p.index).ffill(limit=3)
+        mre_p = raw.pivot(index="trade_date", columns="symbol", values="rzmre_yi").reindex(rzye_p.index).fillna(0.0)
+        jme_p = raw.pivot(index="trade_date", columns="symbol", values="rzjme_yi").reindex(rzye_p.index).fillna(0.0)
+
+        valid = rzye_p.notna() & zb_p.notna() & (zb_p > 0.01)
+        implied_cap_p = rzye_p.where(valid) / (zb_p.where(valid) / 100.0)
+        tot_rzye = rzye_p.where(valid, 0.0).sum(axis=1)
+        tot_cap = implied_cap_p.where(valid, 0.0).sum(axis=1).replace(0.0, np.nan)
+        agg_zb = 100.0 * tot_rzye / tot_cap
+        tot_mre = mre_p.sum(axis=1)
+        tot_jme = jme_p.sum(axis=1)
+
+        agg_df = pd.DataFrame(
+            {
+                "trade_date": rzye_p.index,
+                "rzye_yi": tot_rzye.where(tot_cap.notna(), np.nan).to_numpy(),
+                "rzyezb_pct": agg_zb.to_numpy(),
+                "rzmre_yi": tot_mre.where(tot_cap.notna(), np.nan).to_numpy(),
+                "rzjme_yi": tot_jme.where(tot_cap.notna(), np.nan).to_numpy(),
+            }
+        ).dropna(subset=["rzyezb_pct"])
+        if agg_df.empty:
+            return self._align_t1_disclosed(pd.DataFrame(), tgt, cols)
+        agg_df["rzjme_5d_yi"] = agg_df["rzjme_yi"].rolling(5, min_periods=1).sum()
+        return self._align_t1_disclosed(agg_df, tgt, cols)

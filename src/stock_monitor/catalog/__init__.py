@@ -24,16 +24,16 @@ MODULES_CATALOG: tuple[ModuleDocSpec, ...] = (
         module_id="broad_market",
         order=1,
         title=BiText(
-            zh="模块一：大盘总量内部结构与估值赔率锚（10项）",
-            en="Module 1: Broad Market Internals & Valuation Odds (10 Indicators)",
+            zh="模块一：大盘总量内部结构与估值赔率锚（11项）",
+            en="Module 1: Broad Market Internals & Valuation Odds (11 Indicators)",
         ),
         summary=BiText(
-            zh="回答“当前全市场整体水位是便宜还是昂贵、多数股票在真涨还是假涨、微观流动性有无挤兑风险”。",
-            en="Evaluates broad equity valuation odds (ERP), true equal-weighted participation breadth, and microstructural liquidity health.",
+            zh="回答“当前全市场整体水位是便宜还是昂贵、多数股票在真涨还是假涨、微观流动性与存量两融杠杆有无挤兑风险”。",
+            en="Evaluates broad equity valuation odds (ERP), true equal-weighted participation breadth, microstructural liquidity, and T+1 stock-level margin fragility.",
         ),
         scoring_formula=BiText(
-            zh="综合得分 = 加权合成(ERP赔率 ×2.0 + 均线宽度 ×2.0 + 修正TRIN逆向 ×1.2 + 麦克连动量 ×1.2 + 新高新低 ×1.2 + 换手流动性 ×1.0 + 集中度逆向 ×1.0 + 两融热度 ×0.8 + 华泰牛熊逆向 ×1.2 + ZBT冲量 ×1.2)",
-            en="Weighted 0–100 synthesis across ERP (2.0), MA Breadth (2.0), Inverse TRIN (1.2), McClellan (1.2), NH-NL (1.2), Turnover/Amihud (1.0), Concentration (1.0), Margin (0.8), Bull-Bear Ratio (1.2), and ZBT (1.2).",
+            zh="综合得分 = 加权合成(ERP与PE赔率 ×2.2 + 均线宽度 ×1.5 + 修正TRIN逆向 ×1.3 + 麦克连动量 ×1.0 + 换手流动性 ×1.1 + 集中度逆向 ×1.0 + 两融流量 ×0.9 + 两融存量占比 ×0.9 + 华泰牛熊逆向 ×1.2 + ZBT冲量 ×1.0)",
+            en="Weighted 0–100 synthesis across ERP/PE (2.2), MA Breadth (1.5), Inverse TRIN (1.3), Bull-Bear Ratio (1.2), Turnover/Amihud (1.1), Concentration (1.0), McClellan (1.0), ZBT (1.0), and Margin Flow/Stock (0.9 each).",
         ),
     ),
     ModuleDocSpec(
@@ -56,16 +56,16 @@ MODULES_CATALOG: tuple[ModuleDocSpec, ...] = (
         module_id="tech_offense",
         order=3,
         title=BiText(
-            zh="模块三：硬科技进攻雷达 —— 算力基建 / 国产替代 / 半导体周期（8项）",
-            en="Module 3: Hard Tech Offense — Computing Infra / Domestic Sub / Semi Cycle (8 Indicators)",
+            zh="模块三：硬科技进攻雷达 —— 算力基建 / 国产替代 / 半导体周期（9项）",
+            en="Module 3: Hard Tech Offense — Computing Infra / Domestic Sub / Semi Cycle (9 Indicators)",
         ),
         summary=BiText(
-            zh="聚焦哑铃进攻端三大零重叠赛道：一面用右偏 RSRS、LLT 与 JdK RRG 捕捉最强主升分支，一面用 TMT 38.5% 拥挤红灯与科创期权偏度防高位踩踏。",
-            en="Drives the offensive Barbell leg across 3 zero-overlap baskets using RSRS/LLT/RRG trend selection while enforcing strict TMT >{tmt_crowding_red_pct}% crowding circuit breakers.",
+            zh="聚焦哑铃进攻端三大零重叠赛道：一面用右偏 RSRS、LLT 与 JdK RRG 捕捉最强主升分支，一面用 TMT 38.5% 拥挤红灯、科创期权偏度与三赛道两融「价滞杠杆增」背离防高位踩踏。",
+            en="Drives the offensive Barbell leg across 3 zero-overlap baskets using RSRS/LLT/RRG trend selection while enforcing TMT >{tmt_crowding_red_pct}% crowding and constituent margin-divergence guards.",
         ),
         scoring_formula=BiText(
-            zh="综合得分 = 加权合成(TMT非线性拥挤度 ×2.2 + 内部MA20宽度 ×1.6 + 对标沪深300超额RS ×1.6 + 右偏RSRS与LLT ×2.0 + 子赛道RRG夏普 ×1.6 + 科创50期权 ×1.0 + 全球SOX映射 ×1.0 + 量价相关性 ×1.0)",
-            en="Weighted 0–100 synthesis led by Non-Linear TMT Crowding (2.2) and Right-Skewed RSRS/LLT (2.0), plus Breadth (1.6), Excess RS (1.6), RRG Sharpe (1.6), STAR Options, SOX & VPC.",
+            zh="综合得分 = 加权合成(TMT非线性拥挤度 ×2.2 + 子赛道综合分 ×2.2 + 对标沪深300超额RS ×1.4 + 右偏RSRS与LLT ×1.4 + 三赛道融资拥挤度 ×1.1 + 量价相关性 ×0.9 + 全球SOX映射 ×0.8)",
+            en="Weighted 0–100 synthesis led by Non-Linear TMT Crowding (2.2) and Sub-Sector Composite (2.2), plus Excess RS (1.4), Right-Skewed RSRS/LLT (1.4), Basket Margin Crowding (1.1), VPC (0.9) & SOX (0.8).",
         ),
     ),
     ModuleDocSpec(

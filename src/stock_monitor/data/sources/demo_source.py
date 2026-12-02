@@ -200,6 +200,63 @@ class DemoScenarioSource:
             )
         store.upsert_equity_bars(pd.concat(eq_frames, ignore_index=True))
 
+        # 2b. Seed Exchange Margin Tables (`margin_market_daily` & `margin_equity_daily`) using isolated RNGs
+        m_rng = np.random.default_rng(20261202 + _symbol_seed(self.scenario) % 991)
+        m_cap_ratio = 2.22 + 0.18 * np.sin(np.linspace(0, 6, n))
+        m_net_flow = m_rng.normal(8.0, 45.0, n)
+        if self.scenario == "tech_boom_crowded":
+            m_cap_ratio[-30:] = np.linspace(2.38, 2.72, 30)
+            m_net_flow[-30:] = np.linspace(45.0, 120.0, 30)
+        elif self.scenario == "tech_ice_bottom":
+            m_cap_ratio[-30:] = np.linspace(2.05, 1.74, 30)
+            m_net_flow[-30:] = np.linspace(-65.0, -12.0, 30)
+        elif self.scenario == "double_kill_crisis":
+            m_cap_ratio[-30:] = np.linspace(2.58, 2.48, 30)
+            m_net_flow[-30:] = np.linspace(-40.0, -180.0, 30)
+        mkt_cap_yi = (total_mkt_amt / 1e8) * 38.0
+        store.upsert_margin_market(
+            pd.DataFrame(
+                {
+                    "trade_date": d_str,
+                    "rzye_yi": mkt_cap_yi * (m_cap_ratio / 100.0),
+                    "rzyezb_pct": m_cap_ratio,
+                    "rzmre_yi": (total_mkt_amt / 1e8) * 0.088,
+                    "rzjme_yi": m_net_flow,
+                    "ltsz_yi": mkt_cap_yi,
+                }
+            )
+        )
+        m_eq_frames = []
+        for eq_df_item in eq_frames:
+            sym_i = str(eq_df_item["symbol"].iloc[0])
+            eq_m_rng = np.random.default_rng(_symbol_seed(sym_i) + 77)
+            r_tag = sym_role.get(sym_i, "watchlist")
+            is_tech_eq = any(k in r_tag for k in ("SEMICONDUCTOR", "COMPUTING", "CN_SUB", "AI"))
+            zb_base = 3.15 if is_tech_eq else 1.05
+            zb_arr = zb_base + 0.35 * np.sin(np.linspace(0, 5, n))
+            jme_arr = eq_m_rng.normal(0.5 if is_tech_eq else 0.05, 1.8, n)
+            if is_tech_eq and self.scenario == "tech_boom_crowded":
+                zb_arr[-30:] = np.linspace(3.40, 4.65, 30)
+                jme_arr[-30:] = np.linspace(2.5, 8.5, 30)
+            elif is_tech_eq and self.scenario == "tech_ice_bottom":
+                zb_arr[-30:] = np.linspace(2.60, 1.85, 30)
+                jme_arr[-30:] = np.linspace(-4.5, -0.8, 30)
+            cap_i_yi = eq_df_item["free_float_mv"].to_numpy() / 1e8
+            m_eq_frames.append(
+                pd.DataFrame(
+                    {
+                        "symbol": sym_i,
+                        "trade_date": d_str,
+                        "rzye_yi": cap_i_yi * (zb_arr / 100.0),
+                        "rzyezb_pct": zb_arr,
+                        "rzmre_yi": (eq_df_item["amount"].to_numpy() / 1e8) * (0.12 if is_tech_eq else 0.04),
+                        "rzjme_yi": jme_arr,
+                    }
+                )
+            )
+        if m_eq_frames:
+            store.upsert_margin_equities(pd.concat(m_eq_frames, ignore_index=True))
+
         # 3. Shenwan TMT 4-sector turnover shares
         tmt_total_share = 0.25 + 0.04 * np.sin(np.linspace(0, 6, n))
         if self.scenario == "tech_boom_crowded":

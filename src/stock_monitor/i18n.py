@@ -144,6 +144,24 @@ def _fmt_zh_reading(r: dict[str, Any]) -> str:
         ef_s = f"，宽基ETF份额净流向 {ef:+.1f}亿元" if isinstance(ef, (int, float)) else ""
         brk_s = f"，涨停炸板率 {brk:.1f}%" if isinstance(brk, (int, float)) else ""
         return f"融资买入占比={val_str}{mn_s}{ef_s}{brk_s}（{pct_str}，{hint}）。"
+    if iid == "M1.11":
+        mb_yi = ex.get("margin_balance_yi")
+        mn5 = ex.get("margin_net_5d_yi")
+        obs = ex.get("margin_obs_date")
+        bal_s = f"，融资总余额 {mb_yi:.0f}亿元" if isinstance(mb_yi, (int, float)) else ""
+        n5_s = f"，近5日净买入 {mn5:+.1f}亿元" if isinstance(mn5, (int, float)) else ""
+        obs_s = f"［T-1披露日 {obs}］" if obs else ""
+        return f"全A融资余额占流通市值比={val_str}{bal_s}{n5_s}{obs_s}（{pct_str}，{hint}）。"
+    if iid == "M3.25":
+        tbal = ex.get("tech_margin_balance_yi")
+        tn5 = ex.get("tech_margin_net_5d_yi")
+        div_f = ex.get("leverage_divergence")
+        obs = ex.get("margin_obs_date")
+        div_tag = "【触发价滞杠杆增背离预警！】" if div_f else ""
+        b_s = f"，核心成分融资余额 {tbal:.1f}亿元" if isinstance(tbal, (int, float)) else ""
+        n5_s = f"，5日净买入 {tn5:+.1f}亿元" if isinstance(tn5, (int, float)) else ""
+        obs_s = f"［T-1披露日 {obs}］" if obs else ""
+        return f"{div_tag}硬科技融资占流通市值比={val_str}{b_s}{n5_s}{obs_s}（{pct_str}，{hint}）。"
     if iid == "M1.03":
         return f"全A站上MA20={val_str}，MA60={ex.get('ma60_pct', '--')}%，MA200={ex.get('ma200_pct', '--')}%（{pct_str}，{hint}）。"
     if iid == "M2.09":
@@ -207,9 +225,11 @@ def localize_snapshot(snapshot: dict[str, Any], lang: str = "en") -> dict[str, A
         sec["name"] = ASSET_NAMES_ZH.get(sym, sec.get("name", sym))
         q_en = sec.get("rrg_quadrant", "")
         sec["rrg_quadrant"] = QUADRANT_ZH.get(q_en, q_en)
+        m_cap = sec.get("margin_cap_ratio_pct")
+        m_part = f" | 融资占流通：{m_cap:.2f}%" if isinstance(m_cap, (int, float)) else ""
         sec["verdict"] = (
             f"RRG所处：{sec['rrg_quadrant']} | 拥挤度分位：{sec.get('crowding_percentile_3y', 0):.0f}% | "
-            f"MA20宽度：{sec.get('ma20_breadth_pct', 0):.1f}% | 综合得分：{sec.get('score', 0)}"
+            f"MA20宽度：{sec.get('ma20_breadth_pct', 0):.1f}%{m_part} | 综合得分：{sec.get('score', 0)}"
         )
 
     for stk in out.get("stock_diagnostics") or []:
@@ -217,9 +237,16 @@ def localize_snapshot(snapshot: dict[str, Any], lang: str = "en") -> dict[str, A
         stk["name"] = ASSET_NAMES_ZH.get(sym, stk.get("name", sym))
         res_en = stk.get("resonance_state", "")
         stk["resonance_state"] = RESONANCE_ZH.get(res_en, res_en)
+        sm_cap = stk.get("margin_cap_ratio_pct")
+        sm_n5 = stk.get("margin_net_5d_yi")
+        sm_part = (
+            f"，融资占流通 {sm_cap:.2f}%（5日净买 {sm_n5:+.1f}亿）"
+            if isinstance(sm_cap, (int, float)) and isinstance(sm_n5, (int, float))
+            else (f"，融资占流通 {sm_cap:.2f}%" if isinstance(sm_cap, (int, float)) else "")
+        )
         stk["verdict"] = (
             f"{stk['resonance_state']}：相对所属板块20日超额 {stk.get('alpha_vs_sector_20d_pct', 0):+.1f}%，"
-            f"右偏RSRS {stk.get('right_skewed_rsrs', 0):+.2f}，2倍ATR风控止损参考位 {stk.get('stop_loss_2atr', 0):.2f}。"
+            f"右偏RSRS {stk.get('right_skewed_rsrs', 0):+.2f}{sm_part}，2×ATR波动率参考位 {stk.get('stop_loss_2atr', 0):.2f}。"
         )
 
     return out

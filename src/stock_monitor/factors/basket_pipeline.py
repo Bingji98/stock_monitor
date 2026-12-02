@@ -141,6 +141,29 @@ def evaluate_sector_basket(
 
     rrg_clean = rrg_df[["rs_ratio", "rs_momentum"]].dropna().iloc[-750:]
     rs_clean = rs_s.dropna().iloc[-750:]
+
+    # Constituent Margin Crowding (T+1 causal implied-float-cap ratio & 5D net buy) for equity-backed baskets
+    sec_mrg_ratio: float | None = None
+    sec_mrg_pct3y: float | None = None
+    sec_mrg_net5d: float | None = None
+    sec_mrg_obs: str | None = None
+    if spec.members:
+        m_bask = provider.get_basket_margin_causal(spec.members, close.index)
+        if not m_bask.empty and not m_bask["rzyezb_pct"].dropna().empty:
+            zb_s = m_bask["rzyezb_pct"]
+            sec_mrg_ratio = round(float(zb_s.dropna().iloc[-1]), 2)
+            zb_pct_s = rolling_percentile_causal(
+                zb_s,
+                window=cfg.windows.get("percentile_lookback", 750),
+                min_periods=cfg.windows.get("min_percentile_periods", 60),
+            )
+            if not zb_pct_s.dropna().empty:
+                sec_mrg_pct3y = round(float(zb_pct_s.dropna().iloc[-1]), 1)
+            if not m_bask["rzjme_5d_yi"].dropna().empty:
+                sec_mrg_net5d = round(float(m_bask["rzjme_5d_yi"].dropna().iloc[-1]), 2)
+            if not m_bask["obs_date"].dropna().empty:
+                sec_mrg_obs = str(m_bask["obs_date"].dropna().iloc[-1])
+
     return {
         "symbol": spec.symbol,
         "name": spec.name,
@@ -160,6 +183,10 @@ def evaluate_sector_basket(
         "ret_since_start_pct": ret_since_start,
         "turnover_share_pct": round(float(crowding_s.iloc[-1]), 3),
         "crowding_percentile_3y": round(crowd_pct, 1),
+        "margin_cap_ratio_pct": sec_mrg_ratio,
+        "margin_crowding_percentile_3y": sec_mrg_pct3y,
+        "margin_net_5d_yi": sec_mrg_net5d,
+        "margin_obs_date": sec_mrg_obs,
         "ma20_breadth_pct": round(cur_ma20_b, 1),
         "ma60_breadth_pct": round(float(ma60_b.dropna().iloc[-1]), 1) if not ma60_b.dropna().empty else None,
         "narrow_leadership_divergence": narrow_divergence,

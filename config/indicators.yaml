@@ -29,6 +29,8 @@ thresholds:
     top5_conc_crowded: 48.0
     margin_buy_cold: 6.8
     margin_buy_hot: 10.8
+    margin_cap_cold_pct: 18.0
+    margin_cap_crowded_pct: 88.0
     broken_limit_warn: 45.0
 
   smart_money:
@@ -48,6 +50,7 @@ thresholds:
     rsrs_bullish_z: 0.7
     rsrs_bearish_z: -0.7
     bias_20d_overheat: 12.0
+    tech_margin_crowded_pct: 85.0
 
   dividend:
     spread_10y_entry_percentile: 80.0

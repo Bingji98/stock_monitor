@@ -5,8 +5,8 @@
  */
 
 import { el, fmtNum } from "./dom.js";
-import { GUIDE_I18N } from "./i18n.js?v=mod6";
-import { applyDocumentLang, bindLangSwitcher, getLang } from "./lang.js?v=mod6";
+import { GUIDE_I18N } from "./i18n.js?v=mod7";
+import { applyDocumentLang, bindLangSwitcher, getLang } from "./lang.js?v=mod7";
 
 let currentLang = getLang();
 let catalogPayload = null;

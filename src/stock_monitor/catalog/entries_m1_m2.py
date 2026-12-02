@@ -572,6 +572,64 @@ ENTRIES_M1_M2: tuple[IndicatorDocSpec, ...] = (
             ),
         ),
     ),
+    IndicatorDocSpec(
+        indicator_id="M1.11",
+        module_id="broad_market",
+        category="core_indicator",
+        polarity="sweet_spot",
+        unit="%",
+        name=BiText(
+            zh="全A融资存量占流通市值比（RZYEZB）& 5日净流入冲量",
+            en="All-A Margin Balance / Circulating Cap Ratio & 5D Net Flow",
+        ),
+        tagline=BiText(
+            zh="补齐 M1.08 仅看当日流量的盲区——用流通市值归一化刻画全市场存量杠杆水位与连环去杠杆脆弱度（严格 T+1 早盘因果对齐）。",
+            en="Measures stock-level leverage fragility normalized by circulating market cap, strictly aligned to T+1 morning exchange disclosures.",
+        ),
+        data_source=BiText(
+            zh="东方财富沪深京两融汇总表（RPTA_RZRQ_LSHJ：RZYE / LTSZ / RZJME，严格按 T+1 早盘披露时点滞后对齐）",
+            en="Official SSE/SZSE/BSE margin summary via EastMoney (RZYE, RZYEZB, RZJME), strictly lagged to T+1 morning publication",
+        ),
+        meaning=BiText(
+            zh=(
+                "与反映当日追涨冲动的“融资买入占比（M1.08）”不同，**融资余额占A股流通市值比（RZYEZB）**衡量的是留在场内的**存量杠杆总水位**，且分母使用流通市值自动消除了A股长期扩容漂移。\n"
+                "• **高位踩踏机理**：历史上最剧烈的多杀多往往发生在存量杠杆处于近3年 **≥ {margin_cap_crowded_pct}%** 高分位、同时5日融资净买入转负或指数跌破20日均线的拐点；\n"
+                "• **底部出清机理**：当存量占比回落至近3年 **≤ {margin_cap_cold_pct}%** 低位时，代表场内浮筹杠杆已被迫割肉还钱出清，下行强平盘枯竭。"
+            ),
+            en=(
+                "Unlike daily margin purchase turnover share (M1.08 flow), Margin Balance / Circulating Cap (RZYEZB) captures cumulative leveraged overhang normalized for market-cap expansion. "
+                "3Y percentiles ≥ {margin_cap_crowded_pct}% paired with stalling prices or negative 5D net flows warn of forced de-leveraging cascades; ≤ {margin_cap_cold_pct}% signals washed-out leverage."
+            ),
+        ),
+        formula=BiText(
+            zh=(
+                "Margin_Cap_Ratio_T (%) = RZYEZB_{t < T} = 100 × Margin_Balance_{t < T} / Circulating_Market_Cap_{t < T}\n"
+                "Margin_Net_5D_T (亿元) = Sum_{k=0..4}( RZJME_{t-k} )   [t 为 T 日 15:00 前已披露的最新交易日 T-1]"
+            ),
+            en=(
+                "Margin_Cap_Ratio_T (%) = RZYEZB_{t < T} = 100 × Margin_Balance_{t < T} / Circulating_Market_Cap_{t < T}\n"
+                "Margin_Net_5D_T (100M RMB) = Sum_{k=0..4}( RZJME_{t-k} )   [strictly obs_date < T]"
+            ),
+        ),
+        signals=SignalPlaybook(
+            bullish=BiText(
+                zh="近3年分位 ≤ {margin_cap_cold_pct}%：存量杠杆深度出清，强平踩踏风险极低，具备中线左侧赔率。",
+                en="3Y percentile ≤ {margin_cap_cold_pct}%: Leveraged overhang washed out; low forced-liquidation risk.",
+            ),
+            neutral=BiText(
+                zh="近3年分位介于 {margin_cap_cold_pct}% ~ {margin_cap_crowded_pct}%：存量杠杆温和匹配市场容量。",
+                en="3Y percentile between {margin_cap_cold_pct}% and {margin_cap_crowded_pct}%: Balanced stock leverage.",
+            ),
+            bearish=BiText(
+                zh="近3年分位 ≥ {margin_cap_crowded_pct}%（若叠加指数跌破MA20或5日净买入转负则升级为去杠杆风控警报）：严防高杠杆连环负反馈。",
+                en="3Y percentile ≥ {margin_cap_crowded_pct}% (escalated to Exit Alert if index < MA20 or 5D net flow < 0): High de-leveraging risk.",
+            ),
+            pitfall=BiText(
+                zh="两融终值在次一交易日（T+1）08:45 左右披露，系统严格执行 obs_date < T 对齐防未来函数；同时刻意剔除 2024 年暂停转融券后断崖失真的“融券余额”指标。",
+                en="Disclosed at T+1 ~08:45 CST (strictly aligned obs_date < T). Short-selling balance (RQYE) is intentionally excluded due to 2024 regulatory lending suspension.",
+            ),
+        ),
+    ),
     # =========================================================================
     # MODULE 2: Futures & Options Smart Money Radar (M2.09 - M2.17)
     # =========================================================================

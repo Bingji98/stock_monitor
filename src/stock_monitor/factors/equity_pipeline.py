@@ -126,6 +126,27 @@ def evaluate_stock_diagnostics(
     cur_rsi = float(rsi_14.dropna().iloc[-1]) if not rsi_14.dropna().empty else 50.0
     cur_turn_pct = float(turn_pct_3y.dropna().iloc[-1]) if not turn_pct_3y.dropna().empty else 50.0
 
+    # Individual Stock Margin Balance & Circulating Cap Ratio (T+1 causal disclosure)
+    stk_mrg_map = provider.get_margin_equity_causal([spec.symbol], close.index)
+    stk_mrg_df = stk_mrg_map.get(spec.symbol, pd.DataFrame())
+    stk_mrg_bal: float | None = None
+    stk_mrg_ratio: float | None = None
+    stk_mrg_pct3y: float | None = None
+    stk_mrg_net5d: float | None = None
+    stk_mrg_obs: str | None = None
+    if not stk_mrg_df.empty and not stk_mrg_df["rzyezb_pct"].dropna().empty:
+        zb_stk = stk_mrg_df["rzyezb_pct"]
+        stk_mrg_ratio = round(float(zb_stk.dropna().iloc[-1]), 2)
+        zb_stk_pct = rolling_percentile_causal(zb_stk, window=750, min_periods=40)
+        if not zb_stk_pct.dropna().empty:
+            stk_mrg_pct3y = round(float(zb_stk_pct.dropna().iloc[-1]), 1)
+        if not stk_mrg_df["rzye_yi"].dropna().empty:
+            stk_mrg_bal = round(float(stk_mrg_df["rzye_yi"].dropna().iloc[-1]), 2)
+        if not stk_mrg_df["rzjme_5d_yi"].dropna().empty:
+            stk_mrg_net5d = round(float(stk_mrg_df["rzjme_5d_yi"].dropna().iloc[-1]), 2)
+        if not stk_mrg_df["obs_date"].dropna().empty:
+            stk_mrg_obs = str(stk_mrg_df["obs_date"].dropna().iloc[-1])
+
     # 3-Level Resonance Logic: Broad Gate x Sector Crowding Gate x Stock Alpha/Trend Gate (preserve explicit 0.0!)
     b_val = 50.0 if broad_score is None else float(broad_score)
     broad_ok = b_val >= 35.0
@@ -133,11 +154,19 @@ def evaluate_stock_diagnostics(
     sec_crowd = 50.0 if raw_sec_crowd is None else float(raw_sec_crowd)
     sec_overcrowded = sec_crowd >= cfg.thresholds["tech"]["sector_crowding_red_percentile"]
     stock_strong = ma_bull and (rsrs_val > 0.2 or alpha_vs_sec_20d > 0.0)
+    high_lev_broken = (stk_mrg_pct3y is not None and stk_mrg_pct3y >= 90.0 and not ma_bull)
 
     if not broad_ok:
         sig = SignalState.BEARISH_EXIT
         res_state = "Blocked by Systemic Broad Risk"
         verdict = f"Broad regime risk-off (score {broad_score}); stand aside or enforce hard stop at {stop_2atr}."
+    elif high_lev_broken:
+        sig = SignalState.WARNING
+        res_state = "Sector/Stock Overheated Warning"
+        verdict = (
+            f"Below MA20/60 with crowded margin leverage ({stk_mrg_ratio:.2f}%, {stk_mrg_pct3y:.0f}th pct); "
+            f"guard against retail margin unwind toward {stop_2atr}."
+        )
     elif sec_overcrowded or cur_bias > 15.0:
         sig = SignalState.WARNING
         res_state = "Sector/Stock Overheated Warning"
@@ -186,6 +215,11 @@ def evaluate_stock_diagnostics(
         "turnover_percentile_3y": round(cur_turn_pct, 1),
         "amihud_illiq": round(float(illiq_s.dropna().iloc[-1]), 4) if not illiq_s.dropna().empty else 0.0,
         "sector_crowding_percentile": round(sec_crowd, 1),
+        "margin_balance_yi": stk_mrg_bal,
+        "margin_cap_ratio_pct": stk_mrg_ratio,
+        "margin_cap_percentile_3y": stk_mrg_pct3y,
+        "margin_net_5d_yi": stk_mrg_net5d,
+        "margin_obs_date": stk_mrg_obs,
         "resonance_state": res_state,
         "signal": sig.value,
         "verdict": verdict,

@@ -3,7 +3,7 @@
  * Powers all 40 indicator cards in Modules 1-5 with hover scanline, date/value tooltip & click-to-pin.
  */
 
-import { mountInteractiveChart, nearestIndexOnX } from "../chart_engine.js?v=mod6";
+import { mountInteractiveChart, nearestIndexOnX } from "../chart_engine.js?v=mod7";
 import { el, fmtNum, fmtSigned, resolveSessionDate, signalColor, svgEl } from "../dom.js";
 
 export function renderInteractiveSparkline(reading, values, ctx, seriesDates = []) {

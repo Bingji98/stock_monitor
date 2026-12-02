@@ -324,18 +324,100 @@ def evaluate_tech_offense_module(
         extra={"sub_sector_dispersion_20d_pct": round(sub_disp_20d, 2)},
     )
 
-    readings = (r_crowd, r_breadth, r_rs, r_rsrs, r_rrg, r_star_opt, r_glob, r_vpc)
+    # M3.25: Hard Tech 3-Track Margin Crowding & "Price-Stall / Leverage-Surge" Divergence (T+1 Causal)
+    all_tech_members: list[str] = []
+    sub_mrg_pct: dict[str, float | None] = {}
+    sub_mrg_net5: dict[str, float | None] = {}
+    for sp in offense_specs:
+        for m in sp.members:
+            if m not in all_tech_members:
+                all_tech_members.append(m)
+    for d in sub_diags_sorted:
+        sub_mrg_pct[d["symbol"]] = d.get("margin_cap_ratio_pct")
+        sub_mrg_net5[d["symbol"]] = d.get("margin_net_5d_yi")
+
+    tech_mrg_df = provider.get_basket_margin_causal(all_tech_members, tech_close.index if not tech_close.empty else None)
+    tech_mrg_s = tech_mrg_df["rzyezb_pct"] if not tech_mrg_df.empty else pd.Series(dtype=float)
+    r_tmrg_tmp = build_indicator_reading(
+        indicator_id="M3.25_tmp", name="TMRG", module="tech_offense", series=tech_mrg_s, unit="%", pct_window=win_pct, min_periods=min_p
+    )
+    cur_tmrg = float(tech_mrg_s.dropna().iloc[-1]) if not tech_mrg_s.dropna().empty else None
+    cur_tbal = float(tech_mrg_df["rzye_yi"].dropna().iloc[-1]) if not tech_mrg_df.empty and not tech_mrg_df["rzye_yi"].dropna().empty else None
+    cur_tnet5 = float(tech_mrg_df["rzjme_5d_yi"].dropna().iloc[-1]) if not tech_mrg_df.empty and not tech_mrg_df["rzjme_5d_yi"].dropna().empty else None
+    tmrg_obs = str(tech_mrg_df["obs_date"].dropna().iloc[-1]) if not tech_mrg_df.empty and not tech_mrg_df["obs_date"].dropna().empty else None
+    tmrg_pct = r_tmrg_tmp.percentile_3y
+    tech_mrg_crowd_th = float(th.get("tech_margin_crowded_pct", 85.0))
+    tech_below_ma20 = (
+        len(tech_close) >= 20
+        and float(tech_close.iloc[-1]) < float(tech_close.rolling(20, min_periods=10).mean().iloc[-1])
+    )
+    lev_divergence = bool(
+        tmrg_pct is not None
+        and tmrg_pct >= tech_mrg_crowd_th
+        and tech_below_ma20
+        and (cur_tnet5 is not None and cur_tnet5 > 0.0)
+    )
+    if cur_tmrg is None:
+        tm_sig = SignalState.WARMUP
+        tm_txt = "Hard Tech constituent margin crowding awaiting T+1 exchange disclosures."
+    elif lev_divergence:
+        tm_sig = SignalState.BEARISH_EXIT
+        tm_txt = (
+            f"Leverage-chasing divergence ('价滞杠杆增'): Tech Margin/Cap at {cur_tmrg:.2f}% ({tmrg_pct:.0f}th pct, "
+            f"5D net +{cur_tnet5 or 0:.1f}x100M RMB) while composite price broke below MA20!"
+        )
+    elif tmrg_pct is not None and tmrg_pct >= tech_mrg_crowd_th:
+        tm_sig = SignalState.WARNING
+        tm_txt = (
+            f"Hard Tech margin leverage crowded at {cur_tmrg:.2f}% ({tmrg_pct:.0f}th pct, "
+            f"balance {cur_tbal or 0:.1f}x100M RMB, 5D net {cur_tnet5 or 0:+.1f}x100M, T-1 {tmrg_obs})."
+        )
+    elif tmrg_pct is not None and tmrg_pct <= 22.0 and (cur_tnet5 is None or cur_tnet5 <= 0.0):
+        tm_sig = SignalState.BULLISH_ENTRY
+        tm_txt = (
+            f"Hard Tech margin leverage washed out at {cur_tmrg:.2f}% ({tmrg_pct:.0f}th pct, "
+            f"5D net {cur_tnet5 or 0:+.1f}x100M RMB); leveraged overhang cleared."
+        )
+    else:
+        tm_sig = SignalState.NEUTRAL_HOLD
+        tm_txt = (
+            f"Hard Tech Margin/Float-Cap {cur_tmrg:.2f}% (balance {cur_tbal or 0:.1f}x100M RMB, "
+            f"5D net {cur_tnet5 or 0:+.1f}x100M, T-1 {tmrg_obs})."
+        )
+    r_tmrg = build_indicator_reading(
+        indicator_id="M3.25",
+        name="Hard Tech Basket Margin Crowding & Leverage Divergence",
+        module="tech_offense",
+        series=tech_mrg_s,
+        unit="%",
+        pct_window=win_pct,
+        min_periods=min_p,
+        signal=tm_sig,
+        interpretation=tm_txt,
+        extra={
+            "tech_margin_balance_yi": round(cur_tbal, 2) if cur_tbal is not None else None,
+            "tech_margin_net_5d_yi": round(cur_tnet5, 2) if cur_tnet5 is not None else None,
+            "leverage_divergence": lev_divergence,
+            "margin_obs_date": tmrg_obs,
+            "sub_sector_margin_pct": sub_mrg_pct,
+            "sub_sector_margin_net_5d_yi": sub_mrg_net5,
+        },
+        allow_static_signal=True,
+    )
+
+    readings = (r_crowd, r_breadth, r_rs, r_rsrs, r_rrg, r_star_opt, r_glob, r_vpc, r_tmrg)
     mean_sec_score = float(np.mean([d["score"] for d in sub_diags if d.get("score") is not None])) if sub_diags else 50.0
     score, state = aggregate_weighted_scores(
         [
-            (score_crowding_regime_0_100(r_crowd.percentile_3y, trend_up=rs_above_ma20), 2.4),
+            (score_crowding_regime_0_100(r_crowd.percentile_3y, trend_up=rs_above_ma20), 2.2),
             (mean_sec_score, 2.2),
             (to_polarity_score_0_100(r_rs.percentile_3y, higher_is_bullish=True), 1.4),
             (to_polarity_score_0_100(r_rsrs.percentile_3y, higher_is_bullish=True), 1.4),
             (to_polarity_score_0_100(r_glob.percentile_3y, higher_is_bullish=True), 0.8),
             (to_polarity_score_0_100(r_vpc.percentile_3y, higher_is_bullish=True), 0.9),
+            (score_crowding_regime_0_100(r_tmrg.percentile_3y, trend_up=not tech_below_ma20), 1.1),
         ],
-        warning_override=bool(div_sectors),
+        warning_override=bool(div_sectors or lev_divergence),
         exit_override=(tmt_overcrowded or so_sig == SignalState.BEARISH_EXIT),
     )
 
