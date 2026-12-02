@@ -1234,12 +1234,12 @@ ENTRIES_M3_M6: tuple[IndicatorDocSpec, ...] = (
         ),
         formula=BiText(
             zh=(
-                "IM_IH_Ratio_t = Price(IM_Front)_t / Price(IH_Front)_t\n"
-                "Vote = 'Tech' if (IM_IH > SMA_20 & TL ≤ SMA_20) else 'Dividend' if (TL > SMA_20 & IM_IH ≤ SMA_20) else 'Balanced'"
+                "IM_IH_Ratio_t = Price(IM_Front)_t / Price(IH_Front)_t,  Basis_Spread_t = AnnBasis(IH)_t - AnnBasis(IM)_t\n"
+                "Vote = 'Tech' if (IM_IH > SMA_20 & TL ≤ SMA_20 & Basis_Spread < 4%) else 'Dividend' if ((TL > SMA_20 & IM_IH ≤ SMA_20) | Basis_Spread > 6%) else 'Balanced'"
             ),
             en=(
-                "IM_IH_Ratio_t = Price(IM_Front)_t / Price(IH_Front)_t\n"
-                "Vote = 'Tech' if (IM_IH > SMA_20 & TL ≤ SMA_20) else 'Dividend' if (TL > SMA_20 & IM_IH ≤ SMA_20) else 'Balanced'"
+                "IM_IH_Ratio_t = Price(IM_Front)_t / Price(IH_Front)_t,  Basis_Spread_t = AnnBasis(IH)_t - AnnBasis(IM)_t\n"
+                "Vote = 'Tech' if (IM_IH > SMA_20 & TL ≤ SMA_20 & Basis_Spread < 4%) else 'Dividend' if ((TL > SMA_20 & IM_IH ≤ SMA_20) | Basis_Spread > 6%) else 'Balanced'"
             ),
         ),
         signals=SignalPlaybook(
@@ -1281,23 +1281,25 @@ ENTRIES_M3_M6: tuple[IndicatorDocSpec, ...] = (
         ),
         meaning=BiText(
             zh=(
-                "总控引擎遵循机构实战的**“风控一票否决优先 → 拥挤度防泡沫次之 → 趋势赔率倾斜第三 → 常态等权压舱”**四层决策树：\n"
-                "1. **系统避险态（Cash Defense）**：若触发股债双杀或大盘/聪明钱双双跌破 {systemic_cash_floor_score} 分 → 建议 **5% 科技 / 20% 红利 / 75% 国债现金**；\n"
-                "2. **防守超配红利态（Dividend Defense）**：若 TMT 过热红灯，或红利得分 ≥ {defense_tilt_score} 显著领先科技且无红利出场警报 → 建议 **15% 科技 / 55% 红利 / 30% 国债现金**；\n"
-                "3. **进攻超配硬科技态（Tech Offense）**：若科技得分 ≥ {offense_tilt_score} 领先红利且 TMT 未过热 → 建议 **55% 科技 / 25% 红利 / 20% 国债现金**；\n"
-                "4. **标准哑铃均衡态（Balanced Barbell）**：其余震荡轮动环境 → 建议 **37.5% 科技 + 37.5% 红利 + 25% 国债现金垫**。"
+                "总控引擎遵循**“风控一票否决优先 → 双端拥挤防御次之 → 单端赔率倾斜第三 → 常态等权压舱”**五层决策树：\n"
+                "1. **系统避险态（Cash Defense）**：若触发股债双杀或大盘/聪明钱双双跌破 {systemic_cash_floor_score} 分 → 参考配比 **5% 科技 / 20% 红利 / 75% 国债现金**；\n"
+                "2. **双端拥挤防御态（Dual-Overheat Defense）**：若 TMT 过热或红利触发出场警报，且科技与红利得分双双低迷（≤42/45） → 参考配比 **15% 科技 / 25% 红利 / 60% 国债现金**；\n"
+                "3. **防守倾斜态（Dividend Defense）**：若 TMT 过热红灯而红利未拥挤，或红利得分 ≥ {defense_tilt_score} 显著领先科技 → 参考配比 **15% 科技 / 55% 红利 / 30% 国债现金**；\n"
+                "4. **进攻倾斜态（Tech Offense）**：若科技得分 ≥ {offense_tilt_score} 领先红利且 TMT 未过热 → 参考配比 **55% 科技 / 25% 红利 / 20% 国债现金**；\n"
+                "5. **标准哑铃均衡态（Balanced Barbell）**：其余震荡轮动环境 → 参考配比 **37.5% 科技 + 37.5% 红利 + 25% 国债现金垫**。"
             ),
             en=(
-                "Hierarchical 4-regime decision tree:\n"
+                "Hierarchical 5-regime decision tree:\n"
                 "1. Cash Defense (5% Tech / 20% Div / 75% Cash-Bond) on Stock-Bond Double-Kill or systemic score < {systemic_cash_floor_score};\n"
-                "2. Dividend Defense (15% / 55% / 30%) when TMT is overcrowded or Dividend score ≥ {defense_tilt_score} leads cleanly;\n"
-                "3. Tech Offense (55% / 25% / 20%) when Tech score ≥ {offense_tilt_score} leads without TMT red crowding;\n"
-                "4. Balanced Barbell (37.5% / 37.5% / 25.0%) in rotational equilibrium."
+                "2. Dual-Overheat Defense (15% / 25% / 60%) when both Tech (≤42) and Dividend (≤45) are crowded or deteriorated;\n"
+                "3. Dividend Defense (15% / 55% / 30%) when TMT is overcrowded while Dividend remains healthy, or Dividend ≥ {defense_tilt_score} leads;\n"
+                "4. Tech Offense (55% / 25% / 20%) when Tech score ≥ {offense_tilt_score} leads without TMT red crowding;\n"
+                "5. Balanced Barbell (37.5% / 37.5% / 25.0%) in rotational equilibrium."
             ),
         ),
         formula=BiText(
-            zh="Master_Score = 0.25 × Score_Broad + 0.25 × Score_SmartMoney + 0.25 × Score_Tech + 0.25 × Score_Dividend",
-            en="Master_Score = 0.25 × Score_Broad + 0.25 × Score_SmartMoney + 0.25 × Score_Tech + 0.25 × Score_Dividend",
+            zh="Master_Score = 0.35 × (0.55 × Score_Broad + 0.45 × Score_SmartMoney) + 0.35 × Score_Tech + 0.30 × Score_Dividend",
+            en="Master_Score = 0.35 × (0.55 × Score_Broad + 0.45 × Score_SmartMoney) + 0.35 × Score_Tech + 0.30 × Score_Dividend",
         ),
         signals=SignalPlaybook(
             bullish=BiText(

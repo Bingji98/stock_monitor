@@ -908,7 +908,7 @@ class LiveMarketSource:
         )
         cached_adj_map = (
             store.get_latest_equity_adj_map(prev_max_dt)
-            if (lmt <= 5 and prev_max_dt is not None)
+            if prev_max_dt is not None
             else {}
         )
 
@@ -946,7 +946,7 @@ class LiveMarketSource:
                 last_c = max(float(kdf["close"].iloc[-1]), 1e-6)
                 v_df = csi_vals.get(sym)
                 if v_df is not None and "pe_ttm" in v_df.columns and v_df["pe_ttm"].notna().any():
-                    pe_col: Any = v_df["pe_ttm"].reindex(kdf["trade_date"]).ffill().bfill().to_numpy()
+                    pe_col: Any = v_df["pe_ttm"].reindex(kdf["trade_date"]).ffill().to_numpy()
                 elif sym in {"000985.CSI", "000300.SH"}:
                     pe_col = (live_all_a_pe * (kdf["close"] / last_c)).to_numpy()
                 else:
@@ -954,48 +954,54 @@ class LiveMarketSource:
 
                 if sym == "000922.CSI":
                     if v_df is not None and "div_yield_ttm" in v_df.columns and v_df["div_yield_ttm"].notna().any():
-                        dy_col: Any = v_df["div_yield_ttm"].reindex(kdf["trade_date"]).ffill().bfill().to_numpy()
+                        dy_col: Any = v_df["div_yield_ttm"].reindex(kdf["trade_date"]).ffill().to_numpy()
                     else:
                         dy_col = (live_div_dy * (last_c / kdf["close"].replace(0.0, np.nan))).to_numpy()
                 else:
                     dy_col = np.nan
-                amt_col = tot_amt_s.reindex(kdf["trade_date"]).to_numpy() if sym == "000985.CSI" else kdf["amount"].to_numpy()
+                amt_col = (
+                    tot_amt_s.reindex(kdf["trade_date"]).fillna(0.0).to_numpy()
+                    if sym == "000985.CSI"
+                    else kdf["amount"].fillna(0.0).to_numpy()
+                )
+                c_s = kdf["close"]
                 idx_frames.append(
                     pd.DataFrame(
                         {
                             "symbol": sym,
                             "trade_date": kdf["trade_date"],
-                            "open": kdf["open"],
-                            "high": kdf["high"],
-                            "low": kdf["low"],
-                            "close": kdf["close"],
+                            "open": kdf["open"].fillna(c_s),
+                            "high": kdf["high"].fillna(c_s),
+                            "low": kdf["low"].fillna(c_s),
+                            "close": c_s,
                             "amount": amt_col,
                             "pe_ttm": pe_col,
                             "div_yield_ttm": dy_col,
                             "free_float_mv": tot_amt_s.reindex(kdf["trade_date"]).fillna(1.5e12).to_numpy() * 38.0,
-                            "ma20_breadth_pct": 50.0,
-                            "ma60_breadth_pct": 50.0,
+                            "ma20_breadth_pct": np.nan,
+                            "ma60_breadth_pct": np.nan,
                         }
                     )
                 )
                 if sym == "000922.CSI" and "H00922.CSI" in csi_vals:
                     tr_v = csi_vals["H00922.CSI"].reindex(kdf["trade_date"]).dropna(subset=["close"])
                     if not tr_v.empty:
+                        tr_c = tr_v["close"]
                         idx_frames.append(
                             pd.DataFrame(
                                 {
                                     "symbol": "H00922.CSI",
                                     "trade_date": tr_v.index,
-                                    "open": tr_v["open"].to_numpy(),
-                                    "high": tr_v["high"].to_numpy(),
-                                    "low": tr_v["low"].to_numpy(),
-                                    "close": tr_v["close"].to_numpy(),
-                                    "amount": tr_v["amount"].fillna(pd.Series(amt_col, index=kdf["trade_date"])).to_numpy(),
+                                    "open": tr_v["open"].fillna(tr_c).to_numpy(),
+                                    "high": tr_v["high"].fillna(tr_c).to_numpy(),
+                                    "low": tr_v["low"].fillna(tr_c).to_numpy(),
+                                    "close": tr_c.to_numpy(),
+                                    "amount": tr_v["amount"].fillna(pd.Series(amt_col, index=kdf["trade_date"])).fillna(0.0).to_numpy(),
                                     "pe_ttm": tr_v["pe_ttm"].to_numpy(),
                                     "div_yield_ttm": tr_v["div_yield_ttm"].to_numpy(),
                                     "free_float_mv": tot_amt_s.reindex(tr_v.index).fillna(1.5e12).to_numpy() * 38.0,
-                                    "ma20_breadth_pct": 50.0,
-                                    "ma60_breadth_pct": 50.0,
+                                    "ma20_breadth_pct": np.nan,
+                                    "ma60_breadth_pct": np.nan,
                                 }
                             )
                         )
@@ -1029,12 +1035,15 @@ class LiveMarketSource:
                 if raw_k.empty:
                     return pd.DataFrame()
                 # Always fetch hfq so ex-dividend days update adj_factor even when T-1 overlap raw close is unchanged (Audit A5)
-                adj: Any = 1.0
+                prior_pair = cached_adj_map.get(sym) if cached_adj_map else None
+                prior_adj = float(prior_pair[1]) if prior_pair is not None else 1.0
+                adj: Any = prior_adj
                 hfq_k = self._fetch_qq_kline(client, qq, fqt="hfq", lmt=sym_lmt)
-                hfq_map = hfq_k.set_index("trade_date")["close"] if not hfq_k.empty else pd.Series(dtype=float)
-                hfq_aligned = hfq_map.reindex(raw_k["trade_date"]).ffill().bfill()
-                if not hfq_aligned.empty:
-                    adj = hfq_aligned.to_numpy() / np.maximum(raw_k["close"].to_numpy(), 1e-6)
+                if not hfq_k.empty:
+                    hfq_map = hfq_k.set_index("trade_date")["close"]
+                    hfq_aligned = hfq_map.reindex(raw_k["trade_date"]).ffill().bfill()
+                    if hfq_aligned.notna().any():
+                        adj = hfq_aligned.to_numpy() / np.maximum(raw_k["close"].to_numpy(), 1e-6)
                 code_only = sym.split(".")[0]
                 cur_mv = float(mv_lookup.get(code_only) or (float(raw_k["amount"].iloc[-1]) * 35.0))
                 last_px = max(float(raw_k["close"].iloc[-1]), 1e-6)
@@ -1170,7 +1179,7 @@ class LiveMarketSource:
         elif not media_k.empty:
             sec_series["Media"] = media_k.set_index("trade_date")["amount"].sort_index()
 
-        is_inc = lmt <= 40 and not tot_amt_s.empty
+        is_inc = lmt < self.lookback_bars and not tot_amt_s.empty
         tgt_dts = set(tot_amt_s.index) if is_inc else None
         frames: list[pd.DataFrame] = []
         for sw_name, amt_s in sec_series.items():
@@ -1203,7 +1212,7 @@ class LiveMarketSource:
         frames: list[pd.DataFrame] = []
         # 1. Treasury Yields (CN10Y, CN30Y, US10Y) from EastMoney DataCenter (pageSize=500 -> 1,500 sessions)
         pg_size = 50 if lmt <= 40 else 500
-        pages = 1 if lmt <= 40 else 3
+        pages = 1 if lmt <= 40 else (2 if lmt < self.lookback_bars else 3)
         t_rows: list[dict[str, Any]] = []
         for pn in range(1, pages + 1):
             try:
@@ -1282,7 +1291,7 @@ class LiveMarketSource:
             eq_a = eq_a.assign(dt=eq_a["trade_date"].dt.strftime("%Y-%m-%d"))
             a_piv = eq_a.pivot(index="dt", columns="symbol", values="close").sort_index()
             mv_piv = eq_a.pivot(index="dt", columns="symbol", values="free_float_mv").reindex(a_piv.index).ffill().fillna(1.0)
-            if lmt <= 40:
+            if lmt < self.lookback_bars:
                 a_piv = a_piv.iloc[-max(lmt, 1) :]
                 mv_piv = mv_piv.reindex(a_piv.index)
 
@@ -1361,7 +1370,7 @@ class LiveMarketSource:
         pcorr_s = compute_mean_pairwise_corr(rets_piv, window=40).bfill().fillna(0.30)
 
         # Backfill real internal MA20/MA60 breadth onto stored CSI Dividend (000922.CSI / H00922.CSI) & All-A (000985.CSI) index bars
-        is_incremental = lmt <= 40 and not tot_amt_s.empty
+        is_incremental = lmt < self.lookback_bars and not tot_amt_s.empty
         target_dates = pd.Index(sorted(set(tot_amt_s.index))) if is_incremental else close_piv.index
 
         div_cols = [c for c in _DIVIDEND_SAMPLE_TICKERS if c in close_piv.columns]
@@ -1472,7 +1481,7 @@ class LiveMarketSource:
             ex_idx = existing_mb.index.strftime("%Y-%m-%d")
             ex_df = existing_mb.copy()
             ex_df.index = ex_idx
-            overlap = idx_dates.intersection(ex_df.index).difference([latest_date])
+            overlap = idx_dates.intersection(ex_df.index).difference([latest_date] if live_metrics else [])
             if len(overlap) > 0:
                 adv_s.loc[overlap] = ex_df.loc[overlap, "adv_count"].astype(int)
                 dec_s.loc[overlap] = ex_df.loc[overlap, "dec_count"].astype(int)
@@ -1497,11 +1506,12 @@ class LiveMarketSource:
                 ff_turn_s = ff_turn_s.combine_first(ex_df["free_float_turnover_pct"]).reindex(idx_dates).ffill()
                 if "margin_net_buy_yi" in ex_df.columns:
                     margin_net_s = margin_net_s.combine_first(ex_df["margin_net_buy_yi"]).reindex(idx_dates).ffill()
+                etf_flow_s = etf_flow_s.combine_first(ex_df["broad_etf_net_flow_yi"]).reindex(idx_dates)
 
         margin_pct_s = margin_pct_s.fillna(8.5)
         ff_turn_s = ff_turn_s.fillna(float(live_metrics.get("turnover_pct", 2.5)))
 
-        if latest_date in trin_s.index:
+        if latest_date in trin_s.index and live_metrics:
             tot_l = max(1, tot_cnt_scalar)
             adv_l = min(max(0, int(live_metrics.get("adv_count", adv_s.loc[latest_date]))), tot_l)
             dec_l = min(max(0, int(live_metrics.get("dec_count", dec_s.loc[latest_date]))), tot_l - adv_l)
@@ -1644,8 +1654,6 @@ class LiveMarketSource:
                     if hit is not None:
                         d_hit, l_v, s_v, m_oi = hit
                         denom_oi = m_oi if m_oi > 0 else max(float(oi_s.get(d_hit, oi_s.iloc[-1])), 1.0)
-                        if m_oi > 0:
-                            oi_s.loc[d_hit] = m_oi
                         l_ratio_s.loc[d_hit] = min(l_v / denom_oi, 1.0)
                         s_ratio_s.loc[d_hit] = min(s_v / denom_oi, 1.0)
                         seat_dt_s.loc[d_hit] = d_hit
@@ -1654,8 +1662,6 @@ class LiveMarketSource:
             if mem_now:
                 obs_dt, l_tot, s_tot, m_oi_now = mem_now
                 denom_last = m_oi_now if m_oi_now > 0 else max(float(oi_s.iloc[-1]), 1.0)
-                if m_oi_now > 0 and obs_dt == dts_list[-1]:
-                    oi_s.iloc[-1] = m_oi_now
                 l_ratio_s.iloc[-1] = min(l_tot / denom_last, 1.0)
                 s_ratio_s.iloc[-1] = min(s_tot / denom_last, 1.0)
                 seat_dt_s.iloc[-1] = obs_dt
@@ -1853,7 +1859,7 @@ class LiveMarketSource:
                 continue
             idx_bars = idx_bars.sort_values("trade_date")
             all_dts = idx_bars["trade_date"].dt.strftime("%Y-%m-%d").reset_index(drop=True)
-            dts = all_dts.iloc[-max(lmt, 1) :].reset_index(drop=True) if lmt <= 40 else all_dts
+            dts = all_dts.iloc[-max(lmt, 1) :].reset_index(drop=True) if lmt < self.lookback_bars else all_dts
 
             # Unobserved historical option rows remain NaN (NULL) rather than synthetic 0.95 / spot-return formulas
             iv_s = pd.Series(np.nan, index=dts.index, dtype=float)
@@ -1868,7 +1874,7 @@ class LiveMarketSource:
                     sub_ex = sub_ex.drop_duplicates("dt").set_index("dt")
                     dt_to_pos = {d: pos for pos, d in enumerate(dts)}
                     for d_prev, row_prev in sub_ex.iterrows():
-                        if d_prev != dts.iloc[-1] and d_prev in dt_to_pos:
+                        if d_prev in dt_to_pos:
                             p_idx = dt_to_pos[d_prev]
                             iv_s.iloc[p_idx] = row_prev["ivix"]
                             pcr_s.iloc[p_idx] = row_prev["volume_pcr"]

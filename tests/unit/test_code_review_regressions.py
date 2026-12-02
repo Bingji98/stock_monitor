@@ -349,8 +349,8 @@ def test_cr4_active_scenario_resets_to_live_and_intraday_tr_chains(tmp_path: Pat
     snap = engine.seed_demo_and_compute(scenario="balanced", lookback_days=90)
     store.save_cockpit_snapshot(snap.as_of_date, "live", snap.to_dict())
 
-    app = create_app(cfg=cfg, store=store, universe=universe, engine=engine)
-    monkeypatch.setattr("stock_monitor.web.app.should_serve_cached_snapshot", lambda *a, **k: (True, "cached_test"))
+    app = create_app(config_dir=Path("config"), db_path=store.db_path)
+    monkeypatch.setattr("stock_monitor.web.app.evaluate_live_cache_policy", lambda *a, **k: (True, "cached_test"))
     client = TestClient(app)
 
     r_demo = client.get("/api/v1/cockpit?scenario=balanced")

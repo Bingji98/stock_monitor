@@ -205,6 +205,95 @@ class SQLiteStore:
                 if col_name not in existing_cols:
                     conn.execute(f"ALTER TABLE {tbl} ADD COLUMN {col_name} {col_type}")
 
+            # Rebuild legacy pre-2c00fbd tables whose nullable columns still carry NOT NULL constraints
+            rebuild_specs = [
+                (
+                    "market_breadth_daily",
+                    "free_float_turnover_pct",
+                    """
+                    CREATE TABLE market_breadth_daily_new (
+                        trade_date TEXT PRIMARY KEY,
+                        adv_count INTEGER NOT NULL,
+                        dec_count INTEGER NOT NULL,
+                        total_count INTEGER NOT NULL,
+                        ma20_pct REAL NOT NULL,
+                        ma60_pct REAL NOT NULL,
+                        ma200_pct REAL NOT NULL,
+                        nh60_nl60_pct REAL NOT NULL,
+                        nh250_nl250_pct REAL NOT NULL,
+                        trin REAL,
+                        log_trin REAL,
+                        trin_ma10 REAL,
+                        free_float_turnover_pct REAL,
+                        amihud_illiq REAL,
+                        top5_conc_pct REAL,
+                        pairwise_corr REAL,
+                        margin_buy_ratio_pct REAL,
+                        margin_net_buy_yi REAL,
+                        broad_etf_net_flow_yi REAL,
+                        limit_up_count INTEGER,
+                        limit_down_count INTEGER,
+                        broken_limit_rate_pct REAL,
+                        prev_limit_up_prem_pct REAL,
+                        breadth_source TEXT DEFAULT 'sample_72'
+                    );
+                    """,
+                ),
+                (
+                    "futures_daily",
+                    "top20_long",
+                    """
+                    CREATE TABLE futures_daily_new (
+                        symbol TEXT NOT NULL,
+                        trade_date TEXT NOT NULL,
+                        spot_price REAL NOT NULL,
+                        front_price REAL NOT NULL,
+                        front_dte INTEGER NOT NULL,
+                        far_price REAL NOT NULL,
+                        far_dte INTEGER NOT NULL,
+                        expected_div_pts REAL NOT NULL DEFAULT 0.0,
+                        far_expected_div_pts REAL DEFAULT 0.0,
+                        front_contract TEXT,
+                        far_contract TEXT,
+                        volume REAL NOT NULL DEFAULT 0.0,
+                        total_oi REAL NOT NULL DEFAULT 0.0,
+                        top20_long REAL,
+                        top20_short REAL,
+                        near_higher_than_far INTEGER NOT NULL DEFAULT 0,
+                        seat_obs_date TEXT,
+                        PRIMARY KEY (symbol, trade_date)
+                    );
+                    """,
+                ),
+                (
+                    "options_daily",
+                    "ivix",
+                    """
+                    CREATE TABLE options_daily_new (
+                        underlying TEXT NOT NULL,
+                        trade_date TEXT NOT NULL,
+                        ivix REAL,
+                        volume_pcr REAL,
+                        oi_pcr REAL,
+                        skew_25d REAL,
+                        PRIMARY KEY (underlying, trade_date)
+                    );
+                    """,
+                ),
+            ]
+            for tbl, sentinel_col, new_ddl in rebuild_specs:
+                info = conn.execute(f"PRAGMA table_info({tbl})").fetchall()
+                notnull_map = {r[1]: int(r[3]) for r in info}
+                if notnull_map.get(sentinel_col, 0) == 1:
+                    conn.executescript(new_ddl)
+                    new_cols = [r[1] for r in conn.execute(f"PRAGMA table_info({tbl}_new)").fetchall()]
+                    old_cols = {r[1] for r in info}
+                    shared = [c for c in new_cols if c in old_cols]
+                    col_csv = ", ".join(shared)
+                    conn.execute(f"INSERT INTO {tbl}_new ({col_csv}) SELECT {col_csv} FROM {tbl}")
+                    conn.execute(f"DROP TABLE {tbl}")
+                    conn.execute(f"ALTER TABLE {tbl}_new RENAME TO {tbl}")
+
     def _upsert_df(self, table: str, df: pd.DataFrame) -> None:
         if table not in _ALLOWED_TABLES:
             raise ValueError(f"Disallowed SQLite table name: {table}")

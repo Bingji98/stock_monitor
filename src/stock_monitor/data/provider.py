@@ -76,6 +76,18 @@ class MarketDataProvider:
                 tr_indexed = tr_df.set_index("trade_date").sort_index()
                 if not idx_df.empty:
                     p_indexed = idx_df.set_index("trade_date").sort_index()
+                    tr_last = tr_indexed.index[-1]
+                    if p_indexed.index[-1] > tr_last and tr_last in p_indexed.index:
+                        base_p = float(p_indexed.loc[tr_last, "close"])
+                        base_tr = float(tr_indexed.loc[tr_last, "close"])
+                        if base_p > 0 and base_tr > 0:
+                            tail_p = p_indexed.loc[p_indexed.index > tr_last].copy()
+                            scale = tail_p["close"] / base_p
+                            tail_tr = tail_p.copy()
+                            tail_tr["symbol"] = _TOTAL_RETURN_INDEX_MAP[symbol]
+                            for px_col in ("open", "high", "low", "close"):
+                                tail_tr[px_col] = base_tr * (tail_p[px_col] / base_p)
+                            tr_indexed = pd.concat([tr_indexed, tail_tr]).sort_index()
                     for col in ("amount", "pe_ttm", "div_yield_ttm", "ma20_breadth_pct", "ma60_breadth_pct"):
                         if col in p_indexed.columns and (col not in tr_indexed.columns or tr_indexed[col].isna().all()):
                             tr_indexed[col] = p_indexed[col].reindex(tr_indexed.index)

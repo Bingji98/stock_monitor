@@ -212,6 +212,7 @@ def create_app(
 
     async def sync_live_api(request: Request) -> SafeJSONResponse:
         lang = request.query_params.get("lang", "zh").lower()
+        state_box["active_scenario"] = "live"
         try:
             snap_dict, cache_hit, sync_reason = _get_or_sync_live(force_manual=True)
         except Exception as exc:
@@ -253,6 +254,7 @@ def create_app(
         sync_reason = "demo"
         act_eng = _active_engine(scen)
         if scen == "live":
+            state_box["active_scenario"] = "live"
             base_snap, cache_hit, sync_reason = _get_or_sync_live(
                 force_manual=False,
                 auto_refresh=(force_refresh and not as_of),

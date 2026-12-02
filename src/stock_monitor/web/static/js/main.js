@@ -226,8 +226,9 @@ function renderSectors(sectors) {
     const tr = el("tr");
     tr.appendChild(el("td", "", `${s.name} (${s.symbol})`));
     const winRet = getWinRet(s);
-    const tdRet = el("td", "", `${fmtSigned(winRet, 2)}%`);
-    tdRet.style.color = Number(winRet) >= 0 ? "#10b981" : "#ef4444";
+    const hasRet = winRet !== null && winRet !== undefined && !Number.isNaN(Number(winRet));
+    const tdRet = el("td", "", hasRet ? `${fmtSigned(winRet, 2)}%` : "N/A");
+    tdRet.style.color = !hasRet ? "#94a3b8" : (Number(winRet) >= 0 ? "#10b981" : "#ef4444");
     tr.appendChild(tdRet);
     tr.appendChild(el("td", "", s.rrg_quadrant));
     tr.appendChild(el("td", "", `${fmtNum(s.crowding_percentile_3y, 0)}%`));
@@ -271,7 +272,9 @@ function renderStocks(stocks) {
 
     const metrics = el("div", "stock-metrics");
     metrics.appendChild(el("span", "", `${L.close}: ${fmtNum(st.close, 2)}`));
-    metrics.appendChild(el("span", "", `${L.retFmt(lookbackWin)}: ${fmtSigned(getWinRet(st), 1)}%`));
+    const stkRet = getWinRet(st);
+    const stkRetStr = stkRet !== null && stkRet !== undefined && !Number.isNaN(Number(stkRet)) ? `${fmtSigned(stkRet, 1)}%` : "N/A";
+    metrics.appendChild(el("span", "", `${L.retFmt(lookbackWin)}: ${stkRetStr}`));
     metrics.appendChild(el("span", "", `${L.stop2atr}: ${fmtNum(st.stop_loss_2atr, 2)}`));
     metrics.appendChild(el("span", "", `${L.alpha20d}: ${fmtSigned(st.alpha_vs_sector_20d_pct, 1)}%`));
     metrics.appendChild(el("span", "", `RSRS: ${fmtNum(st.right_skewed_rsrs, 2)}`));

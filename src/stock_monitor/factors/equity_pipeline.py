@@ -77,7 +77,6 @@ def evaluate_stock_diagnostics(
         alpha_vs_sec_20d = 0.0
 
     rsrs_df = compute_right_skewed_rsrs(high, low, ols_window=18, zscore_window=min(250, max(60, len(close) - 20)))
-    atr_14 = compute_atr(high, low, close, window=14)
     bias_20 = compute_bias_pct(close, window=20)
     rsi_14 = compute_rsi(close, window=14)
 
