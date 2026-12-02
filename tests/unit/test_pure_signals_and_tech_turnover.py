@@ -105,3 +105,4 @@ def test_tech_turnover_comparison_metrics_and_intraday_projection(tmp_path: Path
     t_intra = snap_intra.to_dict()["turnover_summary"]["tech"]
     assert t_intra["is_intraday_projected"] is True
     assert t_intra["projected_turnover_yi"] == pytest.approx(t_intra["actual_turnover_yi"] / 0.60, rel=0.03)
+    assert t_intra["star50_actual_yi"] < t_intra["star50_turnover_yi"]

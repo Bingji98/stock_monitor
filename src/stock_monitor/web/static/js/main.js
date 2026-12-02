@@ -255,7 +255,10 @@ function renderTechTurnoverBar(snap) {
 
   const subs = tech.sub_turnover_yi || {};
   if (subs.Electronics !== undefined && subs.Computers !== undefined && subs.Communications !== undefined) {
-    const starDisp = tech.star50_turnover_yi !== null && tech.star50_turnover_yi !== undefined ? fmtYiOrBn(tech.star50_turnover_yi) : null;
+    const starRaw = tech.is_intraday_projected
+      ? (tech.star50_actual_yi ?? tech.star50_turnover_yi)
+      : tech.star50_turnover_yi;
+    const starDisp = starRaw !== null && starRaw !== undefined ? fmtYiOrBn(starRaw) : null;
     bar.appendChild(
       el(
         "span",

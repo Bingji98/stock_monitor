@@ -52,7 +52,7 @@ MODULE_TITLES_ZH: dict[str, str] = {
     "smart_money": "模块二：股指/国债/商品期货与期权聪明钱雷达",
     "tech_offense": "模块三：硬科技进攻雷达（算力基建 / 国产替代 / 半导体周期）",
     "dividend_defense": "模块四：红利低波防守与入场/出场清单雷达",
-    "barbell": "模块五：哑铃剪刀差、风险平价与总控驾驶舱",
+    "barbell": "模块五：科技-红利剪刀差、波动率对比与总控状态",
 }
 
 # Derived directly from `stock_monitor.catalog` single source of truth (all 40 M1–M5 core indicators)

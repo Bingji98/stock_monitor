@@ -67,7 +67,7 @@ export const I18N = {
       smart_money: "2. 期货与期权聪明钱 (9项)",
       tech_offense: "3. 硬科技进攻雷达 (9项)",
       dividend_defense: "4. 红利防守进退 (8项)",
-      barbell: "5. 哑铃剪刀差与风险预算 (5项)",
+      barbell: "5. 科技-红利剪刀差与状态 (5项)",
     },
     signals: {
       bullish_entry: "积极入场",
@@ -202,7 +202,7 @@ export const I18N = {
       smart_money: "2. Futures & Options (9)",
       tech_offense: "3. Hard Tech Offense (9)",
       dividend_defense: "4. Dividend Defense (8)",
-      barbell: "5. Barbell & Risk-Budget (5)",
+      barbell: "5. Scissors & Regime State (5)",
     },
     signals: {
       bullish_entry: "BULLISH ENTRY",
