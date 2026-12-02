@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from stock_monitor.config import AppConfig
@@ -87,6 +88,8 @@ class DashboardEngine:
         self,
         scenario: str = "live",
         as_of_date: str | None = None,
+        *,
+        now_cst: datetime | None = None,
     ) -> BarbellCockpitSnapshot:
         active_provider = (
             MarketDataProvider(
@@ -100,9 +103,10 @@ class DashboardEngine:
         )
         sse_dates = active_provider.get_sse_dates()
         as_of_str = sse_dates[-1].strftime("%Y-%m-%d") if len(sse_dates) > 0 else (as_of_date or "2026-11-30")
+        eff_now = None if as_of_date else (now_cst or (datetime.now(timezone(timedelta(hours=8))) if scenario == "live" else None))
 
         # Module 1: Broad Market
-        broad_card = evaluate_broad_market_module(active_provider, self.cfg)
+        broad_card = evaluate_broad_market_module(active_provider, self.cfg, now_cst=eff_now)
 
         # Module 2: Futures & Options Smart Money
         smart_card, smart_meta = evaluate_smart_money_module(active_provider, self.cfg)
@@ -157,6 +161,26 @@ class DashboardEngine:
             for eq_sp in equity_specs
         ]
 
+        m12_r = next((r for r in broad_card.readings if r.indicator_id == "M1.12"), None)
+        turn_sum: dict[str, Any] = {}
+        if m12_r is not None:
+            ex12 = m12_r.extra or {}
+            turn_sum = {
+                "actual_turnover_tn": ex12.get("actual_turnover_tn"),
+                "projected_turnover_tn": ex12.get("projected_turnover_tn"),
+                "effective_turnover_tn": ex12.get("effective_turnover_tn"),
+                "is_intraday_projected": bool(ex12.get("is_intraday_projected", False)),
+                "intraday_cum_fraction": ex12.get("intraday_cum_fraction"),
+                "prev_turnover_tn": ex12.get("prev_turnover_tn"),
+                "delta_prev_yi": ex12.get("delta_prev_yi"),
+                "delta_prev_pct": ex12.get("delta_prev_pct"),
+                "ma5_turnover_tn": ex12.get("ma5_turnover_tn"),
+                "ma20_turnover_tn": ex12.get("ma20_turnover_tn"),
+                "vol_ratio_5d": ex12.get("vol_ratio_5d"),
+                "vol_ratio_20d": ex12.get("vol_ratio_20d"),
+                "percentile_3y": m12_r.percentile_3y,
+            }
+
         snap = BarbellCockpitSnapshot(
             as_of_date=as_of_str,
             broad_score=broad_card.score,
@@ -179,6 +203,7 @@ class DashboardEngine:
             },
             sector_rankings=tuple(sector_diags),
             stock_diagnostics=tuple(stock_diags),
+            turnover_summary=turn_sum,
         )
         self.store.save_cockpit_snapshot(as_of_str, scenario, snap.to_dict())
         return snap

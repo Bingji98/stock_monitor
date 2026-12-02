@@ -4,9 +4,9 @@
  * and actionable thresholds from `GET /api/v1/catalog` using XSS-safe DOM helpers.
  */
 
-import { el, fmtNum } from "./dom.js?v=mod8";
-import { GUIDE_I18N } from "./i18n.js?v=mod8";
-import { applyDocumentLang, bindLangSwitcher, getLang } from "./lang.js?v=mod8";
+import { el, fmtNum } from "./dom.js?v=mod9";
+import { GUIDE_I18N } from "./i18n.js?v=mod9";
+import { applyDocumentLang, bindLangSwitcher, getLang } from "./lang.js?v=mod9";
 
 let currentLang = getLang();
 let catalogPayload = null;

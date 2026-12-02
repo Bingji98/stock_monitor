@@ -630,6 +630,66 @@ ENTRIES_M1_M2: tuple[IndicatorDocSpec, ...] = (
             ),
         ),
     ),
+    IndicatorDocSpec(
+        indicator_id="M1.12",
+        module_id="broad_market",
+        category="core_indicator",
+        polarity="sweet_spot",
+        unit="Tn",
+        name=BiText(
+            zh="全A日总成交额（万亿元）& 5D/20D 均量比",
+            en="All-A Daily Turnover (Trillion RMB) & 5D/20D Volume Ratio",
+        ),
+        tagline=BiText(
+            zh="还原 A 股交易员最直观的盘感锚点——「今天成交了多少万亿、比昨天放缩量多少亿、站没站上 20 日均量」，盘中自动按 U 型分时曲线折算全天预计量。",
+            en="Restores the primary nominal liquidity anchor (Trillion RMB + DoD delta + 5D/20D volume ratios), with empirical U-curve full-day projection during live sessions.",
+        ),
+        data_source=BiText(
+            zh="中证全指（000985.CSI）全A真实日成交额（index_bars.amount，零额外接口请求）+ 沪深240分钟经验U型成交进度曲线",
+            en="CSI All-Share (000985.CSI) total RMB turnover series (zero extra API calls) + empirical 240-minute A-share U-curve intraday schedule",
+        ),
+        meaning=BiText(
+            zh=(
+                "M1.06 自由流通换手率消除了多年扩容漂移，适合跨周期统计分位；但在日常盯盘中，**名义全A总成交额（如 1.0 万亿枯水线、1.5 万亿活跃线、2.0~2.5 万亿沸腾线）与较昨日放缩量（±千亿元）**仍是判断增量资金进出最直接的标尺。\n"
+                "• **盘中防失真折算**：若在交易时段（09:30–14:59）查看，直接拿半天已成交额对比昨日全天会误判为「暴缩数千亿」；系统内置沪深经验 U 型分时累积权重（如早盘 11:30 午休约占全天 **60%**），实时折算**预计全天成交额**参与均量比计算，15:00 收盘后自动切换为精确终值。\n"
+                "• **不重复计权原则**：模块一综合评分已计入剔除扩容漂移的 M1.06 换手率，故 M1.12 专注提供名义规模与 5D/20D 均量比参考，避免在总分中对同一成交额分子重复加权。"
+            ),
+            en=(
+                "While M1.06 Free-Float Turnover normalizes multi-year market-cap expansion for statistical scoring, A-share practitioners rely heavily on nominal Trillion-RMB thresholds (e.g., 1.0T dry line, 1.5T active line, >2.0T climax) and 20D Volume Ratios. "
+                "During live trading hours (09:30–14:59 CST), an empirical 240-minute U-curve schedule (e.g., 11:30 lunch ≈ 60% cumulative volume) projects full-day turnover so midday snapshots never trigger false shrinkage alerts. Post-close (≥15:00 CST), exact final turnover is used."
+            ),
+        ),
+        formula=BiText(
+            zh=(
+                "Eff_Turnover_T (万亿) = Actual_Amt_T / (10^12 × CumFrac_CST)  [盘中 09:30–14:59] ; 否则 Actual_Amt_T / 10^12\n"
+                "Delta_Prev (亿元) = (Eff_Turnover_T - Actual_Turnover_{T-1}) × 10000\n"
+                "Vol_Ratio_20D = Eff_Turnover_T / Mean_{k=0..19}( Eff_Turnover_{T-k} )"
+            ),
+            en=(
+                "Eff_Turnover_T (Tn RMB) = Actual_Amt_T / (10^12 × CumFrac_CST)  [intraday 09:30–14:59 CST] ; else Actual_Amt_T / 10^12\n"
+                "Delta_Prev (100M RMB) = (Eff_Turnover_T - Actual_Turnover_{T-1}) × 10000\n"
+                "Vol_Ratio_20D = Eff_Turnover_T / Mean_{k=0..19}( Eff_Turnover_{T-k} )"
+            ),
+        ),
+        signals=SignalPlaybook(
+            bullish=BiText(
+                zh="两种积极情形：① 地量惜售衰竭（20日均量比 ≤ 0.68x 且近3年分位 ≤ 30%）；② 指数站稳 MA20 上方且温和放量（20日均量比 1.15x ~ 1.65x）。",
+                en="Two constructive regimes: (1) Dry-volume seller exhaustion (20D Vol Ratio ≤ 0.68x & 3Y pct ≤ 30%); (2) Healthy breakout expansion above MA20 (20D Vol Ratio 1.15x–1.65x).",
+            ),
+            neutral=BiText(
+                zh="20日均量比介于 0.70x ~ 1.15x：存量资金正常轮动，重点关注哑铃内部结构高低切。",
+                en="20D Vol Ratio between 0.70x and 1.15x: Steady stock-liquidity rotation.",
+            ),
+            bearish=BiText(
+                zh="天量剧烈换手预警（20日均量比 ≥ 1.65x 且近3年分位 ≥ 88%）：短期筹码博弈白热化，警惕巨震分歧。",
+                en="Climax churn warning (20D Vol Ratio ≥ 1.65x & 3Y pct ≥ 88%): Crowded turnover exhaustion risk.",
+            ),
+            pitfall=BiText(
+                zh="重大政策突发利好下午开盘脉冲放量时，经验 U 型分时曲线可能略低估或高估尾盘斜率，一切收盘定案信号以 15:00 终值为准。",
+                en="Sudden midday policy shocks can skew intraday U-curve pacing; treat intraday projections as live pacing estimates and rely on 15:00 CST final prints for EOD execution.",
+            ),
+        ),
+    ),
     # =========================================================================
     # MODULE 2: Futures & Options Smart Money Radar (M2.09 - M2.17)
     # =========================================================================

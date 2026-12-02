@@ -154,7 +154,9 @@ def create_app(
         mods = snap_payload.get("modules") or {}
         broad_ids = {r.get("indicator_id"): r.get("raw_value") for r in (mods.get("broad_market") or {}).get("readings", [])}
         tech_ids = {r.get("indicator_id"): r.get("raw_value") for r in (mods.get("tech_offense") or {}).get("readings", [])}
-        if broad_ids.get("M1.11") is None or tech_ids.get("M3.25") is None:
+        if broad_ids.get("M1.11") is None or broad_ids.get("M1.12") is None or tech_ids.get("M3.25") is None:
+            return False
+        if not snap_payload.get("turnover_summary"):
             return False
         if len(store.read_margin_market()) < 60 or len(store.read_margin_equities()) < 60:
             return False

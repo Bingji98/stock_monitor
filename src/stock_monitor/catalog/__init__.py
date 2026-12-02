@@ -24,8 +24,8 @@ MODULES_CATALOG: tuple[ModuleDocSpec, ...] = (
         module_id="broad_market",
         order=1,
         title=BiText(
-            zh="模块一：大盘总量内部结构与估值赔率锚（11项）",
-            en="Module 1: Broad Market Internals & Valuation Odds (11 Indicators)",
+            zh="模块一：大盘总量内部结构与估值赔率锚（12项）",
+            en="Module 1: Broad Market Internals & Valuation Odds (12 Indicators)",
         ),
         summary=BiText(
             zh="回答“当前全市场整体水位是便宜还是昂贵、多数股票在真涨还是假涨、微观流动性与存量两融杠杆有无挤兑风险”。",

@@ -60,7 +60,7 @@ def test_starlette_web_api_cockpit_scenarios_and_dynamic_universe_crud(tmp_path:
         assert r_cat_zh.status_code == 200
         cat_zh = r_cat_zh.json()
         assert cat_zh["lang"] == "zh"
-        assert cat_zh["total_items"] == 49
+        assert cat_zh["total_items"] == 50
         assert len(cat_zh["modules"]) == 6
 
         r_cat_en = client.get("/api/v1/catalog?lang=en")

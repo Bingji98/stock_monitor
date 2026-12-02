@@ -3,12 +3,12 @@
  * Orchestrates API sync, state, i18n, and delegates all visual graphics to `js/charts/*`.
  */
 
-import { renderRRGChart } from "./charts/rrg_chart.js?v=mod8";
-import { renderInteractiveSparkline } from "./charts/sparkline_chart.js?v=mod8";
-import { renderScissorsChart } from "./charts/time_series_chart.js?v=mod8";
-import { el, fmtNum, fmtSigned, scoreColor } from "./dom.js?v=mod8";
-import { I18N, WINDOW_VALUES } from "./i18n.js?v=mod8";
-import { applyDocumentLang, bindLangSwitcher, getLang } from "./lang.js?v=mod8";
+import { renderRRGChart } from "./charts/rrg_chart.js?v=mod9";
+import { renderInteractiveSparkline } from "./charts/sparkline_chart.js?v=mod9";
+import { renderScissorsChart } from "./charts/time_series_chart.js?v=mod9";
+import { el, fmtNum, fmtSigned, scoreColor } from "./dom.js?v=mod9";
+import { I18N, WINDOW_VALUES } from "./i18n.js?v=mod9";
+import { applyDocumentLang, bindLangSwitcher, getLang } from "./lang.js?v=mod9";
 
 let currentPayload = null;
 let availableDates = [];
@@ -145,6 +145,54 @@ function populateDateSelect(dates, activeDate) {
   });
 }
 
+function fmtSignedIntComma(val) {
+  const n = Math.round(Number(val));
+  const absStr = Math.abs(n).toLocaleString("en-US");
+  return n >= 0 ? `+${absStr}` : `-${absStr}`;
+}
+
+function renderTurnoverPulse(snap) {
+  const bar = document.getElementById("turnover-pulse-bar");
+  if (!bar) return;
+  bar.replaceChildren();
+  const ts = snap && snap.turnover_summary;
+  if (!ts || ts.actual_turnover_tn === null || ts.actual_turnover_tn === undefined) {
+    bar.hidden = true;
+    return;
+  }
+  const L = t();
+  bar.hidden = false;
+
+  const actStr = fmtNum(ts.actual_turnover_tn, 2);
+  const projStr = fmtNum(ts.projected_turnover_tn ?? ts.actual_turnover_tn, 2);
+  const primaryText = ts.is_intraday_projected
+    ? L.turnPrimaryIntraFmt(actStr, projStr)
+    : L.turnPrimaryClosedFmt(actStr);
+  bar.appendChild(el("span", "tp-chip tp-primary", primaryText));
+
+  if (ts.delta_prev_yi !== null && ts.delta_prev_yi !== undefined && !Number.isNaN(Number(ts.delta_prev_yi))) {
+    const dyi = Number(ts.delta_prev_yi);
+    const dpct = ts.delta_prev_pct !== null && ts.delta_prev_pct !== undefined ? fmtSigned(ts.delta_prev_pct, 1) : "0.0";
+    const amtDisp = currentLang === "en" ? fmtSigned(dyi / 10.0, 1) : fmtSignedIntComma(dyi);
+    const deltaText = ts.is_intraday_projected
+      ? L.turnDeltaIntraFmt(amtDisp, dpct)
+      : L.turnDeltaClosedFmt(amtDisp, dpct);
+    const dirCls = dyi >= 0 ? "tp-chip tp-up" : "tp-chip tp-down";
+    bar.appendChild(el("span", dirCls, deltaText));
+  }
+
+  if (ts.vol_ratio_20d !== null && ts.vol_ratio_20d !== undefined) {
+    const vr20 = fmtNum(ts.vol_ratio_20d, 2);
+    const vr5 = ts.vol_ratio_5d !== null && ts.vol_ratio_5d !== undefined ? fmtNum(ts.vol_ratio_5d, 2) : "--";
+    const ma20 = ts.ma20_turnover_tn !== null && ts.ma20_turnover_tn !== undefined ? fmtNum(ts.ma20_turnover_tn, 2) : null;
+    bar.appendChild(el("span", "tp-chip", L.turnVolRatioFmt(vr20, ma20, vr5)));
+  }
+
+  const docLink = el("a", "ind-doc-link", L.cardDocLink);
+  docLink.href = "/guide#M1.12";
+  bar.appendChild(docLink);
+}
+
 function renderHero(snap) {
   const L = t();
   const pill = document.getElementById("regime-pill");
@@ -152,6 +200,7 @@ function renderHero(snap) {
   pill.textContent = (L.regimes && L.regimes[regKey]) || regKey.replace(/_/g, " ").toUpperCase();
   pill.className = `pill pill-${snap.modules.barbell.state}`;
   document.getElementById("asof-label").textContent = `${L.asOfPrefix}: ${snap.as_of_date} | ${L.eqCapPrefix}: ${snap.suggested_equity_cap_pct}%`;
+  renderTurnoverPulse(snap);
   document.getElementById("hero-headline").textContent = snap.headline;
   document.getElementById("w-tech").textContent = `${snap.suggested_tech_weight_pct}%`;
   document.getElementById("w-div").textContent = `${snap.suggested_dividend_weight_pct}%`;

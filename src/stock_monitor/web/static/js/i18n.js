@@ -64,9 +64,9 @@ export const I18N = {
     phStkName: "股票名称 (如 贵州茅台)",
     phStkSec: "所属板块代码 (可选，如 SECTOR:COMPUTING)",
     btnAddStk: "添加个股",
-    hdrMatrixFmt: (n) => `实盘全景量化指标矩阵（模块 1 – 5 • 共 42 项核心指标 • 近${zhWinSpan(n)}可交互走势）`,
+    hdrMatrixFmt: (n) => `实盘全景量化指标矩阵（模块 1 – 5 • 共 43 项核心指标 • 近${zhWinSpan(n)}可交互走势）`,
     modules: {
-      broad_market: "1. 大盘总量与宽度 (11项)",
+      broad_market: "1. 大盘总量与宽度 (12项)",
       smart_money: "2. 期货与期权聪明钱 (9项)",
       tech_offense: "3. 硬科技进攻雷达 (9项)",
       dividend_defense: "4. 红利防守进退 (8项)",
@@ -135,6 +135,12 @@ export const I18N = {
     marginCap: "融资占流通",
     margin5dUnit: "亿",
     livePointSnap: "● 实时单点截面（随每日收盘累积真实曲线）",
+    turnPrimaryClosedFmt: (act) => `📊 全A成交: ${act}万亿`,
+    turnPrimaryIntraFmt: (act, proj) => `📊 全A盘中已成交 ${act}万亿 · 预计全天 ${proj}万亿`,
+    turnDeltaClosedFmt: (yiStr, pctStr) => `较昨日 ${yiStr}亿 (${pctStr}%)`,
+    turnDeltaIntraFmt: (yiStr, pctStr) => `预计较昨 ${yiStr}亿 (${pctStr}%)`,
+    turnVolRatioFmt: (vr20, ma20, vr5) =>
+      ma20 !== null ? `20日均量比 ${vr20}x (20D均 ${ma20}万亿) · 5日 ${vr5}x` : `20日均量比 ${vr20}x · 5日 ${vr5}x`,
     navGuide: "📖 指标解释",
     cardDocLink: "指标原理 ↗",
   },
@@ -185,9 +191,9 @@ export const I18N = {
     phStkName: "Company Name (e.g. Moutai)",
     phStkSec: "Parent Sector (e.g. SECTOR:COMPUTING)",
     btnAddStk: "Add Stock",
-    hdrMatrixFmt: (n) => `Full Quantitative Indicator Matrix (Modules 1 – 5 • 42 Live Indicators • Interactive ${enWinSpan(n)} Sparklines)`,
+    hdrMatrixFmt: (n) => `Full Quantitative Indicator Matrix (Modules 1 – 5 • 43 Live Indicators • Interactive ${enWinSpan(n)} Sparklines)`,
     modules: {
-      broad_market: "1. Broad Market (11)",
+      broad_market: "1. Broad Market (12)",
       smart_money: "2. Futures & Options (9)",
       tech_offense: "3. Hard Tech Offense (9)",
       dividend_defense: "4. Dividend Defense (8)",
@@ -256,6 +262,12 @@ export const I18N = {
     marginCap: "Margin/Cap",
     margin5dUnit: "x100M",
     livePointSnap: "● Live point-in-time feed (accumulating daily)",
+    turnPrimaryClosedFmt: (act) => `📊 All-A Turnover: ${act}T RMB`,
+    turnPrimaryIntraFmt: (act, proj) => `📊 All-A Intraday ${act}T · Est. Full-Day ${proj}T RMB`,
+    turnDeltaClosedFmt: (bnStr, pctStr) => `vs Prev ${bnStr}B RMB (${pctStr}%)`,
+    turnDeltaIntraFmt: (bnStr, pctStr) => `Est. vs Prev ${bnStr}B RMB (${pctStr}%)`,
+    turnVolRatioFmt: (vr20, ma20, vr5) =>
+      ma20 !== null ? `20D Vol Ratio ${vr20}x (MA20 ${ma20}T) · 5D ${vr5}x` : `20D Vol Ratio ${vr20}x · 5D ${vr5}x`,
     navGuide: "📖 Indicator Guide",
     cardDocLink: "Formula & Guide ↗",
   },
@@ -264,7 +276,7 @@ export const I18N = {
 export const GUIDE_I18N = {
   zh: {
     pageTitle: "全景量化指标解释与计算公式百科",
-    pageSubtitle: "覆盖 6 大模块 • 42 项核心指标 + 5 条红利进退规则 + 2 套板块/个股合成模型（参数与 config/indicators.yaml 实时同步）",
+    pageSubtitle: "覆盖 6 大模块 • 43 项核心指标 + 5 条红利进退规则 + 2 套板块/个股合成模型（参数与 config/indicators.yaml 实时同步）",
     backCockpit: "← 返回实盘看板",
     asOfBadgeFmt: (d) => (d ? `● 已关联最新实盘快照: ${d}` : "● 指标公式库已就绪"),
     hdrMethodology: "系统底层三大工程与防未来函数准则",
@@ -300,7 +312,7 @@ export const GUIDE_I18N = {
   },
   en: {
     pageTitle: "Quantitative Indicator Encyclopedia & Formula Guide",
-    pageSubtitle: "Covers 6 Modules • 42 Core Indicators + 5 Dividend Checklist Rules + 2 Synthesis Pipelines (Live-synced with config/indicators.yaml)",
+    pageSubtitle: "Covers 6 Modules • 43 Core Indicators + 5 Dividend Checklist Rules + 2 Synthesis Pipelines (Live-synced with config/indicators.yaml)",
     backCockpit: "← Back to Live Cockpit",
     asOfBadgeFmt: (d) => (d ? `● Bound to Live Snapshot: ${d}` : "● Formula Catalog Ready"),
     hdrMethodology: "Three Core Engineering & Zero-Lookahead Pillars",

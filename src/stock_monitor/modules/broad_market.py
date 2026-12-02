@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import datetime
+
 import pandas as pd
 
 from stock_monitor.config import AppConfig
@@ -14,7 +16,10 @@ from stock_monitor.operators.breadth import (
     compute_normalized_mcclellan,
     compute_zweig_breadth_thrust,
 )
-from stock_monitor.operators.microstructure import compute_bull_bear_vol_turnover_ratio
+from stock_monitor.operators.microstructure import (
+    compute_bull_bear_vol_turnover_ratio,
+    compute_turnover_volume_profile,
+)
 from stock_monitor.operators.normalization import (
     rolling_percentile_causal,
     safe_denom,
@@ -23,8 +28,13 @@ from stock_monitor.operators.normalization import (
 )
 
 
-def evaluate_broad_market_module(provider: MarketDataProvider, cfg: AppConfig) -> ScoreCard:
-    """Evaluate all 8 Broad Market quantitative indicator groups (M1.01 - M1.08)."""
+def evaluate_broad_market_module(
+    provider: MarketDataProvider,
+    cfg: AppConfig,
+    *,
+    now_cst: datetime | None = None,
+) -> ScoreCard:
+    """Evaluate all 12 Broad Market quantitative indicator groups (M1.01 - M1.12)."""
     mb = provider.get_broad_internals()
     all_a = provider.get_asset_bars(cfg.benchmarks.get("all_a", "000985.CSI"), price_mode="adj_bwd")
     cn10y = provider.get_macro_aligned("CN10Y", mb.index if not mb.empty else None)["value"]
@@ -427,7 +437,78 @@ def evaluate_broad_market_module(provider: MarketDataProvider, cfg: AppConfig) -
         allow_static_signal=True,
     )
 
-    readings = (r_erp, r_trin, r_breadth, r_mcc, r_nh, r_liq, r_conc, r_mrg, r_bb, r_zbt, r_mcap)
+    # M1.12: All-A Daily Turnover (Trillion RMB / 万亿元), DoD Change & 5D/20D Volume Ratio (with Intraday Projection)
+    amt_raw_s = all_a["amount"] if (not all_a.empty and "amount" in all_a.columns) else pd.Series(dtype=float)
+    t_prof = compute_turnover_volume_profile(amt_raw_s, now_cst=now_cst)
+    eff_tn_s = t_prof["effective_tn_series"]
+    r_turn_tn_tmp = build_indicator_reading(
+        indicator_id="M1.12_tmp", name="TURN_TN", module="broad_market", series=eff_tn_s, unit="Tn", pct_window=win_pct, min_periods=min_p
+    )
+    eff_tn = t_prof["effective_turnover_tn"]
+    act_tn = t_prof["actual_turnover_tn"]
+    is_proj = bool(t_prof["is_intraday_projected"])
+    d_yi = t_prof["delta_prev_yi"]
+    d_pct = t_prof["delta_prev_pct"]
+    vr5 = t_prof["vol_ratio_5d"]
+    vr20 = t_prof["vol_ratio_20d"]
+    tn_pct3y = r_turn_tn_tmp.percentile_3y
+
+    if eff_tn is None:
+        tn_sig = SignalState.WARMUP
+        tn_txt = "All-A daily turnover series awaiting 000985.CSI bars."
+    elif vr20 is not None and vr20 <= 0.68 and (tn_pct3y is not None and tn_pct3y <= 30.0):
+        tn_sig = SignalState.BULLISH_ENTRY
+        tn_txt = (
+            f"Dry-volume seller exhaustion: All-A turnover {eff_tn:.2f}T RMB "
+            f"(vs prev {d_yi or 0:+.0f}x100M, 20D Vol Ratio {vr20:.2f}x)."
+        )
+    elif vr20 is not None and vr20 >= 1.65 and (tn_pct3y is not None and tn_pct3y >= 88.0):
+        tn_sig = SignalState.WARNING
+        tn_txt = (
+            f"Climax volume churn alert: All-A turnover {eff_tn:.2f}T RMB "
+            f"(vs prev {d_yi or 0:+.0f}x100M, 20D Vol Ratio {vr20:.2f}x)."
+        )
+    elif vr20 is not None and 1.15 <= vr20 < 1.65 and not all_a_below_ma20:
+        tn_sig = SignalState.BULLISH_ENTRY
+        tn_txt = (
+            f"Constructive volume expansion above 20D average: {eff_tn:.2f}T RMB "
+            f"(vs prev {d_yi or 0:+.0f}x100M, 20D Vol Ratio {vr20:.2f}x)."
+        )
+    else:
+        tn_sig = SignalState.NEUTRAL_HOLD
+        proj_tag = f" [Intraday actual {act_tn:.2f}T, est. full-day]" if is_proj and act_tn is not None else ""
+        tn_txt = (
+            f"All-A turnover {eff_tn:.2f}T RMB{proj_tag} "
+            f"(vs prev {d_yi or 0:+.0f}x100M, 5D/20D Vol Ratio {vr5 or 1.0:.2f}x / {vr20 or 1.0:.2f}x)."
+        )
+    r_turn_tn = build_indicator_reading(
+        indicator_id="M1.12",
+        name="All-A Daily Turnover (Trillion RMB) & 5D/20D Vol Ratio",
+        module="broad_market",
+        series=eff_tn_s,
+        unit="Tn",
+        pct_window=win_pct,
+        min_periods=min_p,
+        signal=tn_sig,
+        interpretation=tn_txt,
+        extra={
+            "actual_turnover_tn": act_tn,
+            "projected_turnover_tn": t_prof["projected_turnover_tn"],
+            "effective_turnover_tn": eff_tn,
+            "is_intraday_projected": is_proj,
+            "intraday_cum_fraction": t_prof["intraday_cum_fraction"],
+            "prev_turnover_tn": t_prof["prev_turnover_tn"],
+            "delta_prev_yi": d_yi,
+            "delta_prev_pct": d_pct,
+            "ma5_turnover_tn": t_prof["ma5_turnover_tn"],
+            "ma20_turnover_tn": t_prof["ma20_turnover_tn"],
+            "vol_ratio_5d": vr5,
+            "vol_ratio_20d": vr20,
+        },
+        allow_static_signal=True,
+    )
+
+    readings = (r_erp, r_trin, r_breadth, r_mcc, r_nh, r_liq, r_conc, r_mrg, r_bb, r_zbt, r_mcap, r_turn_tn)
     bull_trend = cur_ma200 >= 50.0
     erp_score = to_polarity_score_0_100(r_erp.percentile_3y, higher_is_bullish=True)
     inv_pe_score = to_polarity_score_0_100(pe_pct, higher_is_bullish=False)

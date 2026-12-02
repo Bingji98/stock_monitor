@@ -96,7 +96,7 @@ class ScoreCard:
         }
 
 
-SNAPSHOT_SCHEMA_VERSION = 3
+SNAPSHOT_SCHEMA_VERSION = 4
 
 
 @dataclass(frozen=True)
@@ -116,6 +116,7 @@ class BarbellCockpitSnapshot:
     modules: dict[str, ScoreCard]
     sector_rankings: tuple[dict[str, Any], ...] = ()
     stock_diagnostics: tuple[dict[str, Any], ...] = ()
+    turnover_summary: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -132,6 +133,7 @@ class BarbellCockpitSnapshot:
             "suggested_cash_bond_pct": self.suggested_cash_bond_pct,
             "headline": self.headline,
             "action_notes": list(self.action_notes),
+            "turnover_summary": dict(self.turnover_summary),
             "modules": {k: v.to_dict() for k, v in self.modules.items()},
             "sector_rankings": list(self.sector_rankings),
             "stock_diagnostics": list(self.stock_diagnostics),

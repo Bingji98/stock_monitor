@@ -152,6 +152,20 @@ def _fmt_zh_reading(r: dict[str, Any]) -> str:
         n5_s = f"，近5日净买入 {mn5:+.1f}亿元" if isinstance(mn5, (int, float)) else ""
         obs_s = f"［T-1披露日 {obs}］" if obs else ""
         return f"全A融资余额占流通市值比={val_str}{bal_s}{n5_s}{obs_s}（{pct_str}，{hint}）。"
+    if iid == "M1.12":
+        act = ex.get("actual_turnover_tn")
+        is_p = bool(ex.get("is_intraday_projected"))
+        dyi = ex.get("delta_prev_yi")
+        vr5 = ex.get("vol_ratio_5d")
+        vr20 = ex.get("vol_ratio_20d")
+        intra_s = f"［盘中已成交 {act:.2f}万亿，按U型曲线折算全天］" if is_p and isinstance(act, (int, float)) else ""
+        dyi_s = f"，较前日 {dyi:+.0f}亿元" if isinstance(dyi, (int, float)) else ""
+        vr_s = (
+            f"，5D/20D均量比 {vr5:.2f}x / {vr20:.2f}x"
+            if isinstance(vr5, (int, float)) and isinstance(vr20, (int, float))
+            else ""
+        )
+        return f"全A日总成交额={val_str}{intra_s}{dyi_s}{vr_s}（{pct_str}，{hint}）。"
     if iid == "M3.25":
         tbal = ex.get("tech_margin_balance_yi")
         tn5 = ex.get("tech_margin_net_5d_yi")
@@ -210,6 +224,8 @@ def localize_snapshot(snapshot: dict[str, Any], lang: str = "en") -> dict[str, A
         )
         for r in mod.get("readings") or []:
             iid = r.get("indicator_id", "")
+            if iid == "M1.12":
+                r["unit"] = "万亿"
             r["name"] = INDICATOR_NAMES_ZH.get(iid, r.get("name", ""))
             r["interpretation"] = _fmt_zh_reading(r)
 

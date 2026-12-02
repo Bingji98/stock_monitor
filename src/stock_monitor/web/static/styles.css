@@ -200,6 +200,46 @@ select, input {
   font-size: 1.15rem;
 }
 
+.turnover-pulse-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  margin: 0.55rem 0 0.25rem;
+}
+
+.turnover-pulse-bar[hidden] {
+  display: none;
+}
+
+.tp-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  background: rgba(15, 23, 42, 0.82);
+  border: 1px solid rgba(56, 189, 248, 0.25);
+  border-radius: 6px;
+  padding: 0.24rem 0.6rem;
+  font-size: 0.81rem;
+  font-weight: 600;
+  color: #e2e8f0;
+}
+
+.tp-chip.tp-primary {
+  border-color: rgba(56, 189, 248, 0.48);
+  color: #f8fafc;
+}
+
+.tp-chip.tp-up {
+  border-color: rgba(16, 185, 129, 0.42);
+  color: var(--green);
+}
+
+.tp-chip.tp-down {
+  border-color: rgba(245, 158, 11, 0.42);
+  color: var(--amber);
+}
+
 .notes-list {
   margin: 0.4rem 0 0;
   padding-left: 1.2rem;
