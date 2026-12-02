@@ -199,6 +199,11 @@ class FakeNode {{
     for (const c of this.children) {{ const f = c.findByTag(t); if (f) return f; }}
     return null;
   }}
+  findByClass(cls) {{
+    if ((this.className || "").split(/\\s+/).includes(cls)) return this;
+    for (const c of this.children) {{ const f = c.findByClass(cls); if (f) return f; }}
+    return null;
+  }}
 }}
 
 globalThis.document = {{
@@ -233,12 +238,16 @@ for (const fn of [renderAllATurnoverChart, renderTechTurnoverChart]) {{
   fn(host, ts, ctx);
   const svg = host.findByTag("svg");
   if (!svg) throw new Error("Missing SVG");
-  svg.dispatch("mousemove", {{ clientX: 600, clientY: 90 }});
+  svg.dispatch("mousemove", {{ clientX: 615, clientY: 90 }});
   while (rafQueue.length) rafQueue.shift()();
-  svg.dispatch("click", {{ clientX: 600, clientY: 90 }});
-  const dump = host.allText();
-  if (!dump.includes("2026-12-02")) throw new Error("Tooltip missing win.dates session: " + dump);
-  if (!dump.includes("已固定")) throw new Error("Click-to-pin failed: " + dump);
+  svg.dispatch("click", {{ clientX: 615, clientY: 90 }});
+  const tip = host.findByClass("chart-tooltip");
+  if (!tip) throw new Error("Missing .chart-tooltip");
+  const tipText = tip.allText();
+  if (!tipText.includes("2026-12-02")) throw new Error("Tooltip missing win.dates session: " + tipText);
+  if (!tipText.includes("已固定")) throw new Error("Click-to-pin failed: " + tipText);
+  svg.dispatch("click", {{ clientX: 615, clientY: 90 }});
+  if (tip.classList.contains("visible")) throw new Error("Second click failed to unpin");
 }}
 console.log("DOM_INTERACTION_OK");
 """
