@@ -188,7 +188,7 @@ export function renderScissorsChart(host, barbellMod, ctx, opts = {}) {
       const techAhead = val >= 0;
       return {
         color: techAhead ? "#f59e0b" : "#10b981",
-        title: `[M5.31] ${m31.name}`,
+        title: L.scissorsSpreadLbl,
         rows,
         badgeText: techAhead ? L.scissorsTechLead : L.scissorsDivLead,
         badgeColor: techAhead ? "#fbbf24" : "#34d399",

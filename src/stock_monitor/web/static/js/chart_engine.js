@@ -250,8 +250,8 @@ export function mountInteractiveChart(host, spec) {
 
     if (!cachedHostRect || !cachedSvgRect) refreshRects();
     const refs = ensureTooltip();
-    const tipW = 265;
-    const tipH = 148;
+    const tipW = refs.box.offsetWidth || 265;
+    const tipH = refs.box.offsetHeight || 148;
     const svgOffsetLeft = cachedSvgRect.left - cachedHostRect.left;
     const svgOffsetTop = cachedSvgRect.top - cachedHostRect.top;
 

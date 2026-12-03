@@ -39,6 +39,16 @@ function fmtCurveMetric(val, unit = "") {
   return tightUnits.has(unit) ? `${numStr}${unit}` : `${numStr} ${unit}`;
 }
 
+function fmtSignedCurveMetric(val, unit = "") {
+  if (val === null || val === undefined || Number.isNaN(Number(val))) return "—";
+  const num = Number(val);
+  const dec = Math.abs(num) >= 1000 ? 0 : 2;
+  const numStr = fmtSigned(num, dec);
+  if (!unit) return numStr;
+  const tightUnits = new Set(["%", "pp", "x", "z", "万亿", "亿"]);
+  return tightUnits.has(unit) ? `${numStr}${unit}` : `${numStr} ${unit}`;
+}
+
 function fmtCurveDelta(val) {
   if (val === null || val === undefined || Number.isNaN(Number(val))) return "—";
   const num = Number(val);
@@ -159,7 +169,7 @@ function buildCurveReadoutItems(reading, traces, effWin, L) {
   });
 }
 
-function renderCurveBreakdownPanel(reading, traces, activeSet, effWin, L, onToggleCurve) {
+function renderCurveBreakdownPanel(reading, traces, activeSet, effWin, L, onToggleCurve, prebuiltItems = null) {
   const wrap = el("div", "ind-curve-breakdown");
   const table = el("div", "ind-curve-table");
 
@@ -172,7 +182,7 @@ function renderCurveBreakdownPanel(reading, traces, activeSet, effWin, L, onTogg
   table.appendChild(thead);
 
   const tbody = el("div", "ind-curve-body");
-  const items = buildCurveReadoutItems(reading, traces, effWin, L);
+  const items = prebuiltItems || buildCurveReadoutItems(reading, traces, effWin, L);
   const hasMulti = traces.length >= 2;
 
   items.forEach((item) => {
@@ -392,17 +402,34 @@ export function renderIndicatorStage(stageHost, reading, ctx, opts = {}) {
   }
   stageHost.appendChild(svgContainer);
 
+  const readoutItems = buildCurveReadoutItems(reading, traces, effWin, L);
+  const readoutByKey = new Map(readoutItems.map((it) => [it.key, it]));
+
   const traceCoords = visibleTraces.map((tr) => {
     const gu = normAxisUnit(tr.unit);
     const axisRole = gu === primaryGroupUnit ? "left" : (gu === rightGroupUnit ? "right" : "extra");
     const mapY = syForGroup(gu);
+    const renderedColor = visibleTraces.length === 1 && !activeSet ? signalColor(reading.signal) : tr.color;
     const pts = [];
+    const yAtIdx = new Array(count).fill(null);
     tr.values.forEach((v, idx) => {
       if (v !== null && v !== undefined && Number.isFinite(Number(v))) {
-        pts.push({ idx, x: sx(idx), y: mapY(Number(v)), val: Number(v) });
+        const y = mapY(Number(v));
+        pts.push({ idx, x: sx(idx), y, val: Number(v) });
+        yAtIdx[idx] = y;
       }
     });
-    return { tr, useRight: axisRole === "right", useExtra: axisRole === "extra", pts };
+    const ptsStr = pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
+    return {
+      tr,
+      renderedColor,
+      useRight: axisRole === "right",
+      useExtra: axisRole === "extra",
+      pts,
+      ptsStr,
+      yAtIdx,
+      polyEl: null,
+    };
   });
 
   const activeSelectionKey = activeSet ? Array.from(activeSet).sort().join("+") : "all";
@@ -495,28 +522,29 @@ export function renderIndicatorStage(stageHost, reading, ctx, opts = {}) {
         });
       }
 
-      traceCoords.forEach(({ tr, useRight, useExtra, pts }, tIdx) => {
+      traceCoords.forEach((tc, tIdx) => {
+        const { renderedColor: col, useRight, useExtra, pts, ptsStr } = tc;
         if (pts.length < 2) return;
-        const col = visibleTraces.length === 1 && !activeSet ? signalColor(reading.signal) : tr.color;
         if (visibleTraces.length === 1) {
           const baseLineY = leftAxis.pivot !== null && leftAxis.pivot >= leftAxis.min && leftAxis.pivot <= leftAxis.max
             ? syLeft(leftAxis.pivot)
             : (H - PAD_B);
           const areaStr = [
             `${pts[0].x.toFixed(1)},${baseLineY.toFixed(1)}`,
-            ...pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`),
+            ptsStr,
             `${pts[pts.length - 1].x.toFixed(1)},${baseLineY.toFixed(1)}`,
           ].join(" ");
           dataLayer.appendChild(svgEl("polygon", { points: areaStr, fill: col, opacity: "0.12" }));
         }
 
         const polyAttrs = {
-          points: pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" "),
+          points: ptsStr,
           fill: "none",
           stroke: col,
           "stroke-width": expanded ? (tIdx === 0 ? "2.4" : "1.8") : (count > 180 ? "1.35" : (tIdx === 0 ? "1.85" : "1.4")),
           "stroke-linecap": "round",
           "stroke-linejoin": "round",
+          opacity: "1",
           class: "series-curve",
         };
         if (useRight) {
@@ -524,7 +552,9 @@ export function renderIndicatorStage(stageHost, reading, ctx, opts = {}) {
         } else if (useExtra) {
           polyAttrs["stroke-dasharray"] = "2,2.5";
         }
-        dataLayer.appendChild(svgEl("polyline", polyAttrs));
+        const polyEl = svgEl("polyline", polyAttrs);
+        tc.polyEl = polyEl;
+        dataLayer.appendChild(polyEl);
 
         const lastPt = pts[pts.length - 1];
         dataLayer.appendChild(svgEl("circle", {
@@ -538,17 +568,81 @@ export function renderIndicatorStage(stageHost, reading, ctx, opts = {}) {
 
     hitTest(svgX, svgY) {
       if (svgX < PAD_L - 6 || svgX > W - PAD_R + 6 || svgY < 0 || svgY > H) return null;
-      const ptIdx = nearestIndexOnX(svgX, PAD_L, plotW, count);
-      return { ptIdx };
+      let ptIdx = nearestIndexOnX(svgX, PAD_L, plotW, count);
+      if (!traceCoords.some((tc) => tc.yAtIdx[ptIdx] !== null)) {
+        let nearIdx = -1;
+        let nearGap = Infinity;
+        for (let i = 0; i < count; i += 1) {
+          if (traceCoords.some((tc) => tc.yAtIdx[i] !== null)) {
+            const g = Math.abs(i - ptIdx);
+            if (g < nearGap) {
+              nearGap = g;
+              nearIdx = i;
+            }
+          }
+        }
+        if (nearIdx < 0) return null;
+        ptIdx = nearIdx;
+      }
+      let bestTraceIdx = 0;
+      let bestDist = Infinity;
+      traceCoords.forEach((tc, tIdx) => {
+        const y = tc.yAtIdx[ptIdx];
+        if (y !== null) {
+          const d = Math.abs(svgY - y);
+          if (d < bestDist) {
+            bestDist = d;
+            bestTraceIdx = tIdx;
+          }
+        }
+      });
+      return { ptIdx, traceIdx: bestTraceIdx };
     },
 
-    hitKey: (hit) => `${activeSelectionKey}:${hit.ptIdx}`,
+    hitKey: (hit) => `${activeSelectionKey}:${hit.traceIdx}:${hit.ptIdx}`,
+
+    onHighlight(hit, { activePath }) {
+      if (!hit || traceCoords.length < 2) {
+        activePath.style.display = "none";
+        traceCoords.forEach((tc) => {
+          if (tc.polyEl) tc.polyEl.setAttribute("opacity", "1");
+        });
+        return;
+      }
+      const focusIdx = hit.traceIdx;
+      traceCoords.forEach((tc, tIdx) => {
+        if (tc.polyEl) {
+          tc.polyEl.setAttribute("opacity", tIdx === focusIdx ? "1" : "0.35");
+        }
+      });
+      const focusTc = traceCoords[focusIdx];
+      if (focusTc && focusTc.pts.length >= 2) {
+        activePath.setAttribute("points", focusTc.ptsStr);
+        activePath.setAttribute("stroke", focusTc.renderedColor);
+        activePath.setAttribute("stroke-width", expanded ? "3.0" : "2.3");
+        if (focusTc.useRight) {
+          activePath.setAttribute("stroke-dasharray", "4,2.5");
+        } else if (focusTc.useExtra) {
+          activePath.setAttribute("stroke-dasharray", "2,2.5");
+        } else {
+          activePath.setAttribute("stroke-dasharray", "none");
+        }
+        activePath.style.display = "";
+      } else {
+        activePath.style.display = "none";
+      }
+    },
 
     describeHit(hit, isPinned) {
       const idx = hit.ptIdx;
       const px = sx(idx);
-      const firstValid = traceCoords[0] && traceCoords[0].pts.find((p) => p.idx === idx);
-      const py = firstValid ? firstValid.y : (PAD_T + plotH * 0.5);
+      const focusTc = traceCoords[hit.traceIdx] || traceCoords[0];
+      const focusItem = focusTc ? readoutByKey.get(focusTc.tr.key) : null;
+      const curveLabel = (focusItem && focusItem.label) || (focusTc ? focusTc.tr.label : reading.name);
+      const curveCol = focusTc ? focusTc.renderedColor : signalColor(reading.signal);
+      const py = focusTc && focusTc.yAtIdx[idx] !== null
+        ? focusTc.yAtIdx[idx]
+        : (focusTc && focusTc.pts.length ? focusTc.pts[focusTc.pts.length - 1].y : (PAD_T + plotH * 0.5));
       const dtStr = (dates && dates.length === count)
         ? dates[idx]
         : resolveSessionDate(idx, count, availableDates, selectedAsOf);
@@ -556,25 +650,39 @@ export function renderIndicatorStage(stageHost, reading, ctx, opts = {}) {
 
       const rows = [];
       if (dtStr) rows.push([L.tipDate, `${dtStr}${posTag}`]);
-      traceCoords.forEach(({ tr }) => {
-        const v = tr.values[idx];
-        if (v !== null && v !== undefined && Number.isFinite(Number(v))) {
-          rows.push([tr.label, fmtCurveMetric(v, tr.unit)]);
+
+      if (focusTc) {
+        const curRaw = focusTc.tr.values[idx];
+        const hasCur = curRaw !== null && curRaw !== undefined && Number.isFinite(Number(curRaw));
+        if (hasCur) {
+          rows.push([L.sparkValueLbl, fmtCurveMetric(curRaw, focusTc.tr.unit)]);
         }
-      });
-      if (traceCoords.length === 1) {
-        const curRaw = traceCoords[0].tr.values[idx];
-        const vals = traceCoords[0].tr.values.filter((v) => v !== null && v !== undefined && Number.isFinite(Number(v)));
-        if (vals.length && idx !== count - 1 && curRaw !== null && curRaw !== undefined && Number.isFinite(Number(curRaw))) {
-          const diff = vals[vals.length - 1] - Number(curRaw);
-          rows.push([L.sparkVsLatestLbl, `${fmtSigned(diff, 2)}${traceCoords[0].tr.unit ? " " + traceCoords[0].tr.unit : ""}`]);
+        const finiteVals = focusTc.tr.values.filter((v) => v !== null && v !== undefined && Number.isFinite(Number(v)));
+        if (finiteVals.length && idx !== count - 1 && hasCur) {
+          const diff = Number(finiteVals[finiteVals.length - 1]) - Number(curRaw);
+          rows.push([L.sparkVsLatestLbl, fmtSignedCurveMetric(diff, focusTc.tr.unit)]);
         }
       }
 
+      if (traceCoords.length >= 2) {
+        traceCoords.forEach((tc, tIdx) => {
+          if (tIdx === hit.traceIdx) return;
+          const v = tc.tr.values[idx];
+          if (v !== null && v !== undefined && Number.isFinite(Number(v))) {
+            const peerItem = readoutByKey.get(tc.tr.key);
+            const peerLbl = (peerItem && peerItem.label) || tc.tr.label;
+            rows.push([peerLbl, fmtCurveMetric(v, tc.tr.unit)]);
+          }
+        });
+      }
+
+      const showStateBadge = idx === count - 1 && focusItem && focusItem.signalText;
       return {
-        color: signalColor(reading.signal),
-        title: `[${reading.indicator_id}] ${reading.name}`,
+        color: curveCol,
+        title: curveLabel,
         rows,
+        badgeText: showStateBadge ? focusItem.signalText : "",
+        badgeColor: showStateBadge ? signalColor(focusItem.signal) : curveCol,
         pinText: isPinned ? L.pinnedNote : L.clickToPin,
         svgX: px,
         svgY: py,
@@ -583,7 +691,7 @@ export function renderIndicatorStage(stageHost, reading, ctx, opts = {}) {
   });
 
   // Render structured Per-Curve Readout Breakdown directly below the chart
-  stageHost.appendChild(renderCurveBreakdownPanel(reading, traces, activeSet, effWin, L, handleToggleKey));
+  stageHost.appendChild(renderCurveBreakdownPanel(reading, traces, activeSet, effWin, L, handleToggleKey, readoutItems));
 }
 
 export function openIndicatorZoomModal(reading, ctx, onSyncCard = null) {
