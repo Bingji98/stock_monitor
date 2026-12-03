@@ -73,7 +73,7 @@ OI_RESONANCE_ZH: dict[str, str] = {
 
 MODULE_TITLES_ZH: dict[str, str] = {
     "broad_market": "模块一：大盘总量内部结构与估值锚",
-    "smart_money": "模块二：股指/国债/商品期货与期权聪明钱雷达",
+    "smart_money": "模块二：期权与期货聪明钱雷达（波动率曲面 / VRP / 期指基差）",
     "tech_offense": "模块三：硬科技进攻雷达（算力基建 / 国产替代 / 半导体周期）",
     "dividend_defense": "模块四：红利低波防守与入场/出场清单雷达",
     "barbell": "模块五：科技-红利剪刀差、波动率对比与总控状态",
@@ -176,7 +176,7 @@ def _fmt_zh_reading(r: dict[str, Any]) -> str:
         cb = ex.get("contracts_ann_basis") or {}
         pairs = "，".join(f"{k}={v:+.2f}%" for k, v in cb.items())
         return f"分红修正年化基差：{pairs}（{pct_str}，{hint}）。"
-    if iid == "M2.13":
+    if iid == "M2.16":
         dk = "是（触发股债双杀警报！）" if ex.get("is_double_kill") else "否"
         return f"沪深300与30年国债期货40日相关性 {val_str}，是否股债双杀：{dk}（{hint}）。"
     if iid == "M3.17":
@@ -256,9 +256,45 @@ def _fmt_zh_context_note(r: dict[str, Any]) -> str:
         return c_part
     if iid == "M2.11":
         st = str(ex.get("resonance_state", "neutral_equilibrium"))
-        return f"三维共振定性：{OI_RESONANCE_ZH.get(st, st)}"
-    if iid == "M2.13":
-        return "⚠️ 触发股债双杀系统性警报！" if ex.get("is_double_kill") else "股债双杀监测：未触发"
+        sp5 = ex.get("spot_5d_pct")
+        sp_part = f" · 现货5日 {sp5:+.2f}%" if isinstance(sp5, (int, float)) else ""
+        return f"三维共振定性：{OI_RESONANCE_ZH.get(st, st)}{sp_part}"
+    if iid in {"M2.12", "M2.13"}:
+        oip = ex.get("oi_pcr")
+        vp = ex.get("volume_pcr")
+        fw = ex.get("flow_to_wall_ratio")
+        if isinstance(oip, (int, float)) and isinstance(vp, (int, float)):
+            regime_zh = (
+                "日内追沽升温"
+                if isinstance(fw, (int, float)) and fw >= 1.15
+                else ("过夜认沽保护墙厚实" if oip >= 0.85 else "日内认购交投活跃" if isinstance(fw, (int, float)) and fw <= 0.80 else "期权多空持仓均衡")
+            )
+            tag = "沪深300期权墙" if iid == "M2.12" else "中证1000期权墙"
+            return f"{tag}：持仓PCR {oip:.2f}x vs 成交PCR {vp:.2f}x（{regime_zh}）"
+    if iid == "M2.14":
+        v3 = ex.get("vrp_300_pp")
+        v10 = ex.get("vrp_1000_pp")
+        if isinstance(v3, (int, float)) and isinstance(v10, (int, float)):
+            st_zh = (
+                "⚠️ 实波击穿隐波倒挂，警惕Gamma冲击"
+                if (v3 <= -3.0 or v10 <= -8.0)
+                else ("隐波计入丰厚恐慌溢价，左侧赔率优" if v3 >= 5.5 else "隐波风险溢价处于常态区间")
+            )
+            return f"大盘VRP {v3:+.2f}pp · 小盘VRP {v10:+.2f}pp（{st_zh}）"
+    if iid == "M2.15":
+        m_iv = ex.get("mo_iv_pct")
+        i_iv = ex.get("io_iv_pct")
+        sp_pp = ex.get("iv_spread_pp")
+        if isinstance(m_iv, (int, float)) and isinstance(i_iv, (int, float)) and isinstance(sp_pp, (int, float)):
+            st_zh = "⚠️ 小盘尾部波动显著溢价" if sp_pp >= 14.0 else ("大小盘期权定价收敛温和" if sp_pp <= 9.0 else "小盘隐波常态溢价")
+            return f"MO隐波 {m_iv:.1f}% vs IO隐波 {i_iv:.1f}%（{st_zh}）"
+    if iid == "M2.16":
+        cr = ex.get("curve_regime", "")
+        dk_zh = "⚠️ 触发股债双杀系统性警报！" if ex.get("is_double_kill") else "股债双杀监测：未触发"
+        return f"{dk_zh} · 曲线形态：{cr}" if cr else dk_zh
+    if iid == "M2.17":
+        cnh = ex.get("usdcnh")
+        return f"离岸人民币汇率 USD/CNH：{cnh:.4f}" if isinstance(cnh, (int, float)) else ""
     if iid == "M3.17":
         subs = ex.get("sub_sector_shares_pct") or {}
         sub_txt = " · ".join(
@@ -369,9 +405,35 @@ def _fmt_en_context_note(r: dict[str, Any]) -> str:
         return c_part
     if iid == "M2.11":
         st = str(ex.get("resonance_state", "neutral_equilibrium")).replace("_", " ")
-        return f"3D OI-Price-Basis State: {st}"
-    if iid == "M2.13":
-        return "⚠️ Systemic stock-bond double-kill triggered!" if ex.get("is_double_kill") else "Stock-bond double-kill: Inactive"
+        sp5 = ex.get("spot_5d_pct")
+        sp_part = f" · Spot 5D {sp5:+.2f}%" if isinstance(sp5, (int, float)) else ""
+        return f"3D OI-Price-Basis State: {st}{sp_part}"
+    if iid in {"M2.12", "M2.13"}:
+        oip = ex.get("oi_pcr")
+        vp = ex.get("volume_pcr")
+        fw = ex.get("flow_to_wall_ratio")
+        if isinstance(oip, (int, float)) and isinstance(vp, (int, float)):
+            tag = "CSI300 IO" if iid == "M2.12" else "CSI1000 MO"
+            return f"{tag} Put/Call Wall: OI PCR {oip:.2f}x vs Vol PCR {vp:.2f}x (Flow/Wall {fw:.2f}x)" if isinstance(fw, (int, float)) else f"{tag}: OI PCR {oip:.2f}x vs Vol PCR {vp:.2f}x"
+    if iid == "M2.14":
+        v3 = ex.get("vrp_300_pp")
+        v10 = ex.get("vrp_1000_pp")
+        if isinstance(v3, (int, float)) and isinstance(v10, (int, float)):
+            st_en = "RV > IV inversion active" if (v3 <= -3.0 or v10 <= -8.0) else ("Rich fear premium" if v3 >= 5.5 else "Normal VRP regime")
+            return f"CSI300 VRP {v3:+.2f}pp · CSI1000 VRP {v10:+.2f}pp ({st_en})"
+    if iid == "M2.15":
+        m_iv = ex.get("mo_iv_pct")
+        i_iv = ex.get("io_iv_pct")
+        sp_pp = ex.get("iv_spread_pp")
+        if isinstance(m_iv, (int, float)) and isinstance(i_iv, (int, float)) and isinstance(sp_pp, (int, float)):
+            return f"MO IV {m_iv:.1f}% vs IO IV {i_iv:.1f}% (Spread {sp_pp:+.2f}pp)"
+    if iid == "M2.16":
+        cr = ex.get("curve_regime", "")
+        dk_en = "⚠️ Systemic stock-bond double-kill triggered!" if ex.get("is_double_kill") else "Stock-bond double-kill: Inactive"
+        return f"{dk_en} · {cr}" if cr else dk_en
+    if iid == "M2.17":
+        cnh = ex.get("usdcnh")
+        return f"Offshore FX USD/CNH: {cnh:.4f}" if isinstance(cnh, (int, float)) else ""
     if iid == "M3.17":
         subs = ex.get("sub_sector_shares_pct") or {}
         sub_txt = " · ".join(f"{k} {float(v):.1f}%" for k, v in subs.items() if isinstance(v, (int, float)))

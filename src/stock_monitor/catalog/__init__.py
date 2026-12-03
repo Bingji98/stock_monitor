@@ -40,16 +40,16 @@ MODULES_CATALOG: tuple[ModuleDocSpec, ...] = (
         module_id="smart_money",
         order=2,
         title=BiText(
-            zh="模块二：股指/国债/商品期货与期权聪明钱雷达（9项）",
-            en="Module 2: Index/Bond/Commodity Futures & Option Smart Money (9 Indicators)",
+            zh="模块二：期权与期货聪明钱雷达（10项：4项期权 + 3项期指 + 3项跨资产/离岸）",
+            en="Module 2: Options & Futures Smart Money Radar (10 Indicators: 4 Options + 3 Futures + 3 Macro)",
         ),
         summary=BiText(
-            zh="穿透现货表象，从机构对冲盘、期权波动率偏度、大宗商品现货库存与离岸汇率利差捕捉先行信号，并严防“股债双杀”。",
-            en="Extracts institutional hedging signals from CFFEX basis/OI, SSE ETF option Greeks, physical commodity curves, and offshore FX/yield anchors.",
+            zh="以期权波动率曲面（IO/MO 隐波、持仓/成交 PCR、25D 偏度、波动率风险溢价 VRP、大小盘隐波剪刀差）为核心，配合精简期指基差/期限斜率/持仓席位共振及股债双杀与离岸汇率锚，全方位捕捉衍生品聪明钱先行信号。",
+            en="Centers on a 4-pillar institutional Options suite (CSI 300 IO & CSI 1000 MO surfaces, IV-RV20 Volatility Risk Premium, and MO-IO surface divergence), paired with streamlined CFFEX basis/slope/OI-seat resonance and Stock-Bond / Offshore guards.",
         ),
         scoring_formula=BiText(
-            zh="综合得分 = 加权合成(股债相关性防双杀 ×2.4 + 持仓价格三维共振 ×2.0 + 分红修正基差 ×1.4 + 商品景气 ×1.2 + 前20净空单逆向 ×1.0 + 离岸先行 ×1.0 + 300期权隐波偏度 ×0.9 + 中美利差 ×0.9 + 跨期斜率 ×0.8)",
-            en="Weighted 0–100 synthesis prioritizing Stock-Bond Double-Kill guard (2.4), OI×Price×Basis 3D Resonance (2.0), Dividend-adjusted Basis (1.4), Commodities (1.2), Net Short (1.0), Offshore (1.0), Options (0.9), CN-US Spread (0.9) & Term Slope (0.8).",
+            zh="综合得分 = 加权合成(股债防双杀 M2.16 ×2.0 + 期权VRP赔率 M2.14 ×1.4 + 分红修正基差 M2.09 ×1.3 + 期指持仓席位共振 M2.11 ×1.3 + 沪深300期权 M2.12 ×1.2 + 中证1000期权 M2.13 ×1.2 + 大小盘期权剪刀差 M2.15 ×1.0 + 离岸先行 M2.17 ×1.0 + 期指跨期斜率 M2.10 ×0.8 + 中美利差 M2.18 ×0.8)",
+            en="Weighted 0–100 synthesis led by the 4-card Options Suite (M2.14 VRP ×1.4, M2.12 IO ×1.2, M2.13 MO ×1.2, M2.15 MO-IO ×1.0; total 4.8) alongside Stock-Bond Guard M2.16 (2.0), Futures Basis M2.09 (1.3), OI-Seat Resonance M2.11 (1.3), Offshore M2.17 (1.0), Term Slope M2.10 (0.8) & CN-US Spread M2.18 (0.8).",
         ),
     ),
     ModuleDocSpec(

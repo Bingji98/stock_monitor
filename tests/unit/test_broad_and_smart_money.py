@@ -42,8 +42,8 @@ def test_smart_money_module_covers_all_8_groups_and_flags_double_kill(tmp_path: 
     card, meta = evaluate_smart_money_module(provider, cfg)  # type: ignore[arg-type]
 
     ids = {r.indicator_id for r in card.readings}
-    assert ids == {"M2.09", "M2.10", "M2.11", "M2.12", "M2.13", "M2.14", "M2.15", "M2.16", "M2.17"}
+    assert ids == {"M2.09", "M2.10", "M2.11", "M2.12", "M2.13", "M2.14", "M2.15", "M2.16", "M2.17", "M2.18"}
     assert meta["is_double_kill"] is True
     by_id = {r.indicator_id: r for r in card.readings}
-    assert by_id["M2.13"].signal == SignalState.BEARISH_EXIT
+    assert by_id["M2.16"].signal == SignalState.BEARISH_EXIT
     assert card.state in {SignalState.BEARISH_EXIT, SignalState.WARNING}

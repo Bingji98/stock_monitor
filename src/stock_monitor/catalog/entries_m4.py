@@ -553,7 +553,7 @@ ENTRIES_M4: tuple[IndicatorDocSpec, ...] = (
             bullish=BiText(zh="【已触发】：执行哑铃“高低切”，增配红利低波作为避风港。", en="[TRIGGERED]: Execute Barbell high-to-low rotation into Dividend Defense."),
             neutral=BiText(zh="【未触发】：维持均衡哑铃配比。", en="[INACTIVE]: Keep standard Barbell balance."),
             bearish=BiText(zh="不适用（切换入场规则）。", en="N/A (Defensive switch rule)."),
-            pitfall=BiText(zh="若此时触发了 M2.13 股债双杀，系统总控会自动优先切短债现金而非红利股票。", en="If M2.13 Stock-Bond Double-Kill is active, Master Barbell overrides to Cash/Short-Bonds first."),
+            pitfall=BiText(zh="若此时触发了 M2.16 股债双杀，系统总控会自动优先切入系统性压力风控态。", en="If M2.16 Stock-Bond Double-Kill is active, Master Barbell prioritizes Systemic Stress protection."),
         ),
     ),
     IndicatorDocSpec(

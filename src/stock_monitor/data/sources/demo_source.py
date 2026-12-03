@@ -465,18 +465,25 @@ class DemoScenarioSource:
         # 6. Options (CSI300 510300.SH, CSI1000 000852.SH, STAR50 588000.SH)
         opt_frames = []
         for und in ("510300.SH", "000852.SH", "588000.SH"):
-            base_iv = 26.0 if und == "588000.SH" else 18.5
-            iv = base_iv + 2.5 * np.sin(np.linspace(0, 6, n))
-            pcr = 0.88 + 0.12 * np.sin(np.linspace(0, 5, n))
-            skew = 1.5 + 1.2 * np.sin(np.linspace(0, 7, n))
+            if und == "588000.SH":
+                base_iv, base_pcr, base_skew, phase = 27.0, 0.86, 1.5, 0.7
+            elif und == "000852.SH":
+                base_iv, base_pcr, base_skew, phase = 23.8, 0.82, -5.8, 0.4
+            else:
+                base_iv, base_pcr, base_skew, phase = 16.4, 0.68, -1.8, 0.0
+            iv = base_iv + (3.4 if und == "000852.SH" else 2.5) * np.sin(np.linspace(phase, 6 + phase, n))
+            pcr = base_pcr + 0.12 * np.sin(np.linspace(phase, 5 + phase, n))
+            oi_pcr = base_pcr * 1.06 + 0.10 * np.cos(np.linspace(phase, 4.5 + phase, n))
+            skew = base_skew + (1.8 if und == "000852.SH" else 1.2) * np.sin(np.linspace(phase, 7 + phase, n))
             if self.scenario == "tech_boom_crowded":
                 iv[-15:] = base_iv + np.linspace(4.0, 14.0, 15)
                 skew[-15:] = np.linspace(4.0, 11.5, 15)  # Extreme call-buying FOMO skew!
                 pcr[-15:] = 0.62
             elif self.scenario in {"tech_ice_bottom", "double_kill_crisis"}:
-                iv[-10:] = base_iv + np.linspace(5.0, 16.0, 10)
+                iv[-10:] = base_iv + np.linspace(6.0, 18.0 if und == "000852.SH" else 14.0, 10)
                 pcr[-10:] = 1.42
-                skew[-10:] = -5.5
+                oi_pcr[-10:] = 1.28
+                skew[-10:] = -9.5 if und == "000852.SH" else -5.8
             opt_frames.append(
                 pd.DataFrame(
                     {
@@ -484,7 +491,7 @@ class DemoScenarioSource:
                         "trade_date": d_str,
                         "ivix": iv,
                         "volume_pcr": pcr,
-                        "oi_pcr": pcr * 1.05,
+                        "oi_pcr": oi_pcr,
                         "skew_25d": skew,
                     }
                 )

@@ -119,9 +119,9 @@ def test_all_audited_catalog_formulas_thresholds_and_axis_specs_match_code() -> 
     assert "max(DTE, 3)" not in by_id["M2.09"]["formula"]
     assert "2.0%" in by_id["M2.09"]["signals"]["bullish"]
 
-    # M2.13: 10D co-drop thresholds (-2.5% equity & -0.4% TL30Y) + 0.30 ref line
-    assert "Ret_10D" in by_id["M2.13"]["formula"] and "-2.5%" in by_id["M2.13"]["formula"]
-    assert any(abs(r.value - 0.30) < 1e-6 for r in INDICATOR_AXIS_SPECS["M2.13"].ref_lines)
+    # M2.16: 10D co-drop thresholds (-2.5% equity & -0.4% TL30Y) + 0.30 ref line
+    assert "Ret_10D" in by_id["M2.16"]["formula"] and "-2.5%" in by_id["M2.16"]["formula"]
+    assert any(abs(r.value - 0.30) < 1e-6 for r in INDICATOR_AXIS_SPECS["M2.16"].ref_lines)
 
     # M3.18: 40% narrow-leadership ref line matching YAML
     assert any(abs(r.value - 40.0) < 1e-6 for r in INDICATOR_AXIS_SPECS["M3.18"].ref_lines)
@@ -171,7 +171,7 @@ def test_all_audited_catalog_formulas_thresholds_and_axis_specs_match_code() -> 
 
     # Module 2 header weights match smart_money.py
     mod2 = next(m for m in MODULES_CATALOG if m.module_id == "smart_money")
-    assert "2.4" in mod2.scoring_formula.zh and "2.0" in mod2.scoring_formula.zh
+    assert "1.4" in mod2.scoring_formula.zh and "2.0" in mod2.scoring_formula.zh
 
 
 def test_frontend_m210_pp_and_pct_share_unified_left_axis() -> None:

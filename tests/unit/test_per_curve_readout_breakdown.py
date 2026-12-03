@@ -97,7 +97,7 @@ def test_all_43_indicators_expose_localized_curve_summaries_and_clean_notes(tmp_
             note = ex.get("context_note") or ""
             assert "{'Electronics'" not in note
             assert "{'Electronics'" not in r["interpretation"]
-    assert total == 43
+    assert total == 44
 
     # Verify English mode (`lang="en"`) also populates off-curve context_note parity
     snap_en = localize_snapshot(snap, "en")
@@ -106,7 +106,7 @@ def test_all_43_indicators_expose_localized_curve_summaries_and_clean_notes(tmp_
         for mod in snap_en["modules"].values()
         for r in mod["readings"]
     }
-    for iid in ("M2.11", "M2.13", "M3.17", "M5.34", "M5.35"):
+    for iid in ("M2.11", "M2.12", "M2.13", "M2.14", "M2.15", "M2.16", "M3.17", "M5.34", "M5.35"):
         assert en_notes.get(iid), f"English context_note missing on {iid}"
 
 

@@ -1,6 +1,6 @@
 """Historical Option Surface Backfill Mixin (CFFEX IO/MO official daily CSVs & Sina 588000 ETF Option K-lines).
 
-Eliminates single-point placeholders on M2.15 (CSI 300 Options), M2.16 (CSI 1000 MO Options),
+Eliminates single-point placeholders on M2.12 (CSI 300 Options), M2.13 (CSI 1000 MO Options),
 and M3.22 (STAR 50 588000 ETF Options) using 100% real exchange option prices and Greeks.
 """
 
@@ -377,14 +377,16 @@ class LiveOptionsBackfillMixin:
     ) -> dict[tuple[str, str], dict[str, float]]:
         """Fetch missing historical CFFEX IO/MO and Sina 588000 option rows concurrently."""
         existing = store.read_options_daily(["510300.SH", "000852.SH", "588000.SH"])
-        have_io: set[str] = set()
+        have_io_mo: set[str] = set()
         have_588: set[str] = set()
         if not existing.empty:
             ex = existing.assign(dt=existing["trade_date"].dt.strftime("%Y-%m-%d"))
             have_io = set(ex[(ex["underlying"] == "510300.SH") & ex["ivix"].notna()]["dt"])
+            have_mo = set(ex[(ex["underlying"] == "000852.SH") & ex["ivix"].notna()]["dt"])
+            have_io_mo = have_io & have_mo
             have_588 = set(ex[(ex["underlying"] == "588000.SH") & ex["ivix"].notna()]["dt"])
 
-        missing_io = [d for d in dts if d not in have_io]
+        missing_io = [d for d in dts if d not in have_io_mo]
         result_map: dict[tuple[str, str], dict[str, float]] = {}
 
         if missing_io:

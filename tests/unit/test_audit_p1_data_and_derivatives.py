@@ -722,8 +722,8 @@ def test_c3_c4_c6_nhci_chaining_options_null_and_yield_curve_offshore_alignment(
 
     sm_card, sm_meta = evaluate_smart_money_module(MarketDataProvider(store, uni), cfg)
     assert "Steepening" not in sm_meta["curve_regime"]
-    r_off = next(r for r in sm_card.readings if r.indicator_id == "M2.16")
-    # M2.16 unit must be "%" (5D composite return), NOT raw A50 index points!
+    r_off = next(r for r in sm_card.readings if r.indicator_id == "M2.17")
+    # M2.17 unit must be "%" (5D composite return), NOT raw A50 index points!
     assert r_off.unit == "%"
 
 

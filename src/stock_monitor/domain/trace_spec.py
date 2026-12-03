@@ -140,7 +140,7 @@ def evaluate_trace_signal(
             return SignalState.BULLISH_ENTRY
         return SignalState.NEUTRAL_HOLD
 
-    # --- Module 2: Futures & Options Smart Money ---
+    # --- Module 2: Options & Futures Smart Money ---
     if (indicator_id == "M2.09" and k in {"ic", "if", "ih"}) or (indicator_id == "M2.10" and k in {"far_basis", "front_basis"}):
         if v >= 1.0:
             return SignalState.BULLISH_ENTRY
@@ -149,30 +149,16 @@ def evaluate_trace_signal(
         return SignalState.NEUTRAL_HOLD
 
     if indicator_id == "M2.11":
-        if k == "price_5d":
-            return SignalState.BULLISH_ENTRY if v >= 2.5 else (SignalState.WARNING if v <= -3.0 else SignalState.NEUTRAL_HOLD)
-        if k == "im_basis":
-            return SignalState.BULLISH_ENTRY if v >= 1.0 else (SignalState.WARNING if v <= -12.0 else SignalState.NEUTRAL_HOLD)
+        if k == "nsr":
+            return SignalState.WARNING if p >= 85.0 else (SignalState.BULLISH_ENTRY if p <= 20.0 else SignalState.NEUTRAL_HOLD)
+        if k == "spec":
+            return SignalState.WARNING if (v >= 1.8 or p >= 88.0) else SignalState.NEUTRAL_HOLD
 
-    if indicator_id == "M2.12" and k == "spec":
-        return SignalState.WARNING if (v >= 1.8 or p >= 88.0) else SignalState.NEUTRAL_HOLD
-
-    if indicator_id == "M2.13" and k == "curve_bp":
-        if p <= 15.0:
-            return SignalState.WARNING
-        if p >= 75.0:
-            return SignalState.BULLISH_ENTRY
-        return SignalState.NEUTRAL_HOLD
-
-    if indicator_id == "M2.14":
-        if k == "back_pct":
-            return SignalState.BULLISH_ENTRY if v >= 50.0 else (SignalState.WARNING if v <= 15.0 else SignalState.NEUTRAL_HOLD)
-        if k == "hc_rb":
-            return SignalState.BULLISH_ENTRY if p >= 70.0 else (SignalState.WARNING if p <= 20.0 else SignalState.NEUTRAL_HOLD)
-
-    if indicator_id in {"M2.15", "M3.22"}:
-        if k == "pcr":
-            if p >= 85.0 or p <= 15.0:
+    if indicator_id in {"M2.12", "M2.13", "M3.22"}:
+        if k in {"oi_pcr", "pcr"}:
+            if p >= 88.0:
+                return SignalState.BULLISH_ENTRY
+            if p <= 12.0:
                 return SignalState.WARNING
             return SignalState.NEUTRAL_HOLD
         if k == "skew":
@@ -182,14 +168,33 @@ def evaluate_trace_signal(
                 return SignalState.BULLISH_ENTRY
             return SignalState.NEUTRAL_HOLD
 
-    if indicator_id == "M2.16" and k in {"hstech5d", "a50_5d"}:
+    if indicator_id == "M2.14":
+        if k == "vrp_1000":
+            return SignalState.WARNING if v <= -8.0 else (SignalState.BULLISH_ENTRY if v >= 5.0 else SignalState.NEUTRAL_HOLD)
+        if k in {"rv_300", "rv_1000"}:
+            return SignalState.WARNING if p >= 85.0 else (SignalState.BULLISH_ENTRY if p <= 25.0 else SignalState.NEUTRAL_HOLD)
+
+    if indicator_id == "M2.15":
+        if k == "skew_diff":
+            return SignalState.WARNING if (v <= -8.0 or v >= 2.0) else SignalState.NEUTRAL_HOLD
+        if k == "oipcr_ratio":
+            return SignalState.WARNING if (v >= 1.40 or v <= 0.85) else SignalState.NEUTRAL_HOLD
+
+    if indicator_id == "M2.16" and k == "curve_bp":
+        if p <= 15.0:
+            return SignalState.WARNING
+        if p >= 75.0:
+            return SignalState.BULLISH_ENTRY
+        return SignalState.NEUTRAL_HOLD
+
+    if indicator_id == "M2.17" and k in {"hstech5d", "a50_5d"}:
         if v >= 3.0:
             return SignalState.BULLISH_ENTRY
         if v <= -3.5:
             return SignalState.WARNING
         return SignalState.NEUTRAL_HOLD
 
-    if indicator_id == "M2.17":
+    if indicator_id == "M2.18":
         if k == "cn10y":
             return SignalState.BULLISH_ENTRY if p <= 25.0 else (SignalState.WARNING if p >= 80.0 else SignalState.NEUTRAL_HOLD)
         if k == "us10y":

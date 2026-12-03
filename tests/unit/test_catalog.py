@@ -36,12 +36,12 @@ def test_every_engine_indicator_and_checklist_rule_is_documented_in_catalog(tmp_
         for chk in mod["checklist"]:
             emitted_rules.add(chk["rule_id"])
 
-    assert len(emitted_indicators) == 43
+    assert len(emitted_indicators) == 44
     assert len(emitted_rules) == 5
     assert emitted_indicators <= set(INDICATORS_BY_ID.keys())
     assert emitted_rules <= set(INDICATORS_BY_ID.keys())
     assert {"M6.A", "M6.B"} <= set(INDICATORS_BY_ID.keys())
-    assert len(INDICATORS_CATALOG) == 50
+    assert len(INDICATORS_CATALOG) == 51
 
 
 def test_catalog_bilingual_rendering_interpolates_config_and_attaches_live_readings(tmp_path: Path) -> None:
@@ -56,8 +56,8 @@ def test_catalog_bilingual_rendering_interpolates_config_and_attaches_live_readi
     for lang in ("zh", "en"):
         payload = render_catalog(cfg, lang=lang, snapshot_dict=snap)
         assert payload["lang"] == lang
-        assert payload["total_items"] == 50
-        assert payload["core_indicator_count"] == 43
+        assert payload["total_items"] == 51
+        assert payload["core_indicator_count"] == 44
         assert len(payload["modules"]) == 6
         assert len(payload["methodology"]) == 3
         assert payload["as_of_date"] == snap["as_of_date"]
@@ -86,5 +86,5 @@ def test_catalog_bilingual_rendering_interpolates_config_and_attaches_live_readi
     assert "41.7%" in m317["meaning"]
 
     names_zh = get_indicator_names_zh(cfg)
-    assert len(names_zh) == 43
+    assert len(names_zh) == 44
     assert "ERP" in names_zh["M1.01"]

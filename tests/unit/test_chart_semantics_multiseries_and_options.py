@@ -28,7 +28,7 @@ def test_domain_chart_spec_covers_all_43_indicators_with_semantic_modes() -> Non
     from stock_monitor.domain.chart_spec import INDICATOR_AXIS_SPECS, get_indicator_axis_spec
 
     core_ids = [k for k, v in INDICATORS_BY_ID.items() if v.category == "core_indicator"]
-    assert len(core_ids) == 43
+    assert len(core_ids) == 44
     for iid in core_ids:
         assert iid in INDICATOR_AXIS_SPECS, f"Missing AxisSpec for {iid}"
         spec = get_indicator_axis_spec(iid)
@@ -144,12 +144,12 @@ def test_all_43_indicators_have_full_curves_and_multiseries_traces_including_m21
     assert [t["key"] for t in m103_traces] == ["ma20", "ma60", "ma200"]
     assert all(len(t["values"]) == len(by_id["M1.03"]["extra"]["history_dates"]) for t in m103_traces)
 
-    m215_traces = by_id["M2.15"]["extra"].get("series_list") or []
-    assert [t["key"] for t in m215_traces] == ["ivix", "pcr", "skew"]
+    m212_traces = by_id["M2.12"]["extra"].get("series_list") or []
+    assert [t["key"] for t in m212_traces] == ["ivix", "oi_pcr", "pcr", "skew"]
 
     m322_traces = by_id["M3.22"]["extra"].get("series_list") or []
     assert [t["key"] for t in m322_traces] == ["ivix", "pcr", "skew"]
-    assert m215_traces[2]["axis_spec"]["mode"] == "zero_centered"
+    assert m212_traces[3]["axis_spec"]["mode"] == "zero_centered"
     assert m322_traces[2]["axis_spec"]["mode"] == "zero_centered"
 
     m534_traces = by_id["M5.34"]["extra"].get("series_list") or []

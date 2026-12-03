@@ -69,3 +69,26 @@ def compute_net_short_ratio(
     return 100.0 * (top20_short.astype(float) - top20_long.astype(float)) / safe_denom(
         total_oi.astype(float)
     )
+
+
+def compute_realized_volatility_pct(
+    close: pd.Series,
+    window: int = 20,
+    trading_days: int = 252,
+) -> pd.Series:
+    """Compute strictly causal annualized close-to-close realized volatility (%)."""
+    px = close.astype(float).where(close.astype(float) > 0.0, np.nan)
+    log_ret = np.log(px / px.shift(1))
+    min_p = max(10, (window * 3) // 4)
+    return 100.0 * np.sqrt(float(trading_days)) * log_ret.rolling(window, min_periods=min_p).std()
+
+
+def compute_volatility_risk_premium(
+    iv_pct: pd.Series,
+    rv_pct: pd.Series,
+) -> pd.Series:
+    """Compute causal Volatility Risk Premium `VRP = IV (%) - RV (%)` in percentage points (`pp`)."""
+    if iv_pct.empty or rv_pct.empty:
+        return pd.Series(dtype=float)
+    rv_aligned = rv_pct.astype(float).reindex(iv_pct.index).ffill()
+    return iv_pct.astype(float) - rv_aligned

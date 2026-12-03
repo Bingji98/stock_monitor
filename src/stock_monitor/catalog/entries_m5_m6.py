@@ -188,8 +188,8 @@ ENTRIES_M5_M6: tuple[IndicatorDocSpec, ...] = (
             en="Master 3D Composite Score & Objective Market Regime State",
         ),
         tagline=BiText(
-            zh="汇聚全系统 43 项核心指标的顶层状态罗盘——仅输出客观综合评分、风控/入场规则触发状态与相对强弱体制，不预设固定仓位比例。",
-            en="Top-level regime synthesizer summarizing Broad, Smart Money, Tech, and Dividend scores plus objective rule triggers without prescribing fixed portfolio weights.",
+            zh="汇聚全系统 44 项核心指标的顶层状态罗盘——仅输出客观综合评分、风控/入场规则触发状态与相对强弱体制，不预设固定仓位比例。",
+            en="Top-level regime synthesizer summarizing all 44 core indicators plus objective rule triggers without prescribing fixed portfolio weights.",
         ),
         data_source=BiText(
             zh="模块一(大盘) + 模块二(聪明钱) + 模块三(硬科技) + 模块四(红利与5条清单) 综合合成",
@@ -198,7 +198,7 @@ ENTRIES_M5_M6: tuple[IndicatorDocSpec, ...] = (
         meaning=BiText(
             zh=(
                 "总控引擎遵循**“系统风控触发优先 → 双端拥挤预警次之 → 相对强弱分化第三 → 多空均衡震荡”**五层客观状态判定（由投资者结合自身风险偏好自主决定仓位）：\n"
-                "1. **系统性压力触发态（Systemic Stress）**：触发 M2.13 股债双杀或宏观/聪明钱环境分跌破 {systemic_cash_floor_score} 分（信号：风控出场）；\n"
+                "1. **系统性压力触发态（Systemic Stress）**：触发 M2.16 股债双杀或宏观/聪明钱环境分跌破 {systemic_cash_floor_score} 分（信号：风控出场）；\n"
                 "2. **双端拥挤预警态（Dual-Overheat Alert）**：TMT 拥挤红灯与红利出场风控规则同时触发（信号：风险预警）；\n"
                 "3. **红利相对占优态（Dividend Lead）**：TMT 过热红灯而红利未拥挤，或红利得分 ≥ {defense_tilt_score} 且领先科技 ≥ 10 分；\n"
                 "4. **硬科技相对占优态（Hard Tech Lead）**：科技得分 ≥ {offense_tilt_score} 且领先红利 ≥ 10 分、同时 TMT 处于安全区（信号：积极入场）；\n"

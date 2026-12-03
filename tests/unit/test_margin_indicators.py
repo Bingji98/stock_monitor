@@ -191,7 +191,7 @@ def test_m1_11_and_m3_25_and_stock_margin_diagnostics(tmp_path: Path) -> None:
     assert "融资" in zh_m11["name"] and "融资" in zh_m11["interpretation"]
     assert "融资" in zh_m25["name"] and "融资" in zh_m25["interpretation"]
     cat_zh = render_catalog(cfg, lang="zh", snapshot_dict=zh_snap)
-    assert cat_zh["core_indicator_count"] == 43
+    assert cat_zh["core_indicator_count"] == 44
 
 
 def test_incremental_equity_margin_auto_backfills_cold_symbols_and_handles_omitted_optional_keys(tmp_path: Path) -> None:

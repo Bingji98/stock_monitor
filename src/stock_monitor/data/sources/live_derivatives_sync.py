@@ -646,9 +646,18 @@ class LiveDerivativesSyncMixin:
 
             info = dict(live_opt.get(und, {}))
             if und == "000852.SH" and not info:
-                _, mo_stats = self._fetch_cffex_rtj_on_date(client, str(dts.iloc[-1]))
-                if mo_stats:
-                    info.update(mo_stats)
+                last_dt = str(dts.iloc[-1])
+                raw_rtj = self._fetch_cffex_rtj_text(client, last_dt) if hasattr(self, "_fetch_cffex_rtj_text") else ""
+                if raw_rtj:
+                    from stock_monitor.data.sources.live_options_backfill import _parse_cffex_option_day
+                    sp_mo = float(idx_bars["close"].iloc[-1]) if not idx_bars.empty else None
+                    parsed_mo = _parse_cffex_option_day(raw_rtj, last_dt, None, sp_mo).get("000852.SH", {})
+                    if parsed_mo:
+                        info.update(parsed_mo)
+                if not info:
+                    _, mo_stats = self._fetch_cffex_rtj_on_date(client, last_dt)
+                    if mo_stats:
+                        info.update(mo_stats)
 
             if "ivix" in info:
                 iv_s.iloc[-1] = float(info["ivix"])
