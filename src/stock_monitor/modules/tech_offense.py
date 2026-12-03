@@ -1,4 +1,4 @@
-"""Module 3: Hard Tech Offense Radar — AI, Computing Power & Semiconductors (M3.17 - M3.23)."""
+"""Module 3: Hard Tech Offense Radar — AI, Computing Power & Semiconductors (M3.17 - M3.25)."""
 
 from __future__ import annotations
 
@@ -31,7 +31,7 @@ def evaluate_tech_offense_module(
     *,
     now_cst: datetime | None = None,
 ) -> tuple[ScoreCard, dict[str, Any]]:
-    """Evaluate all 7 Hard Tech Offense indicator groups (M3.17 - M3.23) and rank tech sub-sectors."""
+    """Evaluate all 9 Hard Tech Offense indicator groups (M3.17 - M3.25) and rank tech sub-sectors."""
     win_pct = cfg.windows.get("percentile_lookback", 750)
     min_p = cfg.windows.get("min_percentile_periods", 60)
     th = cfg.thresholds["tech"]
@@ -491,7 +491,8 @@ def evaluate_tech_offense_module(
     )
 
     readings = (r_crowd, r_breadth, r_rs, r_rsrs, r_rrg, r_star_opt, r_glob, r_vpc, r_tmrg)
-    mean_sec_score = float(np.mean([d["score"] for d in sub_diags if d.get("score") is not None])) if sub_diags else 50.0
+    valid_sec_scores = [float(d["score"]) for d in sub_diags if d.get("score") is not None]
+    mean_sec_score = float(np.mean(valid_sec_scores)) if valid_sec_scores else 50.0
     score, state = aggregate_weighted_scores(
         [
             (score_crowding_regime_0_100(r_crowd.percentile_3y, trend_up=rs_above_ma20), 2.2),

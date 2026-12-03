@@ -48,8 +48,8 @@ MODULES_CATALOG: tuple[ModuleDocSpec, ...] = (
             en="Extracts institutional hedging signals from CFFEX basis/OI, SSE ETF option Greeks, physical commodity curves, and offshore FX/yield anchors.",
         ),
         scoring_formula=BiText(
-            zh="综合得分 = 加权合成(分红修正基差 ×1.8 + 跨期斜率 ×1.2 + 持仓价格三维共振 ×1.8 + 前20净空单逆向 ×1.2 + 股债相关性防双杀 ×2.0 + 商品景气 ×1.2 + 300期权隐波偏度 ×1.3 + 离岸先行 ×1.2 + 中美利差 ×1.0)",
-            en="Weighted 0–100 synthesis prioritizing Stock-Bond Double-Kill guard (2.0), Dividend-adjusted Basis (1.8), OI×Price×Basis 3D Resonance (1.8), Options (1.3), and Offshore/Macro leads.",
+            zh="综合得分 = 加权合成(股债相关性防双杀 ×2.4 + 持仓价格三维共振 ×2.0 + 分红修正基差 ×1.4 + 商品景气 ×1.2 + 前20净空单逆向 ×1.0 + 离岸先行 ×1.0 + 300期权隐波偏度 ×0.9 + 中美利差 ×0.9 + 跨期斜率 ×0.8)",
+            en="Weighted 0–100 synthesis prioritizing Stock-Bond Double-Kill guard (2.4), OI×Price×Basis 3D Resonance (2.0), Dividend-adjusted Basis (1.4), Commodities (1.2), Net Short (1.0), Offshore (1.0), Options (0.9), CN-US Spread (0.9) & Term Slope (0.8).",
         ),
     ),
     ModuleDocSpec(

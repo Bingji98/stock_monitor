@@ -188,6 +188,16 @@ def _fmt_zh_reading(r: dict[str, Any]) -> str:
         dy_p = ex.get("dividend_yield_pct_3y")
         dy_p_str = f"（自身3Y分位 {dy_p:.0f}%）" if isinstance(dy_p, (int, float)) else ""
         return f"实现滚动股息率 {ex.get('dividend_yield_ttm_pct', '--')}%{dy_p_str}，减10Y国债利差 {val_str}（{pct_str}），减30Y国债利差 {ex.get('spread_vs_cn30y_pct', '--')}%（{hint}）。"
+    if iid == "M4.27":
+        sp_d = ex.get("stable_minus_cyclical_20d_pct")
+        return f"稳定红利减周期红利20日超额：{sp_d:+.1f}%" if isinstance(sp_d, (int, float)) else ""
+    if iid == "M4.28":
+        brk = ex.get("broken_commodities") or []
+        return f"⚠️ 破位品种：{', '.join(brk)}" if brk else "煤油趋势体检：0 品种破位（派息现金流稳健）"
+    if iid == "M5.33":
+        vote_en = str(ex.get("compass_vote", "Balanced"))
+        vote_zh = "成长/小盘科技占优" if vote_en.startswith("Growth") else ("防守/大盘红利占优" if vote_en.startswith("Defensive") else "风格均衡")
+        return f"期指三因子风格投票：{vote_zh}"
     if iid == "M5.34":
         reg_k = str(ex.get("regime", "balanced_barbell"))
         reg_txt = REGIME_SUMMARY_ZH.get(reg_k, hint)
@@ -232,6 +242,18 @@ def _fmt_zh_context_note(r: dict[str, Any]) -> str:
         if isinstance(vr5, (int, float)) and isinstance(vr20, (int, float)):
             parts.append(f"5D/20D均量比 {vr5:.2f}x / {vr20:.2f}x")
         return " · ".join(parts)
+    if iid == "M2.10":
+        fc = ex.get("front_contract", "")
+        farc = ex.get("far_contract", "")
+        fdte = ex.get("front_dte")
+        fardte = ex.get("far_dte")
+        df1 = ex.get("front_1d_pp")
+        dfar1 = ex.get("far_1d_pp")
+        c_part = f"当月 {fc}({fdte}D) vs 远季 {farc}({fardte}D)" if fc and farc and fdte is not None and fardte is not None else f"当月 {fc} vs 远季 {farc}"
+        if isinstance(df1, (int, float)) and isinstance(dfar1, (int, float)):
+            leg_hint = "近月快速修复主导" if (df1 > 0.5 and df1 > dfar1 + 1.0) else ("远季主动走弱" if dfar1 < -1.0 and dfar1 < df1 - 1.0 else "双腿同步演化")
+            return f"{c_part} · 单日当月 {df1:+.2f}pp / 远季 {dfar1:+.2f}pp（{leg_hint}）"
+        return c_part
     if iid == "M2.11":
         st = str(ex.get("resonance_state", "neutral_equilibrium"))
         return f"三维共振定性：{OI_RESONANCE_ZH.get(st, st)}"
@@ -268,6 +290,16 @@ def _fmt_zh_context_note(r: dict[str, Any]) -> str:
         if obs:
             parts.append(f"T-1披露日 {obs}")
         return " · ".join(parts)
+    if iid == "M4.27":
+        sp_d = ex.get("stable_minus_cyclical_20d_pct")
+        return f"稳定红利减周期红利20日超额：{sp_d:+.1f}%" if isinstance(sp_d, (int, float)) else ""
+    if iid == "M4.28":
+        brk = ex.get("broken_commodities") or []
+        return f"⚠️ 破位品种：{', '.join(brk)}" if brk else "煤油趋势体检：0 品种破位（派息现金流稳健）"
+    if iid == "M5.33":
+        vote_en = str(ex.get("compass_vote", "Balanced"))
+        vote_zh = "成长/小盘科技占优" if vote_en.startswith("Growth") else ("防守/大盘红利占优" if vote_en.startswith("Defensive") else "风格均衡")
+        return f"期指三因子风格投票：{vote_zh}"
     if iid == "M5.34":
         reg_k = str(ex.get("regime", "balanced_barbell"))
         return REGIME_SUMMARY_ZH.get(reg_k, "")
@@ -324,6 +356,17 @@ def _fmt_en_context_note(r: dict[str, Any]) -> str:
         if isinstance(vr5, (int, float)) and isinstance(vr20, (int, float)):
             parts.append(f"5D/20D Vol Ratio {vr5:.2f}x / {vr20:.2f}x")
         return " · ".join(parts)
+    if iid == "M2.10":
+        fc = ex.get("front_contract", "")
+        farc = ex.get("far_contract", "")
+        fdte = ex.get("front_dte")
+        fardte = ex.get("far_dte")
+        df1 = ex.get("front_1d_pp")
+        dfar1 = ex.get("far_1d_pp")
+        c_part = f"Front {fc}({fdte}D) vs Far {farc}({fardte}D)" if fc and farc and fdte is not None and fardte is not None else f"Front {fc} vs Far {farc}"
+        if isinstance(df1, (int, float)) and isinstance(dfar1, (int, float)):
+            return f"{c_part} · 1D Δ Front {df1:+.2f}pp / Far {dfar1:+.2f}pp"
+        return c_part
     if iid == "M2.11":
         st = str(ex.get("resonance_state", "neutral_equilibrium")).replace("_", " ")
         return f"3D OI-Price-Basis State: {st}"
@@ -354,6 +397,14 @@ def _fmt_en_context_note(r: dict[str, Any]) -> str:
         if obs:
             parts.append(f"T-1 {obs}")
         return " · ".join(parts)
+    if iid == "M4.27":
+        sp_d = ex.get("stable_minus_cyclical_20d_pct")
+        return f"Stable minus Cyclical 20D spread: {sp_d:+.1f}%" if isinstance(sp_d, (int, float)) else ""
+    if iid == "M4.28":
+        brk = ex.get("broken_commodities") or []
+        return f"⚠️ Broken commodities: {', '.join(brk)}" if brk else "Commodity trend guard: 0 broken"
+    if iid == "M5.33":
+        return f"Futures 3-factor style vote: {ex.get('compass_vote', 'Balanced')}"
     if iid == "M5.34":
         return str(r.get("interpretation") or "")
     if iid == "M5.35":

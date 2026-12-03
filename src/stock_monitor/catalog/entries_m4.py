@@ -251,41 +251,41 @@ ENTRIES_M4: tuple[IndicatorDocSpec, ...] = (
             en="Uses real-time Coking Coal (JM), Coke (J), and INE Crude Oil (SC) futures to front-run dividend cuts in cyclical resource stocks.",
         ),
         data_source=BiText(
-            zh="大商所焦煤(JM)、焦炭(J)与上期能源原油(SC)主力期货收盘价相对 MA60 均线趋势与20日跌幅",
-            en="DCE Coking Coal (JM), Coke (J), and INE Crude Oil (SC) front-month futures vs 60D SMA & 20D momentum",
+            zh="大商所焦煤(JM)、焦炭(J)与上期能源原油(SC)主力期货收盘价相对 MA20 均线趋势与20日跌幅",
+            en="DCE Coking Coal (JM), Coke (J), and INE Crude Oil (SC) front-month futures vs 20D SMA & 20D momentum",
         ),
         meaning=BiText(
             zh=(
                 "中证红利与红利低波指数中煤炭、石化权重常年占 20%~30%。财报和分红方案一年才公布一两次（严重滞后），但**焦煤（JM）、焦炭（J）、原油（SC）期货每秒都在交易**！"
-                "一旦煤价油价双双跌破 60 日均线且出现加速下跌，资源股下一年利润与分红必将大幅缩水，静态高股息瞬间变成“价值陷阱（Value Trap）”。"
+                "一旦煤价油价双双跌破 20 日均线且 20 日跌幅超过 6%，资源股当季利润与下一年分红预期必将缩水，静态高股息容易演变为“价值陷阱（Value Trap）”。"
             ),
             en=(
                 "Coal and oil stocks represent 20%–30% of Chinese dividend indices. Earnings reports lag by quarters, whereas JM, J, and SC futures price "
-                "cash-flow erosion daily. Simultaneous breakdowns below MA60 warn of impending dividend cuts ('Value Trap')."
+                "cash-flow erosion daily. Simultaneous breakdowns below MA20 with >6% 20D drops warn of impending dividend cuts ('Value Trap')."
             ),
         ),
         formula=BiText(
             zh=(
-                "Broken(c) = (Close_c < SMA_60(Close_c)) AND (Ret_20D(Close_c) < -5.0%),  c ∈ {JM, J, SC}\n"
+                "Broken(c) = (Close_c < SMA_20(Close_c)) AND (Ret_20D(Close_c) < -6.0%),  c ∈ { JM, J, SC }\n"
                 "Trap_Triggered = Count(Broken) ≥ 2"
             ),
             en=(
-                "Broken(c) = (Close_c < SMA_60(Close_c)) AND (Ret_20D(Close_c) < -5.0%),  c ∈ {JM, J, SC}\n"
+                "Broken(c) = (Close_c < SMA_20(Close_c)) AND (Ret_20D(Close_c) < -6.0%),  c ∈ { JM, J, SC }\n"
                 "Trap_Triggered = Count(Broken) ≥ 2"
             ),
         ),
         signals=SignalPlaybook(
             bullish=BiText(
-                zh="0 个品种破位（煤油期货稳居 60 日均线上方）：资源类红利股现金流充沛，分红派息确定性极高。",
-                en="0 broken commodities (JM/J/SC holding above MA60): Resource cash flows intact; high dividend sustainability.",
+                zh="0 个品种破位（煤油期货稳居破位阈值上方）：资源类红利股现金流充沛，分红派息确定性极高。",
+                en="0 broken commodities (JM/J/SC holding above breakdown thresholds): Resource cash flows intact.",
             ),
             neutral=BiText(
-                zh="仅 1 个品种短期弱势调整：局部扰动，规避单一弱势品种即可。",
-                en="1 commodity mildly below trend: Isolated sector softness; monitor without broad exit.",
+                zh="仅 1 个品种跌破 MA20 且 20日跌超 6%（局部预警）：规避单一弱势品种即可。",
+                en="1 commodity breaking down: Isolated sector softness; monitor without broad exit.",
             ),
             bearish=BiText(
-                zh="≥ 2 个核心资源期货同步破位急跌（触发周期价值陷阱警报）：坚决回避煤炭石化高股息，防守仓仅保留水电/银行/高速或长债！",
-                en="≥ 2 commodities breaking down (< MA60 and 20D < -5%): Value-Trap Alert! Rotate out of resource dividends into pure utilities/banks/bonds.",
+                zh="≥ 2 个核心资源期货同步破位急跌（< MA20 且 20D < -6%，触发周期价值陷阱警报）：回避煤炭石化周期高股息！",
+                en="≥ 2 commodities breaking down (< MA20 and 20D < -6.0%): Value-Trap Alert! Avoid cyclical resource dividends.",
             ),
             pitfall=BiText(
                 zh="即使触发煤油排雷警报，也不代表所有红利都不能买——你可以用不含煤炭的公用事业/国有大行替代宽口径红利指数。",
@@ -439,8 +439,8 @@ ENTRIES_M4: tuple[IndicatorDocSpec, ...] = (
         ),
         signals=SignalPlaybook(
             bullish=BiText(
-                zh="回撤落入 -14% ≤ Drawdown ≤ -7% 黄金坑区间（且股息利差分位 ≥ 50%、无商品破位）：分批大胆低吸红利仓位！",
-                en="Drawdown between -7% and -14% with yield spread ≥ 50th pct and intact commodities: High-odds 'Golden Pit' dip-buy!",
+                zh="回撤落入 -14% ≤ Drawdown ≤ -7% 黄金坑区间（且股息利差分位 ≥ 60%、无商品破位）：高赔率黄金坑信号触发！",
+                en="Drawdown between -7% and -14% with yield spread ≥ 60th pct and intact commodities: High-odds 'Golden Pit' dip-buy!",
             ),
             neutral=BiText(
                 zh="回撤在 -6% ~ 0% 创新高附近：正常慢牛爬坡持有。",
@@ -513,8 +513,8 @@ ENTRIES_M4: tuple[IndicatorDocSpec, ...] = (
             en="Separates healthy liquidity-driven pullbacks from fundamental breakdowns to capture high-sharpe dip entries.",
         ),
         formula=BiText(
-            zh="Triggered = (-14.0% ≤ Drawdown_250D ≤ -7.0%) AND (Spread_10Y_Pct3Y ≥ 50%) AND (NOT Commodity_Trap_Triggered)",
-            en="Triggered = (-14.0% ≤ Drawdown_250D ≤ -7.0%) AND (Spread_10Y_Pct3Y ≥ 50%) AND (NOT Commodity_Trap_Triggered)",
+            zh="Triggered = (-14.0% ≤ Drawdown_250D ≤ -7.0%) AND (Spread_10Y_Pct3Y ≥ 60%) AND (NOT Commodity_Trap_Triggered)",
+            en="Triggered = (-14.0% ≤ Drawdown_250D ≤ -7.0%) AND (Spread_10Y_Pct3Y ≥ 60%) AND (NOT Commodity_Trap_Triggered)",
         ),
         signals=SignalPlaybook(
             bullish=BiText(zh="【已触发】：赔率与回撤空间双到位，低吸补齐红利仓位。", en="[TRIGGERED]: Ideal pullback depth with intact fundamentals; buy the dip."),

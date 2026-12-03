@@ -89,23 +89,23 @@ ENTRIES_M1: tuple[IndicatorDocSpec, ...] = (
         meaning=BiText(
             zh=(
                 "经典阿姆斯指数（TRIN）衡量下跌股平均成交额与上涨股平均成交额的相对强度。"
-                "针对 A 股涨跌停制度，本系统专门剔除了“一字涨停/一字跌停无量锁死”导致的成交额分母失真，并对原始比值取对数后做 10 日指数平滑再还原为几何均值。"
+                "针对 A 股涨跌停制度，本系统专门剔除了“一字涨停/一字跌停无量锁死”导致的成交额分母失真，并对原始比值取自然对数后做 10 日算术均值再取指数还原为精确的 10 日几何均值（消除算术平均的詹森不等式上偏）。"
                 "TRIN > 1 说明资金集中在下跌股中恐慌宣泄；极高读数往往对应情绪冰点后的绝佳短线反弹买点。"
             ),
             en=(
                 "The Arms Index (TRIN) compares volume-per-declining-issue against volume-per-advancing-issue. "
                 "Adapted for China's price-limit rules, sealed one-word limit stocks are excluded so locked liquidity cannot distort turnover, "
-                "and 10D EMA smoothing is performed in symmetric log-space (geometric mean). Extreme high readings mark panic selling exhaustion."
+                "and 10D SMA smoothing is performed in symmetric log-space (exact 10D geometric mean). Extreme high readings mark panic selling exhaustion."
             ),
         ),
         formula=BiText(
             zh=(
                 "TRIN_raw = [ (Adv_Count / Dec_Count) / (Adv_Turnover_ex_limit / Dec_Turnover_ex_limit) ]\n"
-                "LogTRIN_10D = EMA_10( ln(TRIN_raw) )  ⇒  GeoTRIN_10D = exp(LogTRIN_10D)"
+                "LogTRIN_10D = SMA_10( ln(TRIN_raw) )  ⇒  GeoTRIN_10D = exp(LogTRIN_10D)"
             ),
             en=(
                 "TRIN_raw = (Adv_Issues / Dec_Issues) / (Adv_Turnover_ex_limit / Dec_Turnover_ex_limit)\n"
-                "LogTRIN_10D = EMA_10( ln(TRIN_raw) )  ⇒  GeoTRIN_10D = exp(LogTRIN_10D)"
+                "LogTRIN_10D = SMA_10( ln(TRIN_raw) )  ⇒  GeoTRIN_10D = exp(LogTRIN_10D)"
             ),
         ),
         signals=SignalPlaybook(
@@ -319,11 +319,11 @@ ENTRIES_M1: tuple[IndicatorDocSpec, ...] = (
         formula=BiText(
             zh=(
                 "FreeFloat_Turnover_t (%) = 100 × Total_Amount_t / Total_FreeFloat_MV_t\n"
-                "Amihud_ILLIQ_t = Median_i [ SMA_20( |Ret_{i,t}| / (Amount_{i,t} / 10^8) ) ]"
+                "Amihud_ILLIQ_Idx_t = 100 × Median_i [ |Ret_i,t| / (Amount_i,t / 10^8) ]"
             ),
             en=(
                 "FreeFloat_Turnover_t (%) = 100 × Total_Amount_t / Total_FreeFloat_MV_t\n"
-                "Amihud_ILLIQ_t = Median_i [ SMA_20( |Ret_{i,t}| / (Amount_{i,t} / 10^8) ) ]"
+                "Amihud_ILLIQ_Idx_t = 100 × Median_i [ |Ret_i,t| / (Amount_i,t / 10^8) ]"
             ),
         ),
         signals=SignalPlaybook(
@@ -332,12 +332,12 @@ ENTRIES_M1: tuple[IndicatorDocSpec, ...] = (
                 en="Free-float turnover ≤ {turnover_ice}% (apathy floor) with stable Amihud, or healthy expansion in the 2.2%–3.8% sweet spot.",
             ),
             neutral=BiText(
-                zh="自由流通换手率介于 2.0% ~ 4.2%，Amihud 处于近3年中低分位：市场流动性充裕稳健。",
-                en="Turnover between 2.0% and 4.2% with normal Amihud depth: Healthy market liquidity.",
+                zh="自由流通换手率介于 {turnover_ice}% ~ {turnover_overheat}%，Amihud 处于近3年中低分位：市场流动性充裕稳健。",
+                en="Turnover between {turnover_ice}% and {turnover_overheat}% with normal Amihud depth: Healthy market liquidity.",
             ),
             bearish=BiText(
-                zh="换手率 ≥ {turnover_overheat}%（天量过热筹码派发），或缩量急跌伴随 Amihud 飙升 >85% 分位（流动性挤兑风险）。",
-                en="Turnover ≥ {turnover_overheat}% (speculative blow-off) or Amihud surging >85th pct (liquidity vacuum squeeze).",
+                zh="换手率 ≥ {turnover_overheat}%（天量过热筹码派发），或缩量急跌伴随 Amihud 飙升 ≥ 92% 分位（流动性挤兑风险）。",
+                en="Turnover ≥ {turnover_overheat}% (speculative blow-off) or Amihud surging ≥ 92nd pct (liquidity vacuum squeeze).",
             ),
             pitfall=BiText(
                 zh="区分“缩量磨底”与“无量阴跌挤兑”的关键就在 Amihud：磨底时波动小、Amihud 低；挤兑时小单砸跌停、Amihud 暴增。",
@@ -489,21 +489,21 @@ ENTRIES_M1: tuple[IndicatorDocSpec, ...] = (
             ),
         ),
         formula=BiText(
-            zh="BullBear_Ratio_t = Std_{realized_vol_window}(Ret_Broad)_t / Mean_{realized_vol_window}(Turnover_Rate)_t",
-            en="BullBear_Ratio_t = Std_{realized_vol_window}(Ret_Broad)_t / Mean_{realized_vol_window}(Turnover_Rate)_t",
+            zh="BullBear_Ratio_t = [ 100 × Std_{realized_vol_window}(Ret_Broad)_t × sqrt(252) ] / SMA_{realized_vol_window}(FreeFloat_Turnover_%)_t",
+            en="BullBear_Ratio_t = [ 100 × Std_{realized_vol_window}(Ret_Broad)_t × sqrt(252) ] / SMA_{realized_vol_window}(FreeFloat_Turnover_%)_t",
         ),
         signals=SignalPlaybook(
             bullish=BiText(
-                zh="近3年分位 ≤ 30% 且趋势向下：充裕换手稳步消化分歧，典型增量资金牛市环境。",
-                en="3Y Percentile ≤ 30% and trending lower: High liquidity smoothly absorbing volatility (bullish regime).",
+                zh="近3年分位 ≤ 25% 且趋势向下：充裕换手稳步消化分歧，典型增量资金牛市环境。",
+                en="3Y Percentile ≤ 25% and trending lower: High liquidity smoothly absorbing volatility (bullish regime).",
             ),
             neutral=BiText(
-                zh="近3年分位 30% ~ 75%：存量震荡平衡态。",
-                en="3Y Percentile 30%–75%: Balanced存量/stock-market liquidity regime.",
+                zh="近3年分位 25% ~ 85%：存量震荡平衡态。",
+                en="3Y Percentile 25%–85%: Balanced stock-market liquidity regime.",
             ),
             bearish=BiText(
-                zh="近3年分位 ≥ 80% 急剧抬头：缩量暴跌、承接力衰竭，进入防御减仓模式。",
-                en="3Y Percentile ≥ 80% spiking upward: Thin-volume whipsaws and deteriorating market depth; shift defensive.",
+                zh="近3年分位 ≥ 85% 急剧抬头：缩量暴跌、承接力衰竭，进入防御减仓模式。",
+                en="3Y Percentile ≥ 85% spiking upward: Thin-volume whipsaws and deteriorating market depth; shift defensive.",
             ),
             pitfall=BiText(
                 zh="疯牛最高潮若出现“天量暴涨暴跌”（分子波动率增速反超分母换手率），该指标也会提前拐头向上发出见顶预警！",
@@ -543,19 +543,19 @@ ENTRIES_M1: tuple[IndicatorDocSpec, ...] = (
         formula=BiText(
             zh=(
                 "ZBT_t (%) = 100 × EMA_10[ Adv_t / (Adv_t + Dec_t) ]\n"
-                "Thrust_Triggered = (ZBT_t ≥ 61.5%) AND (Min_{k=1..10}(ZBT_{t-k}) ≤ 40.0%)\n"
-                "McClellan_Sum_250D_t = Sum_{k=0..249}( McClellan_{t-k} )"
+                "Thrust_Triggered = (ZBT_t ≥ 61.5%) AND (Min_10D(ZBT) ≤ 40.0%)\n"
+                "McClellan_Sum_250D_t = 1000 + Sum_250D( McClellan ) / 10   [以 1000 为多空中轴]"
             ),
             en=(
                 "ZBT_t (%) = 100 × EMA_10[ Adv_t / (Adv_t + Dec_t) ]\n"
-                "Thrust_Triggered = (ZBT_t ≥ 61.5%) AND (Min_{k=1..10}(ZBT_{t-k}) ≤ 40.0%)\n"
-                "McClellan_Sum_250D_t = Sum_{k=0..249}( McClellan_{t-k} )"
+                "Thrust_Triggered = (ZBT_t ≥ 61.5%) AND (Min_10D(ZBT) ≤ 40.0%)\n"
+                "McClellan_Sum_250D_t = 1000 + Sum_250D( McClellan ) / 10   [1000 = neutral baseline]"
             ),
         ),
         signals=SignalPlaybook(
             bullish=BiText(
-                zh="触发 ZBT 冲量（10日内从 <40% 跃升突破 61.5%），或 ZBT > 55% 且 250日累积指数在零轴上方扩张：果断右侧重仓进攻。",
-                en="ZBT Thrust triggered (<40% to ≥61.5% within 10D) or ZBT > 55% with positive rising 250D Summation.",
+                zh="触发 ZBT 冲量（10日内从 ≤40% 跃升突破 61.5%），或 ZBT ≤ 38% 极度超卖蓄势反弹，或 250日累积指数稳居 1000 中轴上方扩张。",
+                en="ZBT Thrust triggered (≤40% to ≥61.5% within 10D), oversold washout ≤38%, or 250D Summation expanding above 1000.",
             ),
             neutral=BiText(
                 zh="ZBT 处于 43% ~ 57%：常态震荡，无极端冲量信号。",

@@ -120,9 +120,9 @@ def evaluate_trace_signal(
             return SignalState.NEUTRAL_HOLD
 
     if indicator_id == "M1.10" and k == "msi":
-        if v > 0.0 and p >= 70.0:
+        if v >= 1000.0 and p >= 65.0:
             return SignalState.BULLISH_ENTRY
-        if v < -400.0 or p <= 15.0:
+        if v < 750.0 or p <= 15.0:
             return SignalState.BEARISH_EXIT
         return SignalState.NEUTRAL_HOLD
 
@@ -141,10 +141,10 @@ def evaluate_trace_signal(
         return SignalState.NEUTRAL_HOLD
 
     # --- Module 2: Futures & Options Smart Money ---
-    if indicator_id == "M2.09" and k in {"ic", "if", "ih"}:
+    if (indicator_id == "M2.09" and k in {"ic", "if", "ih"}) or (indicator_id == "M2.10" and k in {"far_basis", "front_basis"}):
         if v >= 1.0:
             return SignalState.BULLISH_ENTRY
-        if v <= -14.0:
+        if v <= -12.0:
             return SignalState.WARNING
         return SignalState.NEUTRAL_HOLD
 
@@ -253,8 +253,11 @@ def evaluate_trace_signal(
     if indicator_id == "M5.31" and k == "scissors_60d":
         return SignalState.WARNING if (p >= 90.0 or p <= 10.0) else SignalState.NEUTRAL_HOLD
 
-    if indicator_id == "M5.33" and k == "tl30":
-        return SignalState.BULLISH_ENTRY if p >= 70.0 else (SignalState.WARNING if p <= 20.0 else SignalState.NEUTRAL_HOLD)
+    if indicator_id == "M5.33":
+        if k == "tl30":
+            return SignalState.BULLISH_ENTRY if p >= 70.0 else (SignalState.WARNING if p <= 20.0 else SignalState.NEUTRAL_HOLD)
+        if k == "ih_im_basis":
+            return SignalState.BULLISH_ENTRY if v <= 0.0 else (SignalState.WARNING if v >= 5.0 else SignalState.NEUTRAL_HOLD)
 
     if indicator_id == "M5.34" and k in {"broad", "smart", "tech", "div"}:
         if v >= 65.0:

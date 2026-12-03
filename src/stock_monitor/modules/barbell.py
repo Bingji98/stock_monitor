@@ -1,4 +1,4 @@
-"""Module 5: Barbell Master Controller — Tech-vs-Dividend Scissors & 3D Cockpit (M5.31 - M5.34)."""
+"""Module 5: Barbell Master Controller — Tech-vs-Dividend Scissors & 3D Cockpit (M5.31 - M5.35)."""
 
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ def evaluate_barbell_module(
     tech_meta: dict[str, Any],
     div_meta: dict[str, Any],
 ) -> tuple[ScoreCard, dict[str, Any]]:
-    """Synthesize Tech-vs-Dividend scissors (M5.31 - M5.34) and compute Barbell regime weights."""
+    """Synthesize Tech-vs-Dividend scissors, volatility parity & Master regime state (M5.31 - M5.35)."""
     win_pct = cfg.windows.get("percentile_lookback", 750)
     min_p = cfg.windows.get("min_percentile_periods", 60)
     th = cfg.thresholds["barbell"]
@@ -84,7 +84,13 @@ def evaluate_barbell_module(
     else:
         crowd_ratio = pd.Series(dtype=float)
     cur_cr = float(crowd_ratio.dropna().iloc[-1]) if not crowd_ratio.dropna().empty else 5.5
-    cr_sig = SignalState.WARNING if cur_cr > 10.5 or cur_cr < 2.4 else SignalState.NEUTRAL_HOLD
+    cr_sig = (
+        SignalState.BULLISH_ENTRY
+        if cur_cr <= 2.8
+        else SignalState.WARNING
+        if cur_cr >= 10.5
+        else SignalState.NEUTRAL_HOLD
+    )
     r_cr = build_indicator_reading(
         indicator_id="M5.32",
         name="TMT / Dividend Turnover Crowding Ratio",
@@ -118,6 +124,7 @@ def evaluate_barbell_module(
         else "Balanced"
     )
     tl_fut_df = provider.get_futures("TL")
+    ih_im_basis_s: pd.Series = smart_meta.get("ih_im_basis_series", pd.Series(dtype=float))
     r_compass = build_indicator_reading(
         indicator_id="M5.33",
         name="Futures Style Compass (IM/IH Ratio + Basis + 30Y TL)",
@@ -127,10 +134,11 @@ def evaluate_barbell_module(
         pct_window=win_pct,
         min_periods=min_p,
         signal=SignalState.BULLISH_ENTRY if compass_vote.startswith("Growth") else SignalState.NEUTRAL_HOLD,
-        interpretation=f"Derivatives vote: {compass_vote} (IH-IM basis spread {ih_im_b_diff:+.2f}%, 30Y TL rising={tl_up}).",
+        interpretation=f"Derivatives vote: {compass_vote} (IH-IM basis spread {ih_im_b_diff:+.2f}pp, 30Y TL rising={tl_up}).",
         extra={"compass_vote": compass_vote, "ih_im_basis_spread": ih_im_b_diff},
         sub_series=[
             {"key": "im_ih", "label_zh": "IM/IH比价", "label_en": "IM/IH Ratio", "unit": "ratio", "color": "#38bdf8", "series": im_ih_ratio},
+            {"key": "ih_im_basis", "label_zh": "IH-IM基差差", "label_en": "IH-IM Basis", "unit": "pp", "color": "#f59e0b", "series": ih_im_basis_s, "axis_mode": "zero_centered", "min_span": 5.0},
             {"key": "tl30", "label_zh": "30Y国债TL", "label_en": "30Y TL", "unit": "pts", "color": "#10b981", "series": tl_fut_df["front_price"] if not tl_fut_df.empty else pd.Series(dtype=float), "min_span": 2.5},
         ],
     )

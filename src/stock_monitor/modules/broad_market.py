@@ -1,4 +1,4 @@
-"""Module 1: Broad Market Internals & Macro Valuation Anchor (M1.01 - M1.08)."""
+"""Module 1: Broad Market Internals & Macro Valuation Anchor (M1.01 - M1.12)."""
 
 from __future__ import annotations
 
@@ -409,7 +409,7 @@ def evaluate_broad_market_module(
         extra={"mcclellan_summation_index": round(cur_msi, 1), "zbt_thrust_fired": zbt_thrust},
         sub_series=[
             {"key": "zbt", "label_zh": "ZBT冲量", "label_en": "ZBT %", "unit": "%", "color": "#38bdf8", "series": zbt_s},
-            {"key": "msi", "label_zh": "250日麦克连累积", "label_en": "250D Summation", "unit": "pts", "color": "#a78bfa", "series": msi_s, "axis_mode": "zero_centered", "min_span": 500.0},
+            {"key": "msi", "label_zh": "250日麦克连累积", "label_en": "250D Summation", "unit": "pts", "color": "#a78bfa", "series": msi_s, "axis_mode": "pivot_anchored", "pivot": 1000.0, "min_span": 300.0},
         ],
     )
 

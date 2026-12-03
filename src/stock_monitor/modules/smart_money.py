@@ -1,4 +1,4 @@
-"""Module 2: Futures & Options Smart Money Radar (M2.09 - M2.16)."""
+"""Module 2: Futures & Options Smart Money Radar (M2.09 - M2.17)."""
 
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ def evaluate_smart_money_module(
     provider: MarketDataProvider,
     cfg: AppConfig,
 ) -> tuple[ScoreCard, dict[str, Any]]:
-    """Evaluate all 8 Futures & Options Smart Money indicator groups (M2.09 - M2.16)."""
+    """Evaluate all 9 Futures & Options Smart Money indicator groups (M2.09 - M2.17)."""
     win_pct = cfg.windows.get("percentile_lookback", 750)
     min_p = cfg.windows.get("min_percentile_periods", 60)
     th = cfg.thresholds["smart_money"]
@@ -80,23 +80,60 @@ def evaluate_smart_money_module(
         ],
     )
 
-    # M2.10: Term Structure Slope (Far Quarter - Front Month)
+    # M2.10: Term Structure Slope (Far Quarter - Front Month Annualized Basis in pp)
+    far_im_s = far_basis_map.get("IM", pd.Series(dtype=float))
+    front_im_s = basis_map.get("IM", pd.Series(dtype=float))
     slope_s = (
-        compute_term_structure_slope(far_basis_map["IM"], basis_map["IM"])
-        if "IM" in far_basis_map and "IM" in basis_map
+        compute_term_structure_slope(far_im_s, front_im_s)
+        if not far_im_s.empty and not front_im_s.empty
         else pd.Series(dtype=float)
     )
     cur_slope = float(slope_s.dropna().iloc[-1]) if not slope_s.dropna().empty else 0.0
+    cur_far_b = float(far_im_s.dropna().iloc[-1]) if not far_im_s.dropna().empty else 0.0
+    d_front_1d = float(front_im_s.dropna().iloc[-1] - front_im_s.dropna().iloc[-2]) if len(front_im_s.dropna()) >= 2 else 0.0
+    d_far_1d = float(far_im_s.dropna().iloc[-1] - far_im_s.dropna().iloc[-2]) if len(far_im_s.dropna()) >= 2 else 0.0
+    raw_fc = im_df["front_contract"].iloc[-1] if (not im_df.empty and "front_contract" in im_df.columns) else None
+    raw_farc = im_df["far_contract"].iloc[-1] if (not im_df.empty and "far_contract" in im_df.columns) else None
+    front_ct = str(raw_fc).strip() if pd.notna(raw_fc) and str(raw_fc).strip() else "IM_Front"
+    far_ct = str(raw_farc).strip() if pd.notna(raw_farc) and str(raw_farc).strip() else "IM_Far"
+    front_dte_i = int(round(float(im_df["front_dte"].iloc[-1]))) if (not im_df.empty and "front_dte" in im_df.columns and pd.notna(im_df["front_dte"].iloc[-1])) else None
+    far_dte_i = int(round(float(im_df["far_dte"].iloc[-1]))) if (not im_df.empty and "far_dte" in im_df.columns and pd.notna(im_df["far_dte"].iloc[-1])) else None
+
+    if cur_slope <= -8.0 and d_far_1d < -0.5:
+        sl_sig = SignalState.WARNING
+    elif cur_slope >= 0.5 and cur_far_b > -6.0:
+        sl_sig = SignalState.BULLISH_ENTRY
+    else:
+        sl_sig = SignalState.NEUTRAL_HOLD
+
     r_slope = build_indicator_reading(
         indicator_id="M2.10",
         name="Index Futures Term Structure Slope (Far - Front)",
         module="smart_money",
         series=slope_s,
-        unit="%",
+        unit="pp",
         pct_window=win_pct,
         min_periods=min_p,
-        signal=SignalState.NEUTRAL_HOLD,
-        interpretation=f"IM far-minus-front annualized slope at {cur_slope:+.2f}%.",
+        signal=sl_sig,
+        interpretation=(
+            f"IM Far ({far_ct}: {cur_far_b:+.2f}%) minus Front ({front_ct}: {cur_im_b:+.2f}%) = {cur_slope:+.2f}pp "
+            f"(1D Δ Front {d_front_1d:+.2f}pp, Far {d_far_1d:+.2f}pp)."
+        ),
+        extra={
+            "front_contract": front_ct,
+            "far_contract": far_ct,
+            "front_dte": front_dte_i,
+            "far_dte": far_dte_i,
+            "front_ann_basis_pct": round(cur_im_b, 2),
+            "far_ann_basis_pct": round(cur_far_b, 2),
+            "front_1d_pp": round(d_front_1d, 2),
+            "far_1d_pp": round(d_far_1d, 2),
+        },
+        sub_series=[
+            {"key": "slope", "label_zh": "跨期斜率(远-当)", "label_en": "Slope (Far-Front)", "unit": "pp", "color": "#38bdf8", "series": slope_s},
+            {"key": "far_basis", "label_zh": "远季IM基差", "label_en": "Far IM Basis", "unit": "%", "color": "#a78bfa", "series": far_im_s},
+            {"key": "front_basis", "label_zh": "当月IM基差", "label_en": "Front IM Basis", "unit": "%", "color": "#f59e0b", "series": front_im_s},
+        ],
     )
 
     # M2.11: OI x Price x Basis 3D Resonance State
@@ -433,10 +470,12 @@ def evaluate_smart_money_module(
     score, state = aggregate_weighted_scores(
         [
             (to_polarity_score_0_100(r_basis.percentile_3y, higher_is_bullish=True), 1.4),
+            (to_polarity_score_0_100(r_slope.percentile_3y, higher_is_bullish=True), 0.8),
             (oi_score, 2.0),
             (to_polarity_score_0_100(r_nsr.percentile_3y, higher_is_bullish=False), 1.0),
             (sb_score, 2.4),
             (to_polarity_score_0_100(r_comm.percentile_3y, higher_is_bullish=True), 1.2),
+            (score_opt := (75.0 if opt_sig == SignalState.BULLISH_ENTRY else 30.0 if opt_sig == SignalState.WARNING else 52.0), 0.9),
             (to_polarity_score_0_100(r_off.percentile_3y, higher_is_bullish=True), 1.0),
             (to_polarity_score_0_100(r_cn_us.percentile_3y, higher_is_bullish=True), 0.9),
         ],
@@ -445,11 +484,17 @@ def evaluate_smart_money_module(
 
     ih_b = latest_all_basis.get("IH", 0.0)
     im_b = latest_all_basis.get("IM", 0.0)
+    ih_im_basis_s = (
+        basis_map["IH"] - basis_map["IM"].reindex(basis_map["IH"].index).ffill()
+        if "IH" in basis_map and "IM" in basis_map and not basis_map["IH"].empty and not basis_map["IM"].empty
+        else pd.Series(dtype=float)
+    )
     meta = {
         "is_double_kill": is_double_kill,
         "curve_regime": curve_regime,
         "oi_resonance_state": cur_state_str,
         "ih_im_basis_spread": round(ih_b - im_b, 2),
+        "ih_im_basis_series": ih_im_basis_s,
         "tl_10d_up": bool(not tl_df.empty and len(tl_df) >= 11 and float(tl_df["front_price"].iloc[-1]) > float(tl_df["front_price"].iloc[-11])),
     }
     summary = (

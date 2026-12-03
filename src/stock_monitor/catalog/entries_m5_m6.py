@@ -102,16 +102,16 @@ ENTRIES_M5_M6: tuple[IndicatorDocSpec, ...] = (
         ),
         signals=SignalPlaybook(
             bullish=BiText(
-                zh="比值处于 5.0x ~ 9.5x 健康区间，或跌至近3年 ≤ 10% 分位后企稳（逆向加仓硬科技良机）。",
-                en="Balanced 5.0x–9.5x corridor, or ≤10th pct washout setting up a Tech rebound.",
+                zh="比值跌至 ≤ 2.8x 冰点出清区（全场过度防守、科技筹码干净，逆向关注硬科技弹性机会）。",
+                en="Ratio ≤ 2.8x washout floor: Extreme defensive huddling clearing out Tech overhang.",
             ),
             neutral=BiText(
-                zh="近3年分位 15% ~ 85%：哑铃两端资金配比均衡。",
-                en="15th–85th 3Y percentile: Balanced offensive vs defensive liquidity.",
+                zh="比值处于 2.8x ~ 10.5x 常态区间：哑铃两端资金交投配比均衡。",
+                en="Ratio within 2.8x–10.5x corridor: Balanced offensive vs defensive liquidity.",
             ),
             bearish=BiText(
-                zh="近3年分位 ≥ 90%（资金极度单边偏向科技）：警示科技端拥挤脆弱，宜向红利端分流。",
-                en="≥90th 3Y percentile: One-sided speculative crowding in Tech; rebalance toward Dividend.",
+                zh="比值 ≥ 10.5x（资金极度单边偏向科技）：警示科技端相对红利成交拥挤（风险预警）。",
+                en="Ratio ≥ 10.5x: One-sided speculative crowding in Tech relative to Dividend (Warning).",
             ),
             pitfall=BiText(
                 zh="该比值综合了分子和分母两端，比单看 TMT 占比更灵敏捕捉“科技虹吸红利”的相对失衡度。",
@@ -150,18 +150,18 @@ ENTRIES_M5_M6: tuple[IndicatorDocSpec, ...] = (
         ),
         formula=BiText(
             zh=(
-                "IM_IH_Ratio_t = Price(IM_Front)_t / Price(IH_Front)_t,  Basis_Spread_t = AnnBasis(IH)_t - AnnBasis(IM)_t\n"
-                "Vote = 'Tech' if (IM_IH > SMA_20 & TL ≤ SMA_20 & Basis_Spread < 4%) else 'Dividend' if ((TL > SMA_20 & IM_IH ≤ SMA_20) | Basis_Spread > 6%) else 'Balanced'"
+                "IM_IH_Ratio_t = Price(IM_Front)_t / Price(IH_Front)_t,  Basis_Spread_t (pp) = AnnBasis(IH)_t - AnnBasis(IM)_t\n"
+                "Growth_Votes = I(IM_IH > SMA_20) + I(TL_t ≤ TL_t-10) + I(Basis_Spread < 2.5pp),  Def_Votes = I(IM_IH ≤ SMA_20) + I(TL_t > TL_t-10) + I(Basis_Spread ≥ 5.0pp)"
             ),
             en=(
-                "IM_IH_Ratio_t = Price(IM_Front)_t / Price(IH_Front)_t,  Basis_Spread_t = AnnBasis(IH)_t - AnnBasis(IM)_t\n"
-                "Vote = 'Tech' if (IM_IH > SMA_20 & TL ≤ SMA_20 & Basis_Spread < 4%) else 'Dividend' if ((TL > SMA_20 & IM_IH ≤ SMA_20) | Basis_Spread > 6%) else 'Balanced'"
+                "IM_IH_Ratio_t = Price(IM_Front)_t / Price(IH_Front)_t,  Basis_Spread_t (pp) = AnnBasis(IH)_t - AnnBasis(IM)_t\n"
+                "Growth_Votes = I(IM_IH > SMA_20) + I(TL_t ≤ TL_t-10) + I(Basis_Spread < 2.5pp),  Def_Votes = I(IM_IH ≤ SMA_20) + I(TL_t > TL_t-10) + I(Basis_Spread ≥ 5.0pp)"
             ),
         ),
         signals=SignalPlaybook(
             bullish=BiText(
-                zh="IM/IH 比价持续上行且基差差值（IM-IH）走高：弹性成长风口顺畅，支持硬科技进攻端高配。",
-                en="IM/IH ratio trending above MA20 with improving IM-IH basis spread: Strong growth tailwind.",
+                zh="IM/IH 比价持续上行且 IH-IM 基差差收窄（< 2.5pp）：弹性成长风口顺畅，支持硬科技进攻端占优。",
+                en="IM/IH ratio trending above MA20 with compressed IH-IM basis spread (< 2.5pp): Strong growth tailwind.",
             ),
             neutral=BiText(
                 zh="IM/IH 与 30Y 国债期货同涨（流动性充裕双牛）或窄幅震荡：标准哑铃双端均衡收益最佳。",
@@ -334,16 +334,16 @@ ENTRIES_M5_M6: tuple[IndicatorDocSpec, ...] = (
         ),
         formula=BiText(
             zh=(
-                "1. 篮子合成收益：Ret_Basket_t = Sum_i( w_{i,t-1} × Ret_{i,t} )，其中 w_{i,t-1} 为前一交易日活跃成分股自由流通市值占比；\n"
-                "2. 相对强弱平滑：RS_Raw_t = Close_Basket_t / Close_CSI300_t\n"
-                "3. 横轴相对趋势（X）：RS_Ratio_t = 100 + 10 × ZScore_{rrg_window}×4( EMA_{rrg_window}(RS_Raw)_t )\n"
-                "4. 纵轴超额加速度（Y）：RS_Momentum_t = 100 + 10 × ZScore_{rrg_window}×4( EMA_5(ROC_1(RS_Ratio))_t )"
+                "1. 篮子合成收益：Ret_Basket_t = Sum_i( w_i,t-1 × Ret_i,t )，其中 w_i,t-1 为前一交易日活跃成分股自由流通市值占比；\n"
+                "2. 相对强弱归一化：RS_t = 100 × (Close_Basket_t / Close_CSI300_t) / Base_0\n"
+                "3. 横轴相对趋势（X）：RS_Ratio_t = 100 + 10 × ZScore_{rrg_window}×3( EMA_{rrg_window}(RS)_t )\n"
+                "4. 纵轴超额加速度（Y）：RS_Momentum_t = 100 + 10 × ZScore_{rrg_window}×3( Diff_k(RS_Ratio)_t ),  k = max(1, ⌊{rrg_window}/3⌋)"
             ),
             en=(
-                "1. Basket Synthesis: Ret_Basket_t = Sum_i( w_{i,t-1} × Ret_{i,t} ) using T-1 active free-float market-cap weights;\n"
-                "2. Relative Strength: RS_Raw_t = Close_Basket_t / Close_CSI300_t\n"
-                "3. X-Axis (Trend): RS_Ratio_t = 100 + 10 × ZScore( EMA_{rrg_window}(RS_Raw)_t )\n"
-                "4. Y-Axis (Velocity): RS_Momentum_t = 100 + 10 × ZScore( EMA_5(ROC(RS_Ratio))_t )"
+                "1. Basket Synthesis: Ret_Basket_t = Sum_i( w_i,t-1 × Ret_i,t ) using T-1 active free-float market-cap weights;\n"
+                "2. Normalized Relative Strength: RS_t = 100 × (Close_Basket_t / Close_CSI300_t) / Base_0\n"
+                "3. X-Axis (Trend): RS_Ratio_t = 100 + 10 × ZScore_{rrg_window}×3( EMA_{rrg_window}(RS)_t )\n"
+                "4. Y-Axis (Velocity): RS_Momentum_t = 100 + 10 × ZScore_{rrg_window}×3( Diff_k(RS_Ratio)_t ),  k = max(1, ⌊{rrg_window}/3⌋)"
             ),
         ),
         signals=SignalPlaybook(
@@ -385,29 +385,28 @@ ENTRIES_M5_M6: tuple[IndicatorDocSpec, ...] = (
         ),
         meaning=BiText(
             zh=(
-                "散户个股亏大钱最常见的两个原因：一是大盘倾覆或板块见顶时逆势硬买个股；二是买入后没有客观止损标准。\n"
-                "本流水线对自选股执行严格的**自上而下三级共振体检**：\n"
+                "自选股诊断执行严格的**自上而下三级共振体检**：\n"
                 "• **第一级（大盘总闸门）**：若大盘模块 < 30 分系统风险爆发，所有个股一票否决提示避险；\n"
-                "• **第二级（所属板块水位）**：检查父板块（如 `SECTOR:CN_SUB`）是否拥挤过热（≥92%分位），同时计算**个股相对父板块的20日超额收益**——只做跑赢板块的前排真龙头（Alpha > 0）；\n"
-                "• **第三级（2倍ATR波动率自适应止损位）**：根据个股自身脾气（{atr_window}日平均真实波幅 ATR），用近20日最高收盘价回撤 `2 × ATR` 作为客观离场红线（高波动芯片股给宽止损防洗盘，低波电力股给紧止损护本金）。"
+                "• **第二级（所属板块水位）**：检查父板块（如 `SECTOR:CN_SUB`）是否拥挤过热（≥90%分位），同时计算**个股相对父板块的20日超额收益**——识别跑赢板块的前排真龙头（Alpha > 0）；\n"
+                "• **第三级（2倍ATR人民币波动参考位）**：将复权序列前向锚定至当日真实人民币盘口价尺度（QFQ at T），用 Wilder 平滑计算 {atr_window} 日 ATR，输出 `现价 - 2 × ATR` 真实盘口参考位（同时输出近20日高点吊灯止损位）。"
             ),
             en=(
                 "Top-down 3-Level Resonance filter for individual stocks:\n"
-                "• Level 1 (Macro Gate): Vetoes new longs if Broad Market score < 30;\n"
-                "• Level 2 (Sector Crowding & Relative Alpha): Checks parent sector crowding (<92nd pct) and requires positive 20D alpha vs its own sector (true leader, not laggard);\n"
-                "• Level 3 (2×ATR Chandelier Stop): Sets an objective volatility-scaled trailing stop at 20D High Close minus 2 × ATR({atr_window})."
+                "• Level 1 (Macro Gate): Flags systemic risk if Broad Market score < 30;\n"
+                "• Level 2 (Sector Crowding & Relative Alpha): Checks parent sector crowding (<90th pct) and 20D alpha vs its own sector;\n"
+                "• Level 3 (2×ATR RMB Volatility Reference): Scales adjusted bars to current unadjusted RMB quote level, computes Wilder's {atr_window}D ATR, and reports `Raw_Close - 2 × RMB_ATR`."
             ),
         ),
         formula=BiText(
             zh=(
-                "Alpha_vs_Sector_20D (%) = 100 × [ (Close_Stock / Close_Sector)_t / (Close_Stock / Close_Sector)_{t-20} - 1 ]\n"
-                "TR_t = max( High_t - Low_t, |High_t - Close_{t-1}|, |Low_t - Close_{t-1}| ),   ATR_{atr_window} = EMA_{atr_window}(TR)\n"
-                "Stop_Loss_2ATR = Max_20D(Raw_Close) - 2.0 × Raw_ATR_{atr_window}"
+                "Alpha_vs_Sector_20D (%) = 100 × [ (Close_Stock / Close_Sector)_t / (Close_Stock / Close_Sector)_t-20 - 1 ]\n"
+                "TR_t = max( QFQ_High_t - QFQ_Low_t, |QFQ_High_t - QFQ_Close_t-1|, |QFQ_Low_t - QFQ_Close_t-1| ),   RMB_ATR_{atr_window} = WilderEMA_{atr_window}(TR)\n"
+                "Stop_Loss_2ATR = Raw_Close_t - 2.0 × RMB_ATR_{atr_window}   (Chandelier_20D = Max_20D(QFQ_High) - 2.0 × RMB_ATR_{atr_window})"
             ),
             en=(
-                "Alpha_vs_Sector_20D (%) = 100 × [ (Close_Stock / Close_Sector)_t / (Close_Stock / Close_Sector)_{t-20} - 1 ]\n"
-                "TR_t = max( High_t - Low_t, |High_t - Close_{t-1}|, |Low_t - Close_{t-1}| ),   ATR_{atr_window} = EMA_{atr_window}(TR)\n"
-                "Stop_Loss_2ATR = Max_20D(Raw_Close) - 2.0 × Raw_ATR_{atr_window}"
+                "Alpha_vs_Sector_20D (%) = 100 × [ (Close_Stock / Close_Sector)_t / (Close_Stock / Close_Sector)_t-20 - 1 ]\n"
+                "TR_t = max( QFQ_High_t - QFQ_Low_t, |QFQ_High_t - QFQ_Close_t-1|, |QFQ_Low_t - QFQ_Close_t-1| ),   RMB_ATR_{atr_window} = WilderEMA_{atr_window}(TR)\n"
+                "Stop_Loss_2ATR = Raw_Close_t - 2.0 × RMB_ATR_{atr_window}   (Chandelier_20D = Max_20D(QFQ_High) - 2.0 × RMB_ATR_{atr_window})"
             ),
         ),
         signals=SignalPlaybook(

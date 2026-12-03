@@ -1,4 +1,4 @@
-"""Module 4: Dividend Defense Radar & Explicit Entry/Exit Checklist Engine (M4.24 - M4.30)."""
+"""Module 4: Dividend Defense Radar & Explicit Entry/Exit Checklist Engine (M4.24 - M4.31)."""
 
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ def evaluate_dividend_defense_module(
     tl_bond_uptrend: bool = False,
     curve_regime: str = "Neutral",
 ) -> tuple[ScoreCard, dict[str, Any]]:
-    """Evaluate all 7 Dividend Defense indicator groups (M4.24 - M4.30) + Entry/Exit Checklist."""
+    """Evaluate all 8 Dividend Defense indicator groups (M4.24 - M4.31) + Entry/Exit Checklist."""
     win_pct = cfg.windows.get("percentile_lookback", 750)
     min_p = cfg.windows.get("min_percentile_periods", 60)
     th = cfg.thresholds["dividend"]
@@ -243,10 +243,13 @@ def evaluate_dividend_defense_module(
     hsahp_s = provider.get_macro_aligned("HSAHP", div_bars.index if not div_bars.empty else None)["value"]
     cur_ah = float(hsahp_s.dropna().iloc[-1]) if not hsahp_s.dropna().empty else 140.0
     if cur_ah >= th["ah_premium_favor_hk"]:
+        ah_sig = SignalState.BULLISH_ENTRY
         ah_txt = f"HSAHP high at {cur_ah:.1f} (>={th['ah_premium_favor_hk']}): prefer HK Connect High-Dividend ETF over A-share peers."
     elif cur_ah <= th["ah_premium_favor_a"]:
+        ah_sig = SignalState.WARNING
         ah_txt = f"HSAHP compressed at {cur_ah:.1f} (<={th['ah_premium_favor_a']}): onshore A-share CSI Dividend attractive."
     else:
+        ah_sig = SignalState.NEUTRAL_HOLD
         ah_txt = f"HSAHP balanced at {cur_ah:.1f}; balanced A/H dividend valuation gap."
     r_ah = build_indicator_reading(
         indicator_id="M4.29",
@@ -256,7 +259,7 @@ def evaluate_dividend_defense_module(
         unit="idx",
         pct_window=win_pct,
         min_periods=min_p,
-        signal=SignalState.NEUTRAL_HOLD,
+        signal=ah_sig,
         interpretation=ah_txt,
     )
 

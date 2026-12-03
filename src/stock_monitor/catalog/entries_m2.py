@@ -40,30 +40,30 @@ ENTRIES_M2: tuple[IndicatorDocSpec, ...] = (
         ),
         formula=BiText(
             zh=(
-                "Expected_Spot_ExDiv = Spot_t × [ 1 - DivYield_Ann × (DTE / 365) ]\n"
-                "Ann_Basis_t (%) = 100 × [ (Futures_t - Expected_Spot_ExDiv) / Spot_t ] × (365 / max(DTE, 3))"
+                "Expected_Div_Pts_t = Spot_t × DivYield_Ann × (DTE / 365)\n"
+                "Ann_Basis_t (%) = 100 × [ (Futures_t + Expected_Div_Pts_t - Spot_t) / Spot_t ] × (365 / DTE)"
             ),
             en=(
-                "Expected_Spot_ExDiv = Spot_t × [ 1 - DivYield_Ann × (DTE / 365) ]\n"
-                "Ann_Basis_t (%) = 100 × [ (Futures_t - Expected_Spot_ExDiv) / Spot_t ] × (365 / max(DTE, 3))"
+                "Expected_Div_Pts_t = Spot_t × DivYield_Ann × (DTE / 365)\n"
+                "Ann_Basis_t (%) = 100 × [ (Futures_t + Expected_Div_Pts_t - Spot_t) / Spot_t ] × (365 / DTE)"
             ),
         ),
         signals=SignalPlaybook(
             bullish=BiText(
-                zh="IH/IF 维持温和正基差（0% ~ +3% 机构顺势做多）或 IM 跌至 ≤ {im_deep_discount_ann_pct}% 极端深贴水后收敛拐头（贴水修复弹性极大）。",
-                en="Mild positive basis on IH/IF (0% to +3%) or IM rebounding from extreme discount ≤ {im_deep_discount_ann_pct}%.",
+                zh="IM 年化基差站上 ≥ +{im_squeeze_premium_ann_pct}%（机构主动升水逼空做多），或深贴水后伴随 M2.11 空头减仓快速收敛。",
+                en="IM annualized basis ≥ +{im_squeeze_premium_ann_pct}% (institutional bullish premium squeeze) or rapid discount repair.",
             ),
             neutral=BiText(
-                zh="IM 年化基差在 -8% ~ 0%（国内雪球与量化中性产品常态对冲贴水区间）。",
-                en="IM annualized basis between -8% and 0% (normal market-neutral hedging carry range in China).",
+                zh="IM 年化基差处于 {im_deep_discount_ann_pct}% ~ +{im_squeeze_premium_ann_pct}%（国内量化中性与对冲产品常态贴水走廊）。",
+                en="IM annualized basis between {im_deep_discount_ann_pct}% and +{im_squeeze_premium_ann_pct}% (normal hedging carry corridor).",
             ),
             bearish=BiText(
-                zh="IM 罕见冲至 ≥ +{im_squeeze_premium_ann_pct}% 大幅升水（投机多头逼空过热易回吐），或破位初期贴水急速走阔。",
-                en="IM surging ≥ +{im_squeeze_premium_ann_pct}% into speculative premium (exhaustion risk) or basis widening sharply on breakdowns.",
+                zh="IM 年化基差跌至 ≤ {im_deep_discount_ann_pct}% 深度贴水：空头对冲盘与衍生品敲入压力沉重（风险预警）。",
+                en="IM annualized basis ≤ {im_deep_discount_ann_pct}% deep discount: Heavy hedging/autocall pressure (Warning).",
             ),
             pitfall=BiText(
-                zh="临近交割日（倒数2天内）剩余天数 DTE 极小会放大年化乘数噪音，系统已自动切换至下月主力合约并对 DTE 设 3 日下限保护。",
-                en="Near expiration (DTE ≤ 2), tiny denominators inflate annualized math; our engine auto-rolls to next-month contracts and floors DTE at 3.",
+                zh="临近交割日（DTE 极小）会放大年化乘数，系统在交割日前自动切换至下一顺位活跃合约并屏蔽 DTE ≤ 0 异常点。",
+                en="Near expiry tiny DTE magnifies annualization; the ingestion layer rolls before expiry day and guards DTE > 0.",
             ),
         ),
     ),
@@ -72,50 +72,62 @@ ENTRIES_M2: tuple[IndicatorDocSpec, ...] = (
         module_id="smart_money",
         category="core_indicator",
         polarity="momentum_up",
-        unit="%",
+        unit="pp",
         name=BiText(
             zh="股指期货跨期期限结构斜率（远季 - 当月）",
-            en="Index Futures Term Structure Slope (Far Quarter minus Front Month)",
+            en="Index Futures Term Structure Slope (Far Quarter minus Front Month, pp)",
         ),
         tagline=BiText(
-            zh="对比远季合约与当月合约价差——看聪明钱对未来一个季度中长期走势比眼下更乐观还是更悲观。",
-            en="Annualized spread between far-quarter and front-month index futures; gauges medium-term institutional conviction.",
+            zh="同图对比 IM 当月与远季两条分红修正年化基差率及其差值（百分点 pp）——看贴水到底是近端更深还是远端更深。",
+            en="Overlays Far-Quarter vs Front-Month IM dividend-adjusted annualized basis and their spread in percentage points (pp).",
         ),
         data_source=BiText(
-            zh="中金所 IF / IM 远季合约与当月主力合约收盘价及到期日跨度",
-            en="CFFEX IF & IM far-quarter vs front-month contract prices and calendar DTE span",
+            zh="中金所 IM（中证1000）远季合约与当月合约收盘价、各自剩余到期天数(DTE)及对应预期分红补点",
+            en="CFFEX IM far-quarter & front-month contract prices, individual DTEs, and expected dividend points",
         ),
         meaning=BiText(
             zh=(
-                "当月合约反映眼下短线资金交锋，远季合约则反映机构对未来 3~6 个月的中期定价。"
-                "若跨期斜率走陡（远季贴水明显浅于当月，甚至远季升水），说明机构认为短期下跌只是暂时的、中期看涨；"
-                "若远季贴水反而比当月更深（深度 Backwardation 下沉），说明长线对冲盘在持续锁定远期下行风险。"
+                "M2.10 将 **远季合约分红修正年化基差率** 减去 **当月合约分红修正年化基差率**（单位为**百分点 pp**），并在同一零轴坐标系下同时画出「跨期斜率、远季IM基差、当月IM基差」三条线：\n"
+                "• **斜率 > 0pp**：远季年化贴水浅于当月（即使两份合约都贴水，眼下当月的年化贴水更深）；\n"
+                "• **斜率 = 0pp（等基差零轴）**：两份合约的年化基差率相等（例如同为 -8%），注意零轴代表“等基差”而非期货=现货的“平水”；\n"
+                "• **斜率 < 0pp**：远季年化贴水深于当月。"
             ),
             en=(
-                "Comparing far-quarter against front-month contracts isolates medium-term institutional expectations from near-term noise. "
-                "A flattening/steepening upward slope indicates confidence in medium-term recovery, whereas deepening far-quarter discounts warn of structural hedging."
+                "M2.10 subtracts Front-Month IM dividend-adjusted annualized basis (%) from Far-Quarter IM annualized basis (%), reported in percentage points (pp), "
+                "and plots all three curves (Slope, Far IM Basis, Front IM Basis) on a unified zero-anchored axis:\n"
+                "• Slope > 0pp: Far-quarter annualized discount is shallower than front-month;\n"
+                "• Slope = 0pp: Equal annualized basis across both expiries (even if both sit at -8% discount);\n"
+                "• Slope < 0pp: Far-quarter annualized discount is deeper than front-month."
             ),
         ),
         formula=BiText(
-            zh="Term_Slope_Ann_t (%) = 100 × [ (Futures_Far_t - Futures_Front_t) / Spot_t ] × [ 365 / max(DTE_Far - DTE_Front, 15) ]",
-            en="Term_Slope_Ann_t (%) = 100 × [ (Futures_Far_t - Futures_Front_t) / Spot_t ] × [ 365 / max(DTE_Far - DTE_Front, 15) ]",
+            zh=(
+                "AnnBasis_Front_t (%) = 100 × [ (Futures_Front_t + DivPts_Front_t - Spot_t) / Spot_t ] × (365 / DTE_Front)\n"
+                "AnnBasis_Far_t (%) = 100 × [ (Futures_Far_t + DivPts_Far_t - Spot_t) / Spot_t ] × (365 / DTE_Far)\n"
+                "Term_Slope_t (pp) = AnnBasis_Far_t (%) - AnnBasis_Front_t (%)"
+            ),
+            en=(
+                "AnnBasis_Front_t (%) = 100 × [ (Futures_Front_t + DivPts_Front_t - Spot_t) / Spot_t ] × (365 / DTE_Front)\n"
+                "AnnBasis_Far_t (%) = 100 × [ (Futures_Far_t + DivPts_Far_t - Spot_t) / Spot_t ] × (365 / DTE_Far)\n"
+                "Term_Slope_t (pp) = AnnBasis_Far_t (%) - AnnBasis_Front_t (%)"
+            ),
         ),
         signals=SignalPlaybook(
             bullish=BiText(
-                zh="期限斜率由深度负值快速抬升转正（Contango 修复）：中长线资金率先在远月合约建多单锁仓。",
-                en="Slope inflecting upward toward zero/positive (Contango repair): Medium-term bulls accumulating far-dated exposure.",
+                zh="斜率 ≥ +0.5pp 且远季年化贴水温和（> -6%）：远期定价稳健，中期预期显著优于近端短线扰动。",
+                en="Slope ≥ +0.5pp with shallow far-quarter discount (> -6%): Constructive medium-term institutional pricing.",
             ),
             neutral=BiText(
-                zh="斜率维持在 -6% ~ -1% 温和贴水常态。",
-                en="Slope steady in the normal -6% to -1% structural carry band.",
+                zh="斜率在 -8pp ~ +0.5pp 常态区间波动，或虽斜率转负但由当月贴水大幅快速修复驱动（双腿均在收敛）。",
+                en="Slope within -8pp to +0.5pp, or negative slope driven by rapid front-month basis repair while far-quarter holds steady.",
             ),
             bearish=BiText(
-                zh="斜率快速下沉跌破 -10%（远季大幅深贴水）：机构密集加挂远期空单对冲系统性风险。",
-                en="Slope plunging below -10%: Heavy institutional far-month short hedging.",
+                zh="斜率 ≤ -8pp **且** 远季基差单日主动下沉走阔（< -0.5pp）：机构正在远季合约集中加挂中长期空头套保（风险预警）。",
+                en="Slope ≤ -8pp WITH active far-quarter basis widening (< -0.5pp/day): Heavy medium-term short hedging.",
             ),
             pitfall=BiText(
-                zh="每年 5~7 月分红季若远季横跨除息月而当月未跨，原始跨期价差会自然下移，建议结合 M2.09 分红修正基差同看。",
-                en="In May–July, if far-quarter spans dividend ex-dates while front-month does not, raw spreads dip seasonally; cross-check M2.09.",
+                zh="实战核心避坑：斜率由正翻负时必须看「是哪条腿动了」！若远季贴水也在收窄，只是当月贴水收敛快得多（如当月从 -18% 修复到 -8%），斜率下行反而是近端急剧回暖的结果，切忌单凭负斜率误读为“市场突然看空远期”。",
+                en="Crucial attribution rule: when slope drops from positive to negative, check WHICH leg moved! If both legs narrowed their discounts but Front repaired much faster than Far, the drop reflects bullish front-month relief—not new far-quarter bearishness.",
             ),
         ),
     ),
@@ -260,36 +272,36 @@ ENTRIES_M2: tuple[IndicatorDocSpec, ...] = (
         ),
         meaning=BiText(
             zh=(
-                "正常宏观环境下，增长预期驱动市场时**股债呈负相关（跷跷板效应）**：股市跌时国债涨，哑铃里的国债与红利能完美对冲回撤。"
-                "但当爆发**系统性流动性危机、赎回负反馈或资金面剧烈收紧**时，机构被迫“卖股又卖债换现金”，股债相关性跳升为显著正相关且同步下跌（**股债双杀 Double-Kill**）——这是看板唯一会一票否决权益仓位、建议退守 75% 短债/货币现金垫的极端风控指标！"
+                "正常宏观环境下，增长预期驱动市场时**股债呈负相关（跷跷板效应）**：股市跌时国债涨，哑铃里的国债与红利能有效缓冲回撤。"
+                "但当爆发**系统性流动性危机、赎回负反馈或资金面剧烈收紧**时，机构被迫“卖股又卖债换现金”，股债相关性跳升为显著正相关且近 10 日同步下跌（**股债双杀 Double-Kill**）——这是总控引擎最高优先级的系统性压力风控触发器！"
             ),
             en=(
                 "Under normal growth shocks, stocks and 30Y bonds are negatively correlated (natural hedge). "
-                "When systemic liquidity squeezes or redemption cascades hit, institutions liquidate BOTH equities and long bonds for cash—turning correlation positive while both fall ('Double-Kill'), triggering our top-priority Cash Defense override."
+                "When systemic liquidity squeezes or redemption cascades hit, institutions liquidate BOTH equities and long bonds for cash—turning correlation positive while both fall over 10D ('Double-Kill'), triggering our top-priority Systemic Stress alert."
             ),
         ),
         formula=BiText(
             zh=(
                 "Corr_SB_t = Corr_{corr_window}( Ret_CSI300, Ret_TL30Y )_t\n"
-                "Double_Kill_Alert = (Corr_SB_t ≥ {stock_bond_pos_corr}) AND (Ret_20D(CSI300) < -3%) AND (Ret_20D(TL) < -0.8%)"
+                "Double_Kill_Alert = (Corr_SB_t ≥ {stock_bond_pos_corr}) AND (Ret_10D(CSI300) < -2.5%) AND (Ret_10D(TL30Y) < -0.4%)"
             ),
             en=(
                 "Corr_SB_t = Corr_{corr_window}( Ret_CSI300, Ret_TL30Y )_t\n"
-                "Double_Kill_Alert = (Corr_SB_t ≥ {stock_bond_pos_corr}) AND (Ret_20D(CSI300) < -3%) AND (Ret_20D(TL) < -0.8%)"
+                "Double_Kill_Alert = (Corr_SB_t ≥ {stock_bond_pos_corr}) AND (Ret_10D(CSI300) < -2.5%) AND (Ret_10D(TL30Y) < -0.4%)"
             ),
         ),
         signals=SignalPlaybook(
             bullish=BiText(
-                zh="股债相关性 ≤ {stock_bond_neg_corr}（健康负相关跷跷板）：股债对冲与科技-红利哑铃轮动效率最高。",
-                en="Correlation ≤ {stock_bond_neg_corr} (healthy negative seesaw): Optimal Barbell diversification & risk-parity environment.",
+                zh="股债相关性 ≤ {stock_bond_neg_corr} 且收益率曲线温和陡峭化：股债对冲与科技-红利轮动效率最高。",
+                en="Correlation ≤ {stock_bond_neg_corr} with reflationary curve steepening: Optimal diversification tailwind.",
             ),
             neutral=BiText(
                 zh="相关性在 {stock_bond_neg_corr} ~ +{stock_bond_pos_corr} 之间，且未触发双杀：温和流动性充裕环境（偶尔股债双牛）。",
-                en="Correlation between {stock_bond_neg_corr} and +{stock_bond_pos_corr} without joint drawdown: Benign liquidity (occasional stock-bond twin rally).",
+                en="Correlation between {stock_bond_neg_corr} and +{stock_bond_pos_corr} without joint drawdown: Benign liquidity.",
             ),
             bearish=BiText(
-                zh="相关性 ≥ +{stock_bond_pos_corr} 且股债 20 日同步下跌（触发股债双杀警报）：立即降权益仓位，退守短久期货币/短融避险！",
-                en="Correlation ≥ +{stock_bond_pos_corr} WITH simultaneous 20D equity & bond drops (Double-Kill!): Cut equity beta and shelter in short-duration cash.",
+                zh="相关性 ≥ +{stock_bond_pos_corr} 且股债近 10 日同步下跌（触发股债双杀警报）：拉响系统性流动性风险警报！",
+                en="Correlation ≥ +{stock_bond_pos_corr} WITH simultaneous 10D equity & bond drops (Double-Kill!): Systemic stress alert.",
             ),
             pitfall=BiText(
                 zh="央行大幅降准降息初期也可能出现“股债同涨”带来的正相关，这是良性流动性泛滥，因此公式严格区分了“双牛正相关”与“双杀正相关”。",

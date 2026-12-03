@@ -80,27 +80,27 @@ ENTRIES_M3: tuple[IndicatorDocSpec, ...] = (
             en="Checks whether Computing, Domestic Sub, and Semiconductor rallies have broad constituent participation or narrow mega-cap divergence.",
         ),
         data_source=BiText(
-            zh="三大零重叠硬科技篮子（算力基础设施、国产替代、半导体景气周期）各成分股后复权 MA20 / MA60 站上比例",
-            en="Constituent % above MA20 and MA60 across SECTOR:COMPUTING, SECTOR:CN_SUB, and SECTOR:SEMICONDUCTOR",
+            zh="TMT四行业（电子/通信/计算机/传媒）MA20/MA60宽度均值 + 三大零重叠硬科技篮子内部缩圈背离检测",
+            en="TMT 4-sector mean % above MA20/MA60 + Narrow-leadership divergence across Computing, Domestic Sub & Semiconductor baskets",
         ),
         meaning=BiText(
             zh=(
-                "一轮健康的硬科技主升浪中，算力、国产替代、半导体内部应有 60%~100% 的成分股同步站上 20 日均线。"
-                "如果在行情高位，板块合成指数仍在 20 日高点附近（距离高点不足 3%），但内部站上 MA20 的成分股比例却跌破 **{internal_breadth_divergence_floor}%**，"
+                "一轮健康的硬科技主升浪中，TMT 及算力、国产替代、半导体内部应有 60%~100% 的成分股同步站上 20 日均线。"
+                "如果在行情高位，子篮子合成指数仍在 20 日高点附近（距离高点不足 3%），但内部站上 MA20 的成分股比例却跌破 **{internal_breadth_divergence_floor}%**，"
                 "说明二三线成分股已提前掉队破位，仅靠个别千亿龙头强撑门面——这是典型的**“内部缩圈顶背离”**，补跌风险极高。"
             ),
             en=(
-                "Healthy sector advances lift 60%–100% of basket members above MA20. When a basket index sits within 3% of its 20D high "
+                "Healthy sector advances lift 60%–100% of constituents above MA20. When a basket index sits within 3% of its 20D high "
                 "yet internal MA20 breadth drops below {internal_breadth_divergence_floor}%, narrow mega-cap masking is underway—warning of imminent catch-down."
             ),
         ),
         formula=BiText(
             zh=(
-                "Sector_MA20_Breadth (%) = Mean_{b ∈ OffenseBaskets}[ 100 × Count(Close_{i ∈ b} > SMA_20) / |b| ]\n"
+                "Tech_MA20_Breadth (%) = Mean_TMT[ MA20_Pct(Elec, Comm, Comp, Media) ]\n"
                 "Narrow_Divergence = (Basket_Close ≥ 0.97 × Max_20D(Basket_Close)) AND (Basket_MA20_Breadth < {internal_breadth_divergence_floor}%)"
             ),
             en=(
-                "Sector_MA20_Breadth (%) = Mean_{b ∈ OffenseBaskets}[ 100 × Count(Close_{i ∈ b} > SMA_20) / |b| ]\n"
+                "Tech_MA20_Breadth (%) = Mean_TMT[ MA20_Pct(Elec, Comm, Comp, Media) ]\n"
                 "Narrow_Divergence = (Basket_Close ≥ 0.97 × Max_20D(Basket_Close)) AND (Basket_MA20_Breadth < {internal_breadth_divergence_floor}%)"
             ),
         ),
@@ -202,27 +202,27 @@ ENTRIES_M3: tuple[IndicatorDocSpec, ...] = (
         ),
         meaning=BiText(
             zh=(
-                "1. **右偏修正标准分 RSRS**：用过去 {rsrs_ols_window} 日的最高价对最低价做线性回归（High = α + β·Low），斜率 β 代表“最低价每抬升1单位时，最高价能向上打开多少空间（买盘向上突破阻力的弹性）”。"
-                "标准化为近 {rsrs_zscore_window} 日 Z-Score 后，乘以拟合优度 R²（过滤杂乱无章的噪音回归），再乘以 |Z| 保留符号得到**右偏 RSRS**（重点需注意：本系统采用 `z * R² * (1 + |z|/3)` 保留正负符号，修复了传统平方公式把负值变正值的致命缺陷！）。\n"
+                "1. **符号安全版右偏 RSRS**：用过去 {rsrs_ols_window} 日的最高价对最低价做线性回归（High = α + β·Low），斜率 β 代表买盘向上突破阻力的弹性。"
+                "经因果 MAD 极值裁剪后标准化为近 {rsrs_zscore_window} 日 Z-Score，乘以拟合优度 R²，再乘以 `max(β_clean, 0)` 得到**符号安全右偏 RSRS**（避免极端暴跌负 β 与负 Z 相乘“负负得正”产生假买点）。\n"
                 "2. **LLT（Low-Lag Trend 低延迟趋势线）**：二阶递归数字滤波器，在保持与 MA{llt_period} 平滑度相当的同时，大幅消除了传统均线的拐点滞后。"
             ),
             en=(
                 "1. Right-Skewed RSRS regresses {rsrs_ols_window}D High on Low: slope β measures upside breakout elasticity relative to downside support. "
-                "Standardized over {rsrs_zscore_window}D (Z), weighted by OLS R² (signal quality), and sign-preserving right-skewed so negative breakdowns stay negative.\n"
+                "MAD-winsorized over {rsrs_zscore_window}D (Z), weighted by OLS R², and multiplied by max(β_clean, 0) so negative crash slopes never flip positive.\n"
                 "2. LLT ({llt_period}D) is a 2nd-order recursive low-pass filter delivering smooth trend direction with minimal turning-point lag."
             ),
         ),
         formula=BiText(
             zh=(
                 "High_t = α + β_t · Low_t  (OLS 窗口 N={rsrs_ols_window}，记录斜率 β_t 与决定系数 R²_t)\n"
-                "Z_t = (β_t - Mean_{rsrs_zscore_window}(β)) / Std_{rsrs_zscore_window}(β)\n"
-                "RSRS_RightSkew_t = Z_t × R²_t × |β_t / Median(β)|\n"
+                "β_clean = Winsorize_MAD(β_t, {rsrs_zscore_window}, 4.0),   Z_t = ZScore_{rsrs_zscore_window}(β_clean)\n"
+                "RSRS_RightSkew_t = Z_t × R²_t × max(β_clean, 0)\n"
                 "LLT_t = (α - α²/4)P_t + (α²/2)P_{t-1} - (α - 3α²/4)P_{t-2} + 2(1-α)LLT_{t-1} - (1-α)²LLT_{t-2},  α=2/({llt_period}+1)"
             ),
             en=(
                 "High_t = α + β_t · Low_t  ({rsrs_ols_window}D OLS slope β_t & goodness-of-fit R²_t)\n"
-                "Z_t = Rolling_ZScore_{rsrs_zscore_window}(β_t)\n"
-                "RSRS_RightSkew_t = Z_t × R²_t × |β_t / Median(β)|\n"
+                "β_clean = Winsorize_MAD(β_t, {rsrs_zscore_window}, 4.0),   Z_t = Rolling_ZScore_{rsrs_zscore_window}(β_clean)\n"
+                "RSRS_RightSkew_t = Z_t × R²_t × max(β_clean, 0)\n"
                 "LLT_t: 2nd-order low-pass filter with α = 2 / ({llt_period} + 1), Slope = 5D % change of LLT"
             ),
         ),
@@ -400,16 +400,16 @@ ENTRIES_M3: tuple[IndicatorDocSpec, ...] = (
         ),
         signals=SignalPlaybook(
             bullish=BiText(
-                zh="SOX 稳居 20 日均线上方且合成 20日动量 > +4%：全球 AI 硬件景气上行，尤其利好「算力基础设施」与「半导体周期」。",
-                en="SOX above MA20 with composite 20D return > +4%: Global AI hardware tailwind favoring Computing Infra & Semi Cycle.",
+                zh="因果对齐 SOXX 近5日涨幅 > +3.5%：全球 AI 硬件与晶圆景气强劲上行，尤其利好「算力基础设施」与「半导体周期」。",
+                en="Causal SOXX 5D return > +3.5%: Global AI hardware tailwind favoring Computing Infra & Semi Cycle.",
             ),
             neutral=BiText(
-                zh="合成动量在 -4% ~ +4% 之间：外围半导体映射中性。",
-                en="Composite 20D pulse within ±4%: Neutral global semiconductor backdrop.",
+                zh="SOXX 近5日涨跌幅处于 -4.5% ~ +3.5%：外围半导体映射中性。",
+                en="Causal SOXX 5D return within -4.5% to +3.5%: Neutral global semiconductor backdrop.",
             ),
             bearish=BiText(
-                zh="SOX 大幅破位下跌（20D < -7%）：警惕海外云厂砍单预期拖累 A 股海外光模块与算力基建链（但注意：若因外部制裁引发 SOX 大跌，反而可能催化「国产替代」独立走强！）。",
-                en="SOX plunging (20D < -7%): Headwind for overseas optical/server supply chains (note: export-control drops can inversely catalyze Domestic Substitution!).",
+                zh="SOXX 近5日急跌 < -4.5%：警惕海外半导体回调拖累海外光模块与算力基建链（注：若因外部摩擦引发下跌，常反向催化「国产替代」独立走强！）。",
+                en="Causal SOXX 5D return < -4.5%: Headwind for overseas optical/server supply chains (export-control drops can inversely catalyze Domestic Substitution).",
             ),
             pitfall=BiText(
                 zh="这正是我们拆分「算力基础设施」与「国产替代」的精髓：SOX 暴涨利好算力基建，而外部摩擦致 SOX 下跌时国产替代常走独立逆袭行情！",

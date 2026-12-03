@@ -24,6 +24,10 @@ function refToneColor(tone) {
   return "#475569";
 }
 
+function normAxisUnit(unit = "") {
+  return unit === "pp" ? "%" : String(unit || "");
+}
+
 function fmtCurveMetric(val, unit = "") {
   if (val === null || val === undefined || Number.isNaN(Number(val))) return "—";
   const num = Number(val);
@@ -31,7 +35,7 @@ function fmtCurveMetric(val, unit = "") {
   const dec = absN >= 1000 ? 0 : 2;
   const numStr = fmtNum(num, dec);
   if (!unit) return numStr;
-  const tightUnits = new Set(["%", "x", "z", "万亿", "亿"]);
+  const tightUnits = new Set(["%", "pp", "x", "z", "万亿", "亿"]);
   return tightUnits.has(unit) ? `${numStr}${unit}` : `${numStr} ${unit}`;
 }
 
@@ -335,8 +339,14 @@ export function renderIndicatorStage(stageHost, reading, ctx, opts = {}) {
   stageHost.appendChild(toolbar);
 
   const visibleTraces = activeSet ? traces.filter((t) => activeSet.has(t.key)) : traces;
-  const primaryUnit = visibleTraces[0].unit;
-  const hasRightAxis = visibleTraces.length > 1 && visibleTraces.some((t) => t.unit !== primaryUnit);
+  const unitOrder = [];
+  visibleTraces.forEach((t) => {
+    const gu = normAxisUnit(t.unit);
+    if (!unitOrder.includes(gu)) unitOrder.push(gu);
+  });
+  const primaryGroupUnit = unitOrder[0] ?? "";
+  const rightGroupUnit = unitOrder.length >= 2 ? unitOrder[1] : null;
+  const hasRightAxis = rightGroupUnit !== null;
 
   const mDims = opts.modalDims || null;
   const footerReserve = expanded && mDims && mDims.stageMeasured
@@ -351,25 +361,28 @@ export function renderIndicatorStage(stageHost, reading, ctx, opts = {}) {
   const plotW = W - PAD_L - PAD_R;
   const plotH = H - PAD_T - PAD_B;
 
-  const leftTraces = hasRightAxis ? visibleTraces.filter((t) => t.unit === primaryUnit) : visibleTraces;
-  const rightTraces = hasRightAxis ? visibleTraces.filter((t) => t.unit !== primaryUnit) : [];
+  const axisByGroup = new Map();
+  unitOrder.forEach((gu, gIdx) => {
+    const grpTraces = visibleTraces.filter((t) => normAxisUnit(t.unit) === gu);
+    const grpVals = grpTraces.flatMap((t) => t.values);
+    const baseTr = grpTraces[0] || visibleTraces[0];
+    const spec = (gIdx === 0 && visibleTraces.length > 1 && baseTr === traces[0] && ex.axis_spec)
+      ? ex.axis_spec
+      : ((baseTr && baseTr.axisSpec) || ex.axis_spec || { mode: "level_band", unit: baseTr ? baseTr.unit : "", min_span: 1.0 });
+    axisByGroup.set(gu, computeSemanticAxis(grpVals, spec, { tickCount: expanded ? 5 : 3 }));
+  });
 
-  const leftValues = leftTraces.flatMap((t) => t.values);
-  const leftBase = leftTraces[0] || visibleTraces[0];
-  const leftSpec = (leftBase && leftBase.axisSpec) || ex.axis_spec || { mode: "level_band", unit: primaryUnit, min_span: 1.0 };
-  const leftAxis = computeSemanticAxis(leftValues, leftSpec, { tickCount: expanded ? 5 : 3 });
-
-  const rightAxis = rightTraces.length
-    ? computeSemanticAxis(
-        rightTraces.flatMap((t) => t.values),
-        rightTraces[0].axisSpec,
-        { tickCount: expanded ? 5 : 3 }
-      )
-    : null;
+  const leftAxis = axisByGroup.get(primaryGroupUnit);
+  const rightTraces = hasRightAxis ? visibleTraces.filter((t) => normAxisUnit(t.unit) === rightGroupUnit) : [];
+  const rightAxis = hasRightAxis ? axisByGroup.get(rightGroupUnit) : null;
 
   const sx = (i) => PAD_L + (i / Math.max(1, count - 1)) * plotW;
   const syLeft = (v) => PAD_T + (1.0 - (v - leftAxis.min) / leftAxis.span) * plotH;
   const syRight = (v) => (rightAxis ? PAD_T + (1.0 - (v - rightAxis.min) / rightAxis.span) * plotH : syLeft(v));
+  const syForGroup = (gu) => {
+    const ax = axisByGroup.get(gu) || leftAxis;
+    return (v) => PAD_T + (1.0 - (v - ax.min) / ax.span) * plotH;
+  };
 
   const svgContainer = el("div", expanded ? "ind-svg-expanded" : "ind-svg-compact");
   if (!expanded) {
@@ -380,15 +393,16 @@ export function renderIndicatorStage(stageHost, reading, ctx, opts = {}) {
   stageHost.appendChild(svgContainer);
 
   const traceCoords = visibleTraces.map((tr) => {
-    const useRight = hasRightAxis && tr.unit !== primaryUnit;
-    const mapY = useRight ? syRight : syLeft;
+    const gu = normAxisUnit(tr.unit);
+    const axisRole = gu === primaryGroupUnit ? "left" : (gu === rightGroupUnit ? "right" : "extra");
+    const mapY = syForGroup(gu);
     const pts = [];
     tr.values.forEach((v, idx) => {
       if (v !== null && v !== undefined && Number.isFinite(Number(v))) {
         pts.push({ idx, x: sx(idx), y: mapY(Number(v)), val: Number(v) });
       }
     });
-    return { tr, useRight, pts };
+    return { tr, useRight: axisRole === "right", useExtra: axisRole === "extra", pts };
   });
 
   const activeSelectionKey = activeSet ? Array.from(activeSet).sort().join("+") : "all";
@@ -481,7 +495,7 @@ export function renderIndicatorStage(stageHost, reading, ctx, opts = {}) {
         });
       }
 
-      traceCoords.forEach(({ tr, useRight, pts }, tIdx) => {
+      traceCoords.forEach(({ tr, useRight, useExtra, pts }, tIdx) => {
         if (pts.length < 2) return;
         const col = visibleTraces.length === 1 && !activeSet ? signalColor(reading.signal) : tr.color;
         if (visibleTraces.length === 1) {
@@ -507,6 +521,8 @@ export function renderIndicatorStage(stageHost, reading, ctx, opts = {}) {
         };
         if (useRight) {
           polyAttrs["stroke-dasharray"] = "4,2.5";
+        } else if (useExtra) {
+          polyAttrs["stroke-dasharray"] = "2,2.5";
         }
         dataLayer.appendChild(svgEl("polyline", polyAttrs));
 

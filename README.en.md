@@ -4,7 +4,7 @@
 
 ---
 
-`stock_monitor` is an extensible, local-first quantitative regime monitoring and risk-budget reference system for China A-shares. Built around a **Barbell Allocation Framework** (**Hard Tech Offense [Computing Infrastructure / Domestic Substitution / Semiconductor Cycle] × CSI Dividend Defense [`000922` Price / `H00922` Total-Return Separation] × Treasury/Cash Buffer**), it synchronizes real-time multi-asset China market feeds and computes **45 quantitative indicator groups across 6 modules** to produce transparent regime diagnostics and risk-budget references.
+`stock_monitor` is an extensible, local-first quantitative signal, rule-trigger, and liquidity observatory for China A-shares. Built around an objective **Tech-vs-Dividend Barbell Observatory** (**Hard Tech Offense [Computing Infrastructure / Domestic Substitution / Semiconductor Cycle] × CSI Dividend Defense [`000922` Price / `H00922` Total-Return Separation]**), it synchronizes real-time multi-asset China market feeds and computes **50 cataloged items across 6 modules (43 core indicators + 5 Dividend checklist rules + 2 synthesis pipelines)** with zero subjective portfolio weight prescriptions.
 
 ---
 
@@ -18,8 +18,8 @@
    - **Physical Scenario Isolation**: Offline stress-test scenarios write exclusively to isolated `stock_monitor_demo_<scenario>.db` files, never mutating live `stock_monitor.db` tables.
    - **Strict Incremental Slice Writes**: Incremental sync reads warmup history for rolling windows while writing strictly within fetched `target_dates` and preserving previously recorded live cross-sectional observations.
    - **Intraday Anti-Burst TTL (`30s`) & Off-Hours Instant Load**: Serves cached snapshots in `< 30ms` within 30s intraday or post-close, with manual **`↻ Sync Live Data`** override (`POST /api/v1/sync`).
-4. **Unified Modular Chart Interaction Engine & Bilingual UI**
-   - Every chart (**JdK RRG 4-Quadrant Graph [with click-to-solo series lock]**, **Barbell 20D Return Scissors**, and **all 40 Indicator Mini-Sparklines**) pairs `1:1` `series_dates` into the two-stage `chart_engine.js` framework: **hover to inspect exact session dates, leave to reset, and click to pin**.
+4. **Unified Modular Chart Engine, Additive Multi-Curve Overlay & Fullscreen Zoom**
+   - All **47 interactive charts** (**All-A Turnover**, **Tech TMT Two-Pane Crowding**, **JdK RRG 4-Quadrant Graph**, **Barbell 20D Scissors**, and **all 43 Semantic-Axis Indicator Charts**) support **additive/subtractive multi-curve toggling**, **aligned per-curve readout tables below each chart**, and **one-click `⛶ Zoom` + `⤢ Fullscreen (F)`**.
    - Full **`中文 | EN`** switcher, historical trading-date replay selector, and **`7D / 30D / 90D / 180D / 1Y / 3Y`** lookback window selector.
 
 ---
@@ -33,7 +33,7 @@
 | **3. Hard Tech Offense Radar** | `M3.17 – M3.25` | **Computing Infrastructure / Domestic Substitution / Semiconductor Cycle** (zero-overlap 3-way split): TMT 4-sector turnover share (`>38.5%` red crowding alert), internal `MA20/MA60` breadth & narrow-leadership divergence, excess `RS` vs CSI 300 & `20D BIAS`, sign-safe right-skewed `RSRS` & `LLT` low-lag trend slope, `JdK RRG` 4-quadrant coordinates & `20D` Sharpe ranking, `STAR 50` Option call skew, UTC-causal `US SOX` + GFEX Silicon (`SI`), `20D` volume-price correlation (`VPC`) & return dispersion, **3-Track Constituent Margin Crowding & Leverage-Chasing Divergence** |
 | **4. CSI Dividend Defense** | `M4.24 – M4.31` | CSI Dividend realized total-return yield (`H00922/000922`) minus `CN10Y / CN30Y` dual spreads, Dividend turnover share of All-A, `20D` realized vol spike & `RSI(14)` top divergence, internal `MA20` shrinkage & `Stable vs Cyclical` split, `JM/J/SC` coal & crude breakdown guard, dual-listed A/H premium index (`HSAHP`), seasonal dividend window, `250D` "Golden Pit" total-return drawdown & `60D` bond beta, plus an explicit **5-Rule Entry/Exit Checklist** |
 | **5. Tech-Dividend Scissors & Regime** | `M5.31 – M5.35` | `Tech (daily equal-weighted) - CSI Dividend (H00922 total-return)` 20D/60D scissors, TMT/Dividend turnover crowding ratio, 3-factor `IM/IH + 30Y TL` compass, 5-state objective regime & rule-trigger synthesizer (no prescriptive portfolio weights), and **1:1 Equal-Capital Euler Variance Share $(\sigma_T^2 + \rho\sigma_T\sigma_D) / (\sigma_T^2 + \sigma_D^2 + 2\rho\sigma_T\sigma_D)$** |
-| **6. Dynamic Sectors & Watchlist** | `M6.35 – M6.36` | Zero-code runtime synthesis for custom thematic baskets (breadth, crowding, `RRG`, `RSRS`) and individual stock **3-Level Resonance (`Broad × Sector × Stock`)** + `qfq`-anchored RMB Wilder `2×ATR(14)` volatility references |
+| **6. Dynamic Sectors & Watchlist** | `M6.A – M6.B` | Zero-code runtime synthesis for custom thematic baskets (breadth, crowding, `RRG`, `RSRS`) and individual stock **3-Level Resonance (`Broad × Sector × Stock`)** + `qfq`-anchored RMB Wilder `2×ATR(14)` volatility references |
 
 ---
 
