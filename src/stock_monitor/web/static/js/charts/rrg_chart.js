@@ -8,6 +8,25 @@ import { el, fmtNum, fmtSigned, resolveSessionDate, svgEl } from "../dom.js";
 
 const RRG_PALETTE = ["#38bdf8", "#10b981", "#f59e0b", "#f472b6", "#a78bfa", "#fb7185", "#22d3ee"];
 let persistedLockedSymbol = null;
+let selectedSectorSymbols = null; // null = ALL sectors; Set<string> = custom multi-select overlay
+
+function toggleRrgSymbol(symbol, allSymbols) {
+  if (!selectedSectorSymbols || selectedSectorSymbols.size === 0) {
+    selectedSectorSymbols = new Set([symbol]);
+    return;
+  }
+  const next = new Set(selectedSectorSymbols);
+  if (next.has(symbol)) {
+    next.delete(symbol);
+  } else {
+    next.add(symbol);
+  }
+  if (next.size === 0 || next.size >= allSymbols.length) {
+    selectedSectorSymbols = null;
+  } else {
+    selectedSectorSymbols = next;
+  }
+}
 
 function classifyQuadrant(rx, ry, L) {
   if (rx >= 100 && ry >= 100) return { label: L.quads[0], color: "#10b981" };
@@ -28,8 +47,18 @@ export function renderRRGChart(host, sectors, ctx, opts = {}) {
   const plotW = W - PAD_L - PAD_R;
   const plotH = H - PAD_T - PAD_B;
 
+  const drawableSectors = sectors.filter((s) => (s.rrg_trail_ratio || []).slice(-lookbackWin).length > 0);
+  const allSymbols = drawableSectors.map((s) => s.symbol);
+  if (selectedSectorSymbols) {
+    const validSyms = Array.from(selectedSectorSymbols).filter((sym) => allSymbols.includes(sym));
+    selectedSectorSymbols = validSyms.length > 0 && validSyms.length < allSymbols.length ? new Set(validSyms) : null;
+  }
+  const visibleSectors = selectedSectorSymbols
+    ? drawableSectors.filter((s) => selectedSectorSymbols.has(s.symbol))
+    : drawableSectors;
+
   const allX = [94, 106], allY = [94, 106];
-  sectors.forEach((s) => {
+  visibleSectors.forEach((s) => {
     (s.rrg_trail_ratio || []).slice(-lookbackWin).forEach((x) => allX.push(x));
     (s.rrg_trail_momentum || []).slice(-lookbackWin).forEach((y) => allY.push(y));
   });
@@ -42,12 +71,21 @@ export function renderRRGChart(host, sectors, ctx, opts = {}) {
   const cy = Math.max(PAD_T, Math.min(H - PAD_B, sy(100)));
 
   const legendBar = el("div", "rrg-legend");
-  const hintNode = el("div", "rrg-guide-note", L.rrgHint);
+  const allChip = el("button", !selectedSectorSymbols ? "series-pill active" : "series-pill", L.seriesAll || "全部");
+  allChip.type = "button";
+  allChip.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    selectedSectorSymbols = null;
+    persistedLockedSymbol = null;
+    renderRRGChart(host, sectors, ctx, opts);
+  });
+  legendBar.appendChild(allChip);
+
+  const hintNode = el("div", "rrg-guide-note", L.seriesMultiHint || L.rrgHint);
   const sectorEntries = [];
   let activeFocusState = "";
-  const drawableSectors = sectors.filter((s) => (s.rrg_trail_ratio || []).slice(-lookbackWin).length > 0);
   const initIdx = persistedLockedSymbol
-    ? drawableSectors.findIndex((s) => s.symbol === persistedLockedSymbol)
+    ? visibleSectors.findIndex((s) => s.symbol === persistedLockedSymbol)
     : -1;
 
   const controller = mountInteractiveChart(host, {
@@ -112,10 +150,30 @@ export function renderRRGChart(host, sectors, ctx, opts = {}) {
         const td = (sec.rrg_trail_dates || []).slice(-lookbackWin);
         if (!tx.length) return;
         const col = RRG_PALETTE[idx % RRG_PALETTE.length];
+        const isVisible = !selectedSectorSymbols || selectedSectorSymbols.has(sec.symbol);
+
+        const chip = el("div", isVisible ? (selectedSectorSymbols ? "rrg-legend-item active" : "rrg-legend-item") : "rrg-legend-item dimmed");
+        chip.setAttribute("title", L.seriesMultiHint || "");
+        const chipPin = el("span", "rrg-lock-icon", "📌 ");
+        chipPin.style.display = "none";
+        const chipDot = el("span", "rrg-dot");
+        chipDot.style.background = col;
+        chip.appendChild(chipPin);
+        chip.appendChild(chipDot);
+        chip.appendChild(el("span", "", `${sec.name} · ${sec.rrg_quadrant}`));
+        chip.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          persistedLockedSymbol = null;
+          toggleRrgSymbol(sec.symbol, allSymbols);
+          renderRRGChart(host, sectors, ctx, opts);
+        });
+        legendBar.appendChild(chip);
+
+        if (!isVisible) return;
         const pxPts = tx.map((x, i) => [sx(x), sy(ty[i])]);
         const ptsStr = pxPts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
 
-        const g = svgEl("g");
+        const g = svgEl("g", { class: "rrg-sector-trail" });
         const isLongTrail = pxPts.length > 90;
         g.appendChild(svgEl("polyline", {
           points: ptsStr,
@@ -159,17 +217,6 @@ export function renderRRGChart(host, sectors, ctx, opts = {}) {
         lbl.textContent = sec.name;
         g.appendChild(lbl);
         dataLayer.appendChild(g);
-
-        const chip = el("div", "rrg-legend-item");
-        const chipPin = el("span", "rrg-lock-icon", "📌 ");
-        chipPin.style.display = "none";
-        const chipDot = el("span", "rrg-dot");
-        chipDot.style.background = col;
-        chip.appendChild(chipPin);
-        chip.appendChild(chipDot);
-        chip.appendChild(el("span", "", `${sec.name} · ${sec.rrg_quadrant}`));
-        legendBar.appendChild(chip);
-
         sectorEntries.push({ sec, col, tx, ty, td, pxPts, ptsStr, group: g, chip, chipPin });
       });
     },
@@ -254,7 +301,8 @@ export function renderRRGChart(host, sectors, ctx, opts = {}) {
 
         if (focusIdx === null) {
           entry.group.setAttribute("opacity", "1");
-          entry.chip.classList.remove("active", "dimmed");
+          entry.chip.classList.toggle("active", Boolean(selectedSectorSymbols));
+          entry.chip.classList.remove("dimmed");
         } else if (i === focusIdx) {
           entry.group.setAttribute("opacity", "1");
           entry.chip.classList.add("active");
@@ -306,14 +354,10 @@ export function renderRRGChart(host, sectors, ctx, opts = {}) {
     },
   });
 
-  // Bind top legend chips into the exact same controller state machine
+  // Bind hover preview onto visible sector chips (clicks handled by additive/subtractive toggle above)
   sectorEntries.forEach((entry, entryIdx) => {
     const latestHit = { entryIdx, ptIdx: entry.pxPts.length - 1 };
     entry.chip.addEventListener("mouseenter", () => controller.previewHit(latestHit));
     entry.chip.addEventListener("mouseleave", () => controller.resetIfUnpinned());
-    entry.chip.addEventListener("click", (ev) => {
-      ev.stopPropagation();
-      controller.togglePinHit(latestHit);
-    });
   });
 }

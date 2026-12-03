@@ -39,16 +39,6 @@ function getWinRet(item) {
   return item.ret_30d_pct !== undefined ? item.ret_30d_pct : item.ret_20d_pct;
 }
 
-function getReadingDelta(r) {
-  const ex = r.extra || {};
-  if (lookbackWin === 7) return ex.delta_7d;
-  if (lookbackWin === 90) return ex.delta_90d !== undefined ? ex.delta_90d : null;
-  if (lookbackWin === 180) return ex.delta_180d !== undefined ? ex.delta_180d : null;
-  if (lookbackWin === 250) return ex.delta_250d !== undefined ? ex.delta_250d : null;
-  if (lookbackWin === 750) return ex.delta_750d !== undefined ? ex.delta_750d : null;
-  return ex.delta_30d !== undefined ? ex.delta_30d : r.delta_20d;
-}
-
 function buildChartContext() {
   return {
     L: t(),
@@ -323,22 +313,11 @@ function renderModuleIndicators(mod) {
     head.appendChild(rightMeta);
     card.appendChild(head);
 
-    const dVal = getReadingDelta(r);
-    const hasPct = r.percentile_3y !== null && r.percentile_3y !== undefined && !Number.isNaN(Number(r.percentile_3y));
-    const pctDisp = hasPct ? `${fmtNum(r.percentile_3y, 0)}%` : "—";
-    const valRow = el("div", "ind-val-row");
-    valRow.appendChild(el("span", "ind-val", `${fmtNum(r.raw_value, 2)} ${r.unit} ${r.trend_arrow}`));
-    valRow.appendChild(
-      el("span", "muted-meta", `${L.deltaFmt(lookbackWin)}: ${dVal !== null && dVal !== undefined ? fmtSigned(dVal, 2) : "—"} | ${L.pct3y}: ${pctDisp}`)
-    );
-    card.appendChild(valRow);
-
     const allHist = (r.extra && r.extra.history_values) || [];
     const allDates = (r.extra && r.extra.history_dates) || [];
     const hist = allHist.slice(-lookbackWin);
     const sDates = allDates.length === allHist.length ? allDates.slice(-lookbackWin) : [];
     card.appendChild(renderInteractiveSparkline(r, hist, chartCtx, sDates));
-    card.appendChild(el("p", "ind-interp", r.interpretation));
     host.appendChild(card);
   });
 }

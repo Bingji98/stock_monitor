@@ -296,14 +296,20 @@ def evaluate_dividend_defense_module(
         dd_s = compute_drawdown_pct(div_bars["close"], window=250)
         cur_dd = float(dd_s.dropna().iloc[-1]) if not dd_s.dropna().empty else 0.0
         if not tl_df.empty and len(div_bars) >= 65:
-            d_ret = div_bars["close"].pct_change().iloc[-60:]
-            b_ret = tl_df["front_price"].reindex(div_bars.index).ffill().pct_change().iloc[-60:]
+            d_ret_all = div_bars["close"].pct_change()
+            b_ret_all = tl_df["front_price"].reindex(div_bars.index).ffill().pct_change()
+            roll_var_b = b_ret_all.rolling(60, min_periods=30).var(ddof=1)
+            bond_beta_s = (d_ret_all.rolling(60, min_periods=30).cov(b_ret_all) / safe_denom(roll_var_b)).clip(-3.0, 3.0)
+            d_ret = d_ret_all.iloc[-60:]
+            b_ret = b_ret_all.iloc[-60:]
             var_b = float(b_ret.var(ddof=1))
             bond_beta = float(d_ret.cov(b_ret) / var_b) if var_b > 1e-12 else 0.0
         else:
+            bond_beta_s = pd.Series(dtype=float)
             bond_beta = 0.0
     else:
         dd_s = pd.Series(dtype=float)
+        bond_beta_s = pd.Series(dtype=float)
         cur_dd = 0.0
         bond_beta = 0.0
 
@@ -331,6 +337,10 @@ def evaluate_dividend_defense_module(
         signal=dd_sig,
         interpretation=dd_txt,
         extra={"bond_beta_60d": round(bond_beta, 2), "golden_pit_dip": golden_pit},
+        sub_series=[
+            {"key": "dd_250d", "label_zh": "红利250日回撤", "label_en": "250D Drawdown", "unit": "%", "color": "#38bdf8", "series": dd_s},
+            {"key": "bond_beta", "label_zh": "60日长债Beta", "label_en": "60D Bond Beta", "unit": "beta", "color": "#10b981", "series": bond_beta_s, "axis_mode": "zero_centered", "min_span": 0.6},
+        ],
     )
 
     # Explicit 5-Rule Dividend Entry & Exit Checklist Engine (preserve explicit sp_pct == 0.0! Audit D4)

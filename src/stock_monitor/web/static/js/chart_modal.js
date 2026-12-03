@@ -21,6 +21,7 @@ export function computeModalCanvasDims(maximized = false, stageEl = null) {
       width: Math.round(stageEl.clientWidth),
       height: Math.max(420, Math.round(stageEl.clientHeight - 40)),
       maximized: Boolean(maximized),
+      stageMeasured: true,
     };
   }
   const vw = (typeof window !== "undefined" && window.innerWidth) ? window.innerWidth : 1440;

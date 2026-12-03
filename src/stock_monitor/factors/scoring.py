@@ -12,7 +12,24 @@ from stock_monitor.catalog import INDICATORS_BY_ID
 from stock_monitor.domain.chart_spec import get_indicator_axis_spec, make_trace_axis_spec
 from stock_monitor.domain.enums import SignalState
 from stock_monitor.domain.signals import IndicatorReading, ScoreCard
+from stock_monitor.domain.trace_spec import evaluate_trace_signal, get_single_curve_labels
 from stock_monitor.operators.normalization import rolling_percentile_causal, rolling_zscore_causal
+
+SIGNAL_TEXT_EN: dict[str, str] = {
+    "bullish_entry": "Bullish / Opportunity",
+    "neutral_hold": "Neutral / Hold",
+    "warning": "Overheat / Divergence",
+    "bearish_exit": "Risk-Off / Crowded",
+    "warmup": "Warmup",
+}
+
+SIGNAL_SHORT_EN: dict[str, str] = {
+    "bullish_entry": "BULLISH",
+    "neutral_hold": "NEUTRAL",
+    "warning": "WARNING",
+    "bearish_exit": "RISK-OFF",
+    "warmup": "WARMUP",
+}
 
 
 def _clean_float(val: Any) -> float | None:
@@ -22,6 +39,67 @@ def _clean_float(val: Any) -> float | None:
     if math.isnan(f) or math.isinf(f):
         return None
     return round(f, 4)
+
+
+def _fill_causal_short_gaps(vals: list[float | None], max_gap: int = 2) -> list[float | None]:
+    """Causally forward-fill up to `max_gap` missing sessions (e.g. T-1 margin or holiday offset)."""
+    out: list[float | None] = []
+    last_v: float | None = None
+    gap = 0
+    for v in vals:
+        if v is not None:
+            last_v = v
+            gap = 0
+            out.append(v)
+        elif last_v is not None and gap < max_gap:
+            gap += 1
+            out.append(last_v)
+        else:
+            out.append(None)
+    return out
+
+
+def _compute_trace_telemetry(
+    s: pd.Series,
+    *,
+    pct_window: int,
+    min_periods: int,
+) -> dict[str, float | None]:
+    if s is None or s.empty:
+        return {
+            "raw_value": None,
+            "percentile_3y": None,
+            "delta_7d": None,
+            "delta_30d": None,
+            "delta_90d": None,
+            "delta_180d": None,
+            "delta_250d": None,
+            "delta_750d": None,
+        }
+    clean = s.astype(float).dropna()
+    if clean.empty:
+        return {
+            "raw_value": None,
+            "percentile_3y": None,
+            "delta_7d": None,
+            "delta_30d": None,
+            "delta_90d": None,
+            "delta_180d": None,
+            "delta_250d": None,
+            "delta_750d": None,
+        }
+    eff_min = min(min_periods, max(20, len(clean) // 3)) if len(clean) >= 20 else min_periods
+    pct_s = rolling_percentile_causal(clean, window=pct_window, min_periods=eff_min)
+    return {
+        "raw_value": _clean_float(clean.iloc[-1]),
+        "percentile_3y": _clean_float(pct_s.iloc[-1]) if not pct_s.empty else None,
+        "delta_7d": _clean_float(clean.iloc[-1] - clean.iloc[-8]) if len(clean) >= 8 else None,
+        "delta_30d": _clean_float(clean.iloc[-1] - clean.iloc[-31]) if len(clean) >= 31 else None,
+        "delta_90d": _clean_float(clean.iloc[-1] - clean.iloc[-91]) if len(clean) >= 91 else None,
+        "delta_180d": _clean_float(clean.iloc[-1] - clean.iloc[-181]) if len(clean) >= 181 else None,
+        "delta_250d": _clean_float(clean.iloc[-1] - clean.iloc[-251]) if len(clean) >= 251 else None,
+        "delta_750d": _clean_float(clean.iloc[-1] - clean.iloc[-751]) if len(clean) >= 751 else None,
+    }
 
 
 def _series_to_date_map(s: pd.Series) -> dict[str, float | None]:
@@ -53,8 +131,31 @@ def build_indicator_reading(
     """Build a standardized IndicatorReading with physical AxisSpec & optional multi-series traces."""
     primary_axis_dict = get_indicator_axis_spec(indicator_id, unit).to_dict(lang="en")
     if series.empty:
+        lbl_zh_0, lbl_en_0 = get_single_curve_labels(indicator_id, name)
         ex_empty = dict(extra or {})
         ex_empty["axis_spec"] = primary_axis_dict
+        ex_empty["curve_summaries"] = [
+            {
+                "key": "primary",
+                "label": lbl_en_0,
+                "label_zh": lbl_zh_0,
+                "label_en": lbl_en_0,
+                "unit": unit,
+                "color": "#64748b",
+                "is_primary": True,
+                "raw_value": None,
+                "percentile_3y": None,
+                "delta_7d": None,
+                "delta_30d": None,
+                "delta_90d": None,
+                "delta_180d": None,
+                "delta_250d": None,
+                "delta_750d": None,
+                "signal": SignalState.WARMUP.value,
+                "signal_text": SIGNAL_TEXT_EN["warmup"],
+                "signal_short": SIGNAL_SHORT_EN["warmup"],
+            }
+        ]
         return IndicatorReading(
             indicator_id=indicator_id,
             name=name,
@@ -109,12 +210,14 @@ def build_indicator_reading(
     extra_payload["history_values"] = hist_vals
     extra_payload["axis_spec"] = primary_axis_dict
 
+    curve_summaries: list[dict[str, Any]] = []
     if sub_series and hist_dates:
         built_traces: list[dict[str, Any]] = []
         for idx_tr, tr in enumerate(sub_series):
             tr_s = tr.get("series")
             dmap = _series_to_date_map(tr_s) if isinstance(tr_s, pd.Series) else {}
-            aligned_vals = [dmap.get(dt_s) for dt_s in hist_dates]
+            raw_aligned = [dmap.get(dt_s) for dt_s in hist_dates]
+            aligned_vals = _fill_causal_short_gaps(raw_aligned, max_gap=2)
             if not any(v is not None for v in aligned_vals):
                 continue
             tr_unit = str(tr.get("unit", unit))
@@ -136,20 +239,92 @@ def build_indicator_reading(
                 )
             lbl_en = str(tr.get("label_en") or tr.get("label") or tr.get("key", f"S{idx_tr+1}"))
             lbl_zh = str(tr.get("label_zh") or lbl_en)
+            tr_key = str(tr.get("key", f"s{idx_tr+1}"))
+            tr_color = str(tr.get("color", "#38bdf8"))
+            is_prim = idx_tr == 0
+
+            if is_prim:
+                telem = {
+                    "raw_value": raw,
+                    "percentile_3y": pct_val,
+                    "delta_7d": d7,
+                    "delta_30d": d30,
+                    "delta_90d": d90,
+                    "delta_180d": d180,
+                    "delta_250d": d250,
+                    "delta_750d": d750,
+                }
+            else:
+                telem = _compute_trace_telemetry(
+                    tr_s if isinstance(tr_s, pd.Series) else pd.Series(dtype=float),
+                    pct_window=pct_window,
+                    min_periods=min_periods,
+                )
+
+            explicit_sig = tr.get("signal")
+            if isinstance(explicit_sig, SignalState):
+                tr_sig = explicit_sig
+            else:
+                tr_sig = evaluate_trace_signal(
+                    indicator_id=indicator_id,
+                    trace_key=tr_key,
+                    raw_val=telem["raw_value"],
+                    pct_3y=telem["percentile_3y"],
+                    primary_signal=effective_signal,
+                    is_primary=is_prim,
+                )
+
+            sig_v = tr_sig.value
+            summary_entry = {
+                "key": tr_key,
+                "label": lbl_en,
+                "label_zh": lbl_zh,
+                "label_en": lbl_en,
+                "unit": tr_unit,
+                "color": tr_color,
+                "is_primary": is_prim,
+                **telem,
+                "signal": sig_v,
+                "signal_text": SIGNAL_TEXT_EN.get(sig_v, sig_v),
+                "signal_short": SIGNAL_SHORT_EN.get(sig_v, sig_v.upper()),
+            }
+            curve_summaries.append(summary_entry)
             built_traces.append(
                 {
-                    "key": str(tr.get("key", f"s{idx_tr+1}")),
-                    "label": lbl_en,
-                    "label_zh": lbl_zh,
-                    "label_en": lbl_en,
-                    "unit": tr_unit,
-                    "color": str(tr.get("color", "#38bdf8")),
+                    **summary_entry,
                     "values": aligned_vals,
                     "axis_spec": tr_axis,
                 }
             )
         if len(built_traces) >= 2:
             extra_payload["series_list"] = built_traces
+
+    if not curve_summaries:
+        lbl_zh_0, lbl_en_0 = get_single_curve_labels(indicator_id, name)
+        sig_v0 = effective_signal.value
+        curve_summaries = [
+            {
+                "key": "primary",
+                "label": lbl_en_0,
+                "label_zh": lbl_zh_0,
+                "label_en": lbl_en_0,
+                "unit": unit,
+                "color": "#38bdf8",
+                "is_primary": True,
+                "raw_value": raw,
+                "percentile_3y": pct_val,
+                "delta_7d": d7,
+                "delta_30d": d30,
+                "delta_90d": d90,
+                "delta_180d": d180,
+                "delta_250d": d250,
+                "delta_750d": d750,
+                "signal": sig_v0,
+                "signal_text": SIGNAL_TEXT_EN.get(sig_v0, sig_v0),
+                "signal_short": SIGNAL_SHORT_EN.get(sig_v0, sig_v0.upper()),
+            }
+        ]
+    extra_payload["curve_summaries"] = curve_summaries
 
     return IndicatorReading(
         indicator_id=indicator_id,

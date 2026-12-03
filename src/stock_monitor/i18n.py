@@ -48,6 +48,29 @@ SIGNAL_HINT_ZH: dict[str, str] = {
     "warmup": "历史样本预热中",
 }
 
+SIGNAL_SHORT_ZH: dict[str, str] = {
+    "bullish_entry": "积极入场",
+    "neutral_hold": "中性持有",
+    "warning": "风险预警",
+    "bearish_exit": "风控出场",
+    "warmup": "预热期",
+}
+
+SUB_SECTOR_ZH: dict[str, str] = {
+    "Electronics": "电子",
+    "Computers": "计算机",
+    "Communications": "通信",
+    "Media": "传媒",
+}
+
+OI_RESONANCE_ZH: dict[str, str] = {
+    "short_covering_bottom": "空头回补筑底（减仓反弹确认）",
+    "bullish_long_build": "多头增仓上攻（量价共振看多）",
+    "panic_short_build": "空头增仓杀跌（下跌未尽风控）",
+    "long_liquidation": "多头减仓回落（获利盘兑现）",
+    "neutral_equilibrium": "多空持仓均衡震荡",
+}
+
 MODULE_TITLES_ZH: dict[str, str] = {
     "broad_market": "模块一：大盘总量内部结构与估值锚",
     "smart_money": "模块二：股指/国债/商品期货与期权聪明钱雷达",
@@ -158,7 +181,9 @@ def _fmt_zh_reading(r: dict[str, Any]) -> str:
         return f"沪深300与30年国债期货40日相关性 {val_str}，是否股债双杀：{dk}（{hint}）。"
     if iid == "M3.17":
         subs = ex.get("sub_sector_shares_pct") or {}
-        return f"TMT四行业成交额占全A {val_str}（{pct_str}，{hint}；细分占比：{subs}）。"
+        sub_txt = " · ".join(f"{SUB_SECTOR_ZH.get(str(k), str(k))} {float(v):.1f}%" for k, v in subs.items() if isinstance(v, (int, float)))
+        sub_part = f"；细分占比：{sub_txt}" if sub_txt else ""
+        return f"TMT四行业成交额占全A {val_str}（{pct_str}，{hint}{sub_part}）。"
     if iid == "M4.24":
         dy_p = ex.get("dividend_yield_pct_3y")
         dy_p_str = f"（自身3Y分位 {dy_p:.0f}%）" if isinstance(dy_p, (int, float)) else ""
@@ -177,12 +202,178 @@ def _fmt_zh_reading(r: dict[str, Any]) -> str:
     return f"当前读数 {val_str}（{pct_str}，状态判定：{hint}）。"
 
 
+def _fmt_zh_context_note(r: dict[str, Any]) -> str:
+    """Return concise off-curve diagnostic context ONLY when extra non-plotted facts exist."""
+    iid = r.get("indicator_id", "")
+    ex = r.get("extra") or {}
+    if iid == "M1.08":
+        ef = ex.get("broad_etf_net_flow_yi")
+        return f"补充：宽基ETF份额单日净流向 {ef:+.1f}亿元" if isinstance(ef, (int, float)) else ""
+    if iid == "M1.11":
+        mb_yi = ex.get("margin_balance_yi")
+        obs = ex.get("margin_obs_date")
+        parts = []
+        if isinstance(mb_yi, (int, float)):
+            parts.append(f"全A融资总余额 {mb_yi:,.0f}亿元")
+        if obs:
+            parts.append(f"T-1披露日 {obs}")
+        return " · ".join(parts)
+    if iid == "M1.12":
+        act = ex.get("actual_turnover_tn")
+        is_p = bool(ex.get("is_intraday_projected"))
+        dyi = ex.get("delta_prev_yi")
+        vr5 = ex.get("vol_ratio_5d")
+        vr20 = ex.get("vol_ratio_20d")
+        parts = []
+        if is_p and isinstance(act, (int, float)):
+            parts.append(f"盘中已成交 {act:.2f}万亿（U型曲线折算）")
+        if isinstance(dyi, (int, float)):
+            parts.append(f"较前日 {dyi:+,.0f}亿元")
+        if isinstance(vr5, (int, float)) and isinstance(vr20, (int, float)):
+            parts.append(f"5D/20D均量比 {vr5:.2f}x / {vr20:.2f}x")
+        return " · ".join(parts)
+    if iid == "M2.11":
+        st = str(ex.get("resonance_state", "neutral_equilibrium"))
+        return f"三维共振定性：{OI_RESONANCE_ZH.get(st, st)}"
+    if iid == "M2.13":
+        return "⚠️ 触发股债双杀系统性警报！" if ex.get("is_double_kill") else "股债双杀监测：未触发"
+    if iid == "M3.17":
+        subs = ex.get("sub_sector_shares_pct") or {}
+        sub_txt = " · ".join(
+            f"{SUB_SECTOR_ZH.get(str(k), str(k))} {float(v):.1f}%"
+            for k, v in subs.items()
+            if isinstance(v, (int, float))
+        )
+        return f"四行业占全A：{sub_txt}" if sub_txt else ""
+    if iid == "M3.21":
+        ranked = ex.get("ranked_sub_sectors") or []
+        if ranked and isinstance(ranked[0], dict):
+            top = ranked[0]
+            nm = ASSET_NAMES_ZH.get(str(top.get("symbol", "")), str(top.get("name", "")))
+            qd = QUADRANT_ZH.get(str(top.get("quadrant", "")), str(top.get("quadrant", "")))
+            return f"领涨子赛道：{nm}（{qd} · 综合得分 {top.get('score', '--')}）"
+        return ""
+    if iid == "M3.24":
+        disp = ex.get("sub_sector_dispersion_20d_pct")
+        return f"子赛道20日收益离散度：{disp:.1f}%" if isinstance(disp, (int, float)) else ""
+    if iid == "M3.25":
+        tbal = ex.get("tech_margin_balance_yi")
+        div_f = ex.get("leverage_divergence")
+        obs = ex.get("margin_obs_date")
+        parts = []
+        if div_f:
+            parts.append("⚠️ 触发「价滞杠杆增」背离预警")
+        if isinstance(tbal, (int, float)):
+            parts.append(f"核心成分融资余额 {tbal:,.1f}亿元")
+        if obs:
+            parts.append(f"T-1披露日 {obs}")
+        return " · ".join(parts)
+    if iid == "M5.34":
+        reg_k = str(ex.get("regime", "balanced_barbell"))
+        return REGIME_SUMMARY_ZH.get(reg_k, "")
+    if iid == "M5.35":
+        corr = ex.get("equity_corr_20d")
+        vc = ex.get("active_tech_risk_contrib_pct")
+        if corr is not None and vc is not None:
+            return f"科技-红利20日相关性 ρ={corr} · 等资金1:1科技方差占比 {vc}%"
+    return ""
+
+
+def _localize_trace_item_zh(tr: dict[str, Any]) -> None:
+    tr["label"] = tr.get("label_zh", tr.get("label", ""))
+    if tr.get("unit") == "Tn":
+        tr["unit"] = "万亿"
+    elif tr.get("unit") == "yi":
+        tr["unit"] = "亿"
+    sig_k = str(tr.get("signal", "neutral_hold"))
+    tr["signal_text"] = SIGNAL_HINT_ZH.get(sig_k, sig_k)
+    tr["signal_short"] = SIGNAL_SHORT_ZH.get(sig_k, sig_k)
+    if isinstance(tr.get("axis_spec"), dict):
+        tr["axis_spec"] = localize_axis_spec_dict(tr["axis_spec"], "zh")
+        if tr["unit"] in ("万亿", "亿"):
+            tr["axis_spec"]["unit"] = tr["unit"]
+
+
+def _fmt_en_context_note(r: dict[str, Any]) -> str:
+    """Return concise English off-curve diagnostic context ONLY when extra non-plotted facts exist."""
+    iid = r.get("indicator_id", "")
+    ex = r.get("extra") or {}
+    if iid == "M1.08":
+        ef = ex.get("broad_etf_net_flow_yi")
+        return f"Broad ETF daily net flow {ef / 10.0:+.2f}B RMB" if isinstance(ef, (int, float)) else ""
+    if iid == "M1.11":
+        mb_yi = ex.get("margin_balance_yi")
+        obs = ex.get("margin_obs_date")
+        parts = []
+        if isinstance(mb_yi, (int, float)):
+            parts.append(f"All-A margin balance {mb_yi / 10.0:,.1f}B RMB")
+        if obs:
+            parts.append(f"T-1 {obs}")
+        return " · ".join(parts)
+    if iid == "M1.12":
+        act = ex.get("actual_turnover_tn")
+        is_p = bool(ex.get("is_intraday_projected"))
+        dyi = ex.get("delta_prev_yi")
+        vr5 = ex.get("vol_ratio_5d")
+        vr20 = ex.get("vol_ratio_20d")
+        parts = []
+        if is_p and isinstance(act, (int, float)):
+            parts.append(f"Intraday {act:.2f}T (U-curve projected)")
+        if isinstance(dyi, (int, float)):
+            parts.append(f"vs Prev {dyi / 10.0:+,.1f}B RMB")
+        if isinstance(vr5, (int, float)) and isinstance(vr20, (int, float)):
+            parts.append(f"5D/20D Vol Ratio {vr5:.2f}x / {vr20:.2f}x")
+        return " · ".join(parts)
+    if iid == "M2.11":
+        st = str(ex.get("resonance_state", "neutral_equilibrium")).replace("_", " ")
+        return f"3D OI-Price-Basis State: {st}"
+    if iid == "M2.13":
+        return "⚠️ Systemic stock-bond double-kill triggered!" if ex.get("is_double_kill") else "Stock-bond double-kill: Inactive"
+    if iid == "M3.17":
+        subs = ex.get("sub_sector_shares_pct") or {}
+        sub_txt = " · ".join(f"{k} {float(v):.1f}%" for k, v in subs.items() if isinstance(v, (int, float)))
+        return f"Sub-sector shares: {sub_txt}" if sub_txt else ""
+    if iid == "M3.21":
+        ranked = ex.get("ranked_sub_sectors") or []
+        if ranked and isinstance(ranked[0], dict):
+            top = ranked[0]
+            return f"Top leader: {top.get('name', '')} ({top.get('quadrant', '')} · Score {top.get('score', '--')})"
+        return ""
+    if iid == "M3.24":
+        disp = ex.get("sub_sector_dispersion_20d_pct")
+        return f"Sub-sector 20D dispersion: {disp:.1f}%" if isinstance(disp, (int, float)) else ""
+    if iid == "M3.25":
+        tbal = ex.get("tech_margin_balance_yi")
+        div_f = ex.get("leverage_divergence")
+        obs = ex.get("margin_obs_date")
+        parts = []
+        if div_f:
+            parts.append("⚠️ Price-Stall / Leverage-Surge Divergence!")
+        if isinstance(tbal, (int, float)):
+            parts.append(f"Tech margin balance {tbal / 10.0:,.1f}B RMB")
+        if obs:
+            parts.append(f"T-1 {obs}")
+        return " · ".join(parts)
+    if iid == "M5.34":
+        return str(r.get("interpretation") or "")
+    if iid == "M5.35":
+        corr = ex.get("equity_corr_20d")
+        vc = ex.get("active_tech_risk_contrib_pct")
+        if corr is not None and vc is not None:
+            return f"20D Tech-Div corr ρ={corr} · 1:1 equal-capital Tech variance share {vc}%"
+    return ""
+
+
 def localize_snapshot(snapshot: dict[str, Any], lang: str = "en") -> dict[str, Any]:
     """Return an English or Chinese localized deep copy of a cockpit snapshot dictionary."""
-    if lang != "zh":
-        return snapshot
-
     out = copy.deepcopy(snapshot)
+    if lang != "zh":
+        for mod in (out.get("modules") or {}).values():
+            for r in mod.get("readings") or []:
+                ex_r = r.get("extra")
+                if isinstance(ex_r, dict):
+                    ex_r["context_note"] = _fmt_en_context_note(r)
+        return out
     reg = str(out.get("recommended_regime", "balanced_barbell"))
     if reg in REGIME_SUMMARY_ZH:
         out["headline"] = REGIME_SUMMARY_ZH[reg]
@@ -211,15 +402,12 @@ def localize_snapshot(snapshot: dict[str, Any], lang: str = "en") -> dict[str, A
                 if isinstance(ex_r.get("series_list"), list):
                     for tr in ex_r["series_list"]:
                         if isinstance(tr, dict):
-                            tr["label"] = tr.get("label_zh", tr.get("label", ""))
-                            if tr.get("unit") == "Tn":
-                                tr["unit"] = "万亿"
-                            elif tr.get("unit") == "yi":
-                                tr["unit"] = "亿"
-                            if isinstance(tr.get("axis_spec"), dict):
-                                tr["axis_spec"] = localize_axis_spec_dict(tr["axis_spec"], "zh")
-                                if tr["unit"] in ("万亿", "亿"):
-                                    tr["axis_spec"]["unit"] = tr["unit"]
+                            _localize_trace_item_zh(tr)
+                if isinstance(ex_r.get("curve_summaries"), list):
+                    for cs in ex_r["curve_summaries"]:
+                        if isinstance(cs, dict):
+                            _localize_trace_item_zh(cs)
+                ex_r["context_note"] = _fmt_zh_context_note(r)
 
         for chk in mod.get("checklist") or []:
             rid = chk.get("rule_id", "")

@@ -113,9 +113,11 @@ def evaluate_smart_money_module(
         res_states = classify_oi_price_basis_resonance(im_df["spot_price"], oi_clean, im_basis)
         cur_state_str = str(res_states.iloc[-1])
         oi_chg_5d = 100.0 * (oi_clean / safe_denom(oi_clean.shift(5)) - 1.0)
+        px_chg_5d = 100.0 * (im_df["spot_price"].astype(float) / safe_denom(im_df["spot_price"].astype(float).shift(5)) - 1.0)
     else:
         cur_state_str = "neutral_equilibrium"
         oi_chg_5d = pd.Series(dtype=float)
+        px_chg_5d = pd.Series(dtype=float)
 
     if cur_state_str in {"short_covering_bottom", "bullish_long_build"}:
         oi_sig = SignalState.BULLISH_ENTRY
@@ -137,6 +139,11 @@ def evaluate_smart_money_module(
         signal=oi_sig,
         interpretation=oi_txt,
         extra={"resonance_state": cur_state_str},
+        sub_series=[
+            {"key": "oi_5d", "label_zh": "IM 5日持仓变动", "label_en": "IM 5D OI Chg", "unit": "%", "color": "#38bdf8", "series": oi_chg_5d},
+            {"key": "price_5d", "label_zh": "现货5日涨跌", "label_en": "Spot 5D Ret", "unit": "%", "color": "#f59e0b", "series": px_chg_5d},
+            {"key": "im_basis", "label_zh": "IM年化基差", "label_en": "IM Ann. Basis", "unit": "%", "color": "#a78bfa", "series": im_basis},
+        ],
     )
 
     # M2.12: Top-20 Member Net Short Ratio & Vol/OI Speculation

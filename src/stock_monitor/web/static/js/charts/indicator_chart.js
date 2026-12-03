@@ -1,10 +1,12 @@
 /**
- * Multi-Series & Semantic-Y Interactive Indicator Chart (`indicator_chart.js`)
- * =============================================================================
+ * Multi-Series, Additive-Toggle & Per-Curve Telemetry Indicator Chart (`indicator_chart.js`)
+ * ==========================================================================================
  * Renders every indicator card (compact mode) and its full-page zoomed view (modal mode) with:
  *   1. Physical semantic Y-axis ticks & threshold/zero/pivot reference lines (`axis_scale.js`)
- *   2. Multi-series overlay (`[全部 / All]` shared-Y or dual Left/Right Y-axes) + clickable switcher pills
- *   3. One-click `⛶ 放大 / Zoom` button + double-click shortcut opening `#chart-zoom-modal`
+ *   2. Additive/subtractive multi-curve selector (`[全部]` + click curve A + click curve B -> overlay A+B;
+ *      click active curve again -> remove; deselect last -> restore `[全部]`)
+ *   3. Aligned tabular Per-Curve Readout Breakdown below the chart (Name, Reading, Window Δ, 3Y Pct, State)
+ *   4. One-click `⛶ 放大 / Zoom` button + double-click shortcut opening `#chart-zoom-modal`
  */
 
 import { computeSemanticAxis, formatAxisTick } from "../axis_scale.js";
@@ -12,8 +14,8 @@ import { mountInteractiveChart, nearestIndexOnX } from "../chart_engine.js";
 import { openChartModal } from "../chart_modal.js";
 import { el, fmtNum, fmtSigned, resolveSessionDate, signalColor, svgEl } from "../dom.js";
 
-// Persist user-selected sub-series pill per indicator across lookback / lang switches
-const selectedTraceByIndicator = new Map();
+// Persist user-selected subset of curve keys per indicator (`Set<string>` when filtered; absent = ALL)
+const selectedTracesByIndicator = new Map();
 
 function refToneColor(tone) {
   if (tone === "bull") return "#10b981";
@@ -22,16 +24,78 @@ function refToneColor(tone) {
   return "#475569";
 }
 
+function fmtCurveMetric(val, unit = "") {
+  if (val === null || val === undefined || Number.isNaN(Number(val))) return "—";
+  const num = Number(val);
+  const absN = Math.abs(num);
+  const dec = absN >= 1000 ? 0 : 2;
+  const numStr = fmtNum(num, dec);
+  if (!unit) return numStr;
+  const tightUnits = new Set(["%", "x", "z", "万亿", "亿"]);
+  return tightUnits.has(unit) ? `${numStr}${unit}` : `${numStr} ${unit}`;
+}
+
+function fmtCurveDelta(val) {
+  if (val === null || val === undefined || Number.isNaN(Number(val))) return "—";
+  const num = Number(val);
+  const dec = Math.abs(num) >= 1000 ? 0 : 2;
+  return fmtSigned(num, dec);
+}
+
+function pickWindowDelta(summaryItem, slicedValues, effWin) {
+  if (summaryItem) {
+    const keyMap = {
+      7: "delta_7d",
+      30: "delta_30d",
+      90: "delta_90d",
+      180: "delta_180d",
+      250: "delta_250d",
+      750: "delta_750d",
+    };
+    const dk = keyMap[effWin] || "delta_30d";
+    if (summaryItem[dk] !== undefined && summaryItem[dk] !== null) {
+      return Number(summaryItem[dk]);
+    }
+  }
+  if (Array.isArray(slicedValues)) {
+    const finite = slicedValues.filter((v) => v !== null && v !== undefined && Number.isFinite(Number(v))).map(Number);
+    if (finite.length >= 2) {
+      return finite[finite.length - 1] - finite[0];
+    }
+  }
+  return null;
+}
+
+function toggleTraceSelection(indicatorId, clickedKey, allKeys) {
+  const cur = selectedTracesByIndicator.get(indicatorId);
+  if (!cur || cur.size === 0) {
+    selectedTracesByIndicator.set(indicatorId, new Set([clickedKey]));
+    return;
+  }
+  const next = new Set(cur);
+  if (next.has(clickedKey)) {
+    next.delete(clickedKey);
+  } else {
+    next.add(clickedKey);
+  }
+  if (next.size === 0 || next.size >= allKeys.length) {
+    selectedTracesByIndicator.delete(indicatorId);
+  } else {
+    selectedTracesByIndicator.set(indicatorId, next);
+  }
+}
+
 function sliceTraces(reading, win, fallbackValues, fallbackDates) {
   const ex = reading.extra || {};
   const allDates = ex.history_dates || fallbackDates || [];
   const allPrimary = ex.history_values || fallbackValues || [];
+  const csFirst = Array.isArray(ex.curve_summaries) && ex.curve_summaries[0] ? ex.curve_summaries[0] : null;
   const rawTraces = Array.isArray(ex.series_list) && ex.series_list.length >= 2
     ? ex.series_list
     : [
         {
-          key: "primary",
-          label: reading.name,
+          key: csFirst ? csFirst.key : "primary",
+          label: csFirst ? csFirst.label : reading.name,
           unit: reading.unit || "",
           color: signalColor(reading.signal),
           values: allPrimary,
@@ -48,9 +112,137 @@ function sliceTraces(reading, win, fallbackValues, fallbackDates) {
     unit: t.unit ?? reading.unit ?? "",
     color: idx === 0 && rawTraces.length === 1 ? signalColor(reading.signal) : (t.color || "#38bdf8"),
     values: (t.values || []).slice(startIdx),
+    rawSource: t,
     axisSpec: t.axis_spec || ex.axis_spec || { mode: "level_band", unit: t.unit || "", min_span: 1.0 },
   }));
   return { dates, traces };
+}
+
+function buildCurveReadoutItems(reading, traces, effWin, L) {
+  const ex = reading.extra || {};
+  const csMap = new Map();
+  if (Array.isArray(ex.curve_summaries)) {
+    ex.curve_summaries.forEach((c) => {
+      if (c && c.key) csMap.set(c.key, c);
+    });
+  }
+  const sigHints = L.signalHints || {};
+  const sigShorts = L.signals || {};
+
+  return traces.map((tr, idx) => {
+    const cs = csMap.get(tr.key) || (idx === 0 && ex.curve_summaries && ex.curve_summaries[0]) || tr.rawSource || {};
+    const finiteVals = tr.values.filter((v) => v !== null && v !== undefined && Number.isFinite(Number(v))).map(Number);
+    const fallbackLast = finiteVals.length ? finiteVals[finiteVals.length - 1] : (idx === 0 ? reading.raw_value : null);
+    const rawVal = cs.raw_value !== undefined && cs.raw_value !== null ? cs.raw_value : fallbackLast;
+    const pct3y = cs.percentile_3y !== undefined && cs.percentile_3y !== null
+      ? cs.percentile_3y
+      : (idx === 0 ? reading.percentile_3y : null);
+    const sig = cs.signal || (idx === 0 ? reading.signal : "neutral_hold") || "neutral_hold";
+    const sigText = cs.signal_text || sigHints[sig] || sigShorts[sig] || sig;
+    const deltaVal = pickWindowDelta(cs, tr.values, effWin);
+
+    return {
+      key: tr.key,
+      label: cs.label || tr.label,
+      unit: cs.unit ?? tr.unit ?? "",
+      color: tr.color,
+      rawVal,
+      deltaVal,
+      pct3y,
+      signal: sig,
+      signalText: sigText,
+    };
+  });
+}
+
+function renderCurveBreakdownPanel(reading, traces, activeSet, effWin, L, onToggleCurve) {
+  const wrap = el("div", "ind-curve-breakdown");
+  const table = el("div", "ind-curve-table");
+
+  const thead = el("div", "ind-curve-thead");
+  thead.appendChild(el("span", "ind-ch-name", L.curveColName || "曲线"));
+  thead.appendChild(el("span", "ind-ch-num", L.curveColVal || "当前读数"));
+  thead.appendChild(el("span", "ind-ch-num", L.curveColDeltaFmt ? L.curveColDeltaFmt(effWin) : `${effWin}D变动`));
+  thead.appendChild(el("span", "ind-ch-pct", L.curveColPct || "3年分位"));
+  thead.appendChild(el("span", "ind-ch-state", L.curveColState || "状态判定"));
+  table.appendChild(thead);
+
+  const tbody = el("div", "ind-curve-body");
+  const items = buildCurveReadoutItems(reading, traces, effWin, L);
+  const hasMulti = traces.length >= 2;
+
+  items.forEach((item) => {
+    const isSelected = !activeSet || activeSet.has(item.key);
+    let rowCls = "ind-curve-row";
+    if (activeSet) {
+      rowCls += isSelected ? " is-selected" : " is-dimmed";
+    }
+    const row = el("div", rowCls);
+    if (hasMulti && typeof onToggleCurve === "function") {
+      row.classList.add("is-interactive");
+      row.setAttribute("title", L.seriesMultiHint || "");
+      row.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        onToggleCurve(item.key);
+      });
+    }
+
+    // 1. Curve Color Dot + Name
+    const nameCell = el("span", "ind-c-name");
+    const dot = el("span", "series-pill-dot");
+    dot.style.backgroundColor = item.color;
+    nameCell.appendChild(dot);
+    const nameTxt = el("span", "ind-c-label", item.label);
+    nameTxt.setAttribute("title", item.label);
+    nameCell.appendChild(nameTxt);
+    row.appendChild(nameCell);
+
+    // 2. Current Reading
+    row.appendChild(el("span", "ind-c-val", fmtCurveMetric(item.rawVal, item.unit)));
+
+    // 3. Window Delta
+    const dStr = fmtCurveDelta(item.deltaVal);
+    const dCell = el("span", "ind-c-delta", dStr);
+    if (item.deltaVal !== null && item.deltaVal !== undefined && !Number.isNaN(Number(item.deltaVal)) && Number(item.deltaVal) !== 0) {
+      dCell.classList.add(Number(item.deltaVal) > 0 ? "delta-pos" : "delta-neg");
+    }
+    row.appendChild(dCell);
+
+    // 4. 3Y Percentile + Mini Bar
+    const pctCell = el("span", "ind-c-pct");
+    const hasPct = item.pct3y !== null && item.pct3y !== undefined && !Number.isNaN(Number(item.pct3y));
+    if (hasPct) {
+      const pNum = Math.max(0, Math.min(100, Number(item.pct3y)));
+      const bar = el("span", "pct-mini-bar");
+      const fill = el("span", "pct-mini-fill");
+      fill.style.width = `${Math.max(4, Math.round(pNum))}%`;
+      fill.style.backgroundColor = item.color;
+      bar.appendChild(fill);
+      pctCell.appendChild(bar);
+      pctCell.appendChild(el("span", "pct-mini-txt", `${fmtNum(pNum, 0)}%`));
+    } else {
+      pctCell.appendChild(el("span", "pct-mini-txt", "—"));
+    }
+    row.appendChild(pctCell);
+
+    // 5. State Judgment Badge
+    const stateCell = el("span", "ind-c-state");
+    const badge = el("span", `curve-state-pill pill-${item.signal}`, item.signalText);
+    badge.setAttribute("title", item.signalText);
+    stateCell.appendChild(badge);
+    row.appendChild(stateCell);
+
+    tbody.appendChild(row);
+  });
+
+  table.appendChild(tbody);
+  wrap.appendChild(table);
+
+  const note = (reading.extra && reading.extra.context_note) ? String(reading.extra.context_note).trim() : "";
+  if (note) {
+    wrap.appendChild(el("div", "ind-context-note", note));
+  }
+  return wrap;
 }
 
 export function renderIndicatorStage(stageHost, reading, ctx, opts = {}) {
@@ -71,39 +263,56 @@ export function renderIndicatorStage(stageHost, reading, ctx, opts = {}) {
     lbl.textContent = L.livePointSnap || "● Live point-in-time feed";
     svg.appendChild(lbl);
     stageHost.appendChild(svg);
+    stageHost.appendChild(renderCurveBreakdownPanel(reading, traces, null, effWin, L, null));
     return;
   }
 
+  const allKeys = traces.map((t) => t.key);
   const hasMulti = traces.length >= 2;
-  let activeKey = selectedTraceByIndicator.get(reading.indicator_id) || "all";
-  if (activeKey !== "all" && !traces.some((t) => t.key === activeKey)) {
-    activeKey = "all";
+  let activeSet = null;
+  if (hasMulti && selectedTracesByIndicator.has(reading.indicator_id)) {
+    const stored = selectedTracesByIndicator.get(reading.indicator_id);
+    const valid = Array.from(stored).filter((k) => allKeys.includes(k));
+    if (valid.length > 0 && valid.length < allKeys.length) {
+      activeSet = new Set(valid);
+    } else {
+      selectedTracesByIndicator.delete(reading.indicator_id);
+    }
   }
 
-  // Toolbar: sub-series switcher pills (left) + Zoom button (right, when not already in modal)
+  const handleToggleKey = (key) => {
+    toggleTraceSelection(reading.indicator_id, key, allKeys);
+    renderIndicatorStage(stageHost, reading, ctx, opts);
+  };
+
+  // Toolbar: additive/subtractive curve pills (left) + Zoom button (right, when not already in modal)
   const toolbar = el("div", "ind-chart-toolbar");
   const pillGroup = el("div", "ind-series-pills");
   if (hasMulti) {
-    const allBtn = el("button", activeKey === "all" ? "series-pill active" : "series-pill", L.seriesAll || "全部");
+    const allBtn = el("button", !activeSet ? "series-pill active" : "series-pill", L.seriesAll || "全部");
     allBtn.type = "button";
     allBtn.addEventListener("click", (ev) => {
       ev.stopPropagation();
-      selectedTraceByIndicator.set(reading.indicator_id, "all");
+      selectedTracesByIndicator.delete(reading.indicator_id);
       renderIndicatorStage(stageHost, reading, ctx, opts);
     });
     pillGroup.appendChild(allBtn);
 
     traces.forEach((tr) => {
-      const btn = el("button", activeKey === tr.key ? "series-pill active" : "series-pill");
+      const isOn = activeSet ? activeSet.has(tr.key) : false;
+      const cls = activeSet
+        ? (isOn ? "series-pill active" : "series-pill is-muted")
+        : "series-pill";
+      const btn = el("button", cls);
       btn.type = "button";
+      btn.setAttribute("title", L.seriesMultiHint || "");
       const dot = el("span", "series-pill-dot");
       dot.style.backgroundColor = tr.color;
       btn.appendChild(dot);
       btn.appendChild(el("span", "", tr.label));
       btn.addEventListener("click", (ev) => {
         ev.stopPropagation();
-        selectedTraceByIndicator.set(reading.indicator_id, tr.key);
-        renderIndicatorStage(stageHost, reading, ctx, opts);
+        handleToggleKey(tr.key);
       });
       pillGroup.appendChild(btn);
     });
@@ -119,20 +328,23 @@ export function renderIndicatorStage(stageHost, reading, ctx, opts = {}) {
     zoomBtn.setAttribute("title", L.zoomHint || "全屏放大查看完整刻度与多线细节");
     zoomBtn.addEventListener("click", (ev) => {
       ev.stopPropagation();
-      openIndicatorZoomModal(reading, ctx);
+      openIndicatorZoomModal(reading, ctx, () => renderIndicatorStage(stageHost, reading, ctx, opts));
     });
     toolbar.appendChild(zoomBtn);
   }
   stageHost.appendChild(toolbar);
 
-  const visibleTraces = activeKey === "all" ? traces : traces.filter((t) => t.key === activeKey);
+  const visibleTraces = activeSet ? traces.filter((t) => activeSet.has(t.key)) : traces;
   const primaryUnit = visibleTraces[0].unit;
   const hasRightAxis = visibleTraces.length > 1 && visibleTraces.some((t) => t.unit !== primaryUnit);
 
   const mDims = opts.modalDims || null;
-  const W = expanded ? (mDims ? mDims.width : 1320) : 336;
-  const H = expanded ? (mDims ? mDims.height : 660) : 96;
-  const PAD_L = expanded ? 64 : 40;
+  const footerReserve = expanded && mDims && mDims.stageMeasured
+    ? Math.min(132, 36 + traces.length * 24)
+    : 0;
+  const W = expanded ? (mDims ? mDims.width : 1320) : 380;
+  const H = expanded ? Math.max(420, (mDims ? mDims.height : 660) - footerReserve) : 96;
+  const PAD_L = expanded ? 64 : 42;
   const PAD_R = hasRightAxis ? (expanded ? 64 : 38) : (expanded ? 28 : 8);
   const PAD_T = expanded ? 20 : 8;
   const PAD_B = expanded ? 34 : 10;
@@ -143,7 +355,8 @@ export function renderIndicatorStage(stageHost, reading, ctx, opts = {}) {
   const rightTraces = hasRightAxis ? visibleTraces.filter((t) => t.unit !== primaryUnit) : [];
 
   const leftValues = leftTraces.flatMap((t) => t.values);
-  const leftSpec = visibleTraces.length === 1 ? visibleTraces[0].axisSpec : (ex.axis_spec || visibleTraces[0].axisSpec);
+  const leftBase = leftTraces[0] || visibleTraces[0];
+  const leftSpec = (leftBase && leftBase.axisSpec) || ex.axis_spec || { mode: "level_band", unit: primaryUnit, min_span: 1.0 };
   const leftAxis = computeSemanticAxis(leftValues, leftSpec, { tickCount: expanded ? 5 : 3 });
 
   const rightAxis = rightTraces.length
@@ -160,7 +373,9 @@ export function renderIndicatorStage(stageHost, reading, ctx, opts = {}) {
 
   const svgContainer = el("div", expanded ? "ind-svg-expanded" : "ind-svg-compact");
   if (!expanded) {
-    svgContainer.addEventListener("dblclick", () => openIndicatorZoomModal(reading, ctx));
+    svgContainer.addEventListener("dblclick", () =>
+      openIndicatorZoomModal(reading, ctx, () => renderIndicatorStage(stageHost, reading, ctx, opts))
+    );
   }
   stageHost.appendChild(svgContainer);
 
@@ -176,6 +391,8 @@ export function renderIndicatorStage(stageHost, reading, ctx, opts = {}) {
     return { tr, useRight, pts };
   });
 
+  const activeSelectionKey = activeSet ? Array.from(activeSet).sort().join("+") : "all";
+
   mountInteractiveChart(svgContainer, {
     width: W,
     height: H,
@@ -185,7 +402,6 @@ export function renderIndicatorStage(stageHost, reading, ctx, opts = {}) {
     padBottom: PAD_B,
 
     draw({ bgLayer, dataLayer }) {
-      // 1. Horizontal grid & Left Y-axis tick labels
       leftAxis.ticks.forEach((tv) => {
         const y = syLeft(tv);
         bgLayer.appendChild(svgEl("line", {
@@ -208,7 +424,6 @@ export function renderIndicatorStage(stageHost, reading, ctx, opts = {}) {
         bgLayer.appendChild(lbl);
       });
 
-      // 2. Optional Right Y-axis tick labels (when mixed-unit [All] mode is active)
       if (rightAxis && rightTraces.length) {
         rightAxis.ticks.forEach((tv) => {
           const y = syRight(tv);
@@ -225,7 +440,6 @@ export function renderIndicatorStage(stageHost, reading, ctx, opts = {}) {
         });
       }
 
-      // 3. Semantic reference / equilibrium / threshold lines
       leftAxis.refLines.forEach((rl) => {
         const ry = syLeft(rl.value);
         const rCol = refToneColor(rl.tone);
@@ -251,7 +465,6 @@ export function renderIndicatorStage(stageHost, reading, ctx, opts = {}) {
         }
       });
 
-      // 4. X-axis date ticks in expanded fullscreen mode
       if (expanded && dates.length >= 2) {
         const xTicks = [0, Math.floor((dates.length - 1) * 0.25), Math.floor((dates.length - 1) * 0.5), Math.floor((dates.length - 1) * 0.75), dates.length - 1];
         Array.from(new Set(xTicks)).forEach((ti) => {
@@ -268,10 +481,9 @@ export function renderIndicatorStage(stageHost, reading, ctx, opts = {}) {
         });
       }
 
-      // 5. Series curves (area fill when solo; crisp multi-line overlay when multi)
       traceCoords.forEach(({ tr, useRight, pts }, tIdx) => {
         if (pts.length < 2) return;
-        const col = visibleTraces.length === 1 && activeKey === "all" ? signalColor(reading.signal) : tr.color;
+        const col = visibleTraces.length === 1 && !activeSet ? signalColor(reading.signal) : tr.color;
         if (visibleTraces.length === 1) {
           const baseLineY = leftAxis.pivot !== null && leftAxis.pivot >= leftAxis.min && leftAxis.pivot <= leftAxis.max
             ? syLeft(leftAxis.pivot)
@@ -314,7 +526,7 @@ export function renderIndicatorStage(stageHost, reading, ctx, opts = {}) {
       return { ptIdx };
     },
 
-    hitKey: (hit) => `${activeKey}:${hit.ptIdx}`,
+    hitKey: (hit) => `${activeSelectionKey}:${hit.ptIdx}`,
 
     describeHit(hit, isPinned) {
       const idx = hit.ptIdx;
@@ -331,8 +543,7 @@ export function renderIndicatorStage(stageHost, reading, ctx, opts = {}) {
       traceCoords.forEach(({ tr }) => {
         const v = tr.values[idx];
         if (v !== null && v !== undefined && Number.isFinite(Number(v))) {
-          const u = tr.unit ? ` ${tr.unit}` : "";
-          rows.push([tr.label, `${fmtNum(v, 2)}${u}`]);
+          rows.push([tr.label, fmtCurveMetric(v, tr.unit)]);
         }
       });
       if (traceCoords.length === 1) {
@@ -340,8 +551,7 @@ export function renderIndicatorStage(stageHost, reading, ctx, opts = {}) {
         const vals = traceCoords[0].tr.values.filter((v) => v !== null && v !== undefined && Number.isFinite(Number(v)));
         if (vals.length && idx !== count - 1 && curRaw !== null && curRaw !== undefined && Number.isFinite(Number(curRaw))) {
           const diff = vals[vals.length - 1] - Number(curRaw);
-          const u = traceCoords[0].tr.unit ? ` ${traceCoords[0].tr.unit}` : "";
-          rows.push([L.sparkVsLatestLbl, `${fmtSigned(diff, 2)}${u}`]);
+          rows.push([L.sparkVsLatestLbl, `${fmtSigned(diff, 2)}${traceCoords[0].tr.unit ? " " + traceCoords[0].tr.unit : ""}`]);
         }
       }
 
@@ -355,16 +565,17 @@ export function renderIndicatorStage(stageHost, reading, ctx, opts = {}) {
       };
     },
   });
+
+  // Render structured Per-Curve Readout Breakdown directly below the chart
+  stageHost.appendChild(renderCurveBreakdownPanel(reading, traces, activeSet, effWin, L, handleToggleKey));
 }
 
-export function openIndicatorZoomModal(reading, ctx) {
+export function openIndicatorZoomModal(reading, ctx, onSyncCard = null) {
   const { L } = ctx;
-  const valTxt = reading.raw_value !== null && reading.raw_value !== undefined
-    ? `${fmtNum(reading.raw_value, 2)} ${reading.unit || ""}`
-    : "";
+  const note = (reading.extra && reading.extra.context_note) ? String(reading.extra.context_note) : (L.seriesMultiHint || "");
   openChartModal({
     title: `[${reading.indicator_id}] ${reading.name}`,
-    subtitle: valTxt ? `${L.sparkValueLbl || "Value"}: ${valTxt}  |  ${reading.interpretation || ""}` : (reading.interpretation || ""),
+    subtitle: note,
     docHref: `/guide#${encodeURIComponent(reading.indicator_id)}`,
     initialWin: ctx.lookbackWin || 30,
     showWindowSelector: true,
@@ -376,6 +587,9 @@ export function openIndicatorZoomModal(reading, ctx) {
         { ...ctx, lookbackWin: modalWin },
         { expanded: true, winOverride: modalWin, modalDims }
       );
+      if (typeof onSyncCard === "function") {
+        onSyncCard();
+      }
     },
   });
 }

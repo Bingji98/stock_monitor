@@ -423,6 +423,98 @@
   font-weight: 600;
 }
 
+.series-pill.is-muted { opacity: 0.46; border-style: dashed; }
+
+/* --- Per-Curve Telemetry Table Below Chart --- */
+.ind-curve-breakdown {
+  margin-top: 0.38rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.28rem;
+}
+
+.ind-curve-table {
+  background: rgba(9, 14, 26, 0.62);
+  border: 1px solid rgba(51, 65, 85, 0.72);
+  border-radius: 7px;
+  overflow-x: auto;
+}
+
+.ind-curve-thead, .ind-curve-row {
+  display: grid;
+  grid-template-columns: minmax(90px, 1.3fr) minmax(66px, 0.88fr) minmax(56px, 0.72fr) minmax(70px, 0.92fr) minmax(112px, 1.38fr);
+  align-items: center;
+  gap: 0.36rem;
+  padding: 0.26rem 0.5rem;
+}
+
+.ind-curve-thead {
+  font-size: 0.65rem;
+  font-weight: 600;
+  color: #64748b;
+  background: rgba(15, 23, 42, 0.82);
+  border-bottom: 1px solid rgba(30, 41, 59, 0.95);
+  white-space: nowrap;
+}
+
+.ind-ch-num, .ind-ch-pct, .ind-ch-state, .ind-c-state { text-align: right; min-width: 0; }
+
+.ind-curve-row {
+  font-size: 0.73rem;
+  border-top: 1px solid rgba(30, 41, 59, 0.55);
+  transition: background 0.12s ease, opacity 0.14s ease;
+}
+
+.ind-curve-row:first-child { border-top: none; }
+.ind-curve-row.is-interactive { cursor: pointer; }
+.ind-curve-row.is-interactive:hover { background: rgba(56, 189, 248, 0.08); }
+.ind-curve-row.is-selected { background: rgba(56, 189, 248, 0.11); box-shadow: inset 2.5px 0 0 #38bdf8; }
+.ind-curve-row.is-dimmed { opacity: 0.44; }
+
+.ind-c-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.32rem;
+  min-width: 0;
+  color: #e2e8f0;
+  font-weight: 600;
+}
+
+.ind-c-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.ind-c-val, .ind-c-delta, .pct-mini-txt {
+  font-variant-numeric: tabular-nums;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  white-space: nowrap;
+}
+
+.ind-c-val { text-align: right; font-weight: 700; color: #f8fafc; }
+.ind-c-delta { text-align: right; color: #94a3b8; font-size: 0.7rem; }
+.ind-c-delta.delta-pos { color: #cbd5e1; }
+.ind-c-delta.delta-neg { color: #94a3b8; }
+
+.ind-c-pct { display: inline-flex; align-items: center; justify-content: flex-end; gap: 0.28rem; }
+.pct-mini-bar { width: 26px; height: 4.5px; background: #1e293b; border-radius: 999px; overflow: hidden; display: inline-block; flex-shrink: 0; }
+.pct-mini-fill { display: block; height: 100%; border-radius: 999px; }
+.pct-mini-txt { font-size: 0.69rem; color: #cbd5e1; min-width: 26px; text-align: right; }
+
+.curve-state-pill {
+  display: inline-block;
+  max-width: 100%;
+  padding: 0.1rem 0.38rem;
+  border-radius: 4px;
+  font-size: 0.66rem;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ind-context-note { font-size: 0.72rem; color: #94a3b8; line-height: 1.38; padding: 0.06rem 0.16rem 0; }
+.chart-zoom-stage .ind-curve-thead, .chart-zoom-stage .ind-curve-row { font-size: 0.8rem; padding: 0.32rem 0.75rem; }
+.chart-zoom-stage .curve-state-pill { font-size: 0.74rem; }
+
 .series-pill-dot {
   width: 6px;
   height: 6px;
