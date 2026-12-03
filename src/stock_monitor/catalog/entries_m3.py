@@ -14,36 +14,38 @@ ENTRIES_M3: tuple[IndicatorDocSpec, ...] = (
         polarity="sweet_spot",
         unit="%",
         name=BiText(
-            zh="TMT四行业总成交额占比 & 细分拥挤度红绿灯",
-            en="TMT 4-Sector Total Turnover Share & Sub-Sector Crowding Traffic Light",
+            zh="TMT与泛科技成交额占比 & 细分拥挤度红绿灯",
+            en="TMT & Broad-Tech Turnover Share & Sub-Sector Crowding Traffic Light",
         ),
         tagline=BiText(
-            zh="A股硬科技交易的“第一逃顶铁律”——当电子+通信+计算机+传媒吸走全市场近四成资金时，防踩踏红灯亮起！",
-            en="Primary A-share Tech crowding guardrail: when TMT absorbs >{tmt_crowding_red_pct}% of All-A liquidity, reversal risk spikes.",
+            zh="以经验校准的 TMT 四行业 38.5% 红灯线为主轴，同步叠加快捷切换的「泛科技全口径占比（含新能源 399808 + 恒科ETF 513180）」。",
+            en="Preserves the empirically calibrated {tmt_crowding_red_pct}% TMT 4-sector red line while overlaying Broad-Tech (incl. CSI New Energy & HK Tech ETF) share.",
         ),
         data_source=BiText(
-            zh="中证/申万电子(399811)、通信(000994)、计算机(信息减电子互斥口径)、传媒(399971)成交额 ÷ 中证全指(000985)成交额",
-            en="Mutually-exclusive Electronics, Communications, Computers & Media daily turnover divided by All-A (000985.CSI) turnover",
+            zh="中证/申万电子、通信(000994)、计算机(000993信息减电子互斥口径)、传媒(399971) + 中证新能源(399808) + 恒生科技ETF(513180)成交额 ÷ 中证全指(000985)成交额",
+            en="Mutually-exclusive TMT (Elec/Comm/Comp/Media) plus CSI New Energy (399808.SZ) & Hang Seng Tech ETF (513180.SH) daily turnover divided by All-A (000985.CSI)",
         ),
         meaning=BiText(
             zh=(
-                "A股历史反复验证（2015互联网+、2019半导体、2023上半年ChatGPT、2024-2026算力与芯片行情）："
-                "当 **TMT 四大行业合计成交额占全 A 比例突破 {tmt_crowding_red_pct}%~42%** 时，意味着场内潜在跟风买盘已悉数进场（筹码边际买方枯竭），稍有风吹草动就会引发剧烈踩踏回调并切换至红利防守。"
-                "反之当占比跌破 **{tmt_crowding_ice_pct}%** 时，科技板块无人问津，是极高赔率的左侧潜伏区。"
+                "A股历史反复验证（2015互联网+、2019半导体、2023 ChatGPT、2024-2026算力与AI行情）："
+                "当 **TMT 四大行业合计成交额占全 A 比例突破 {tmt_crowding_red_pct}%~42%** 时，意味着场内跟风买盘已悉数进场，极易引发剧烈踩踏回调。"
+                "为防止新增新能源与恒科成交额污染 38.5% 经典阈值，系统严格保留 `TMT占比` 为主判定曲线，并新增 `泛科技占比（TMT + 中证新能源 + 恒科ETF）` 供全景吸金强度对比。"
             ),
             en=(
-                "Across every major A-share tech cycle, whenever combined TMT turnover exceeds {tmt_crowding_red_pct}%–42% of the entire market, "
-                "marginal buyers are exhausted and sharp mean-reverting drawdowns follow. Conversely, readings below {tmt_crowding_ice_pct}% mark washed-out accumulation zones."
+                "Whenever combined TMT turnover exceeds {tmt_crowding_red_pct}%–42% of All-A, marginal buyers are exhausted. "
+                "To keep the empirical {tmt_crowding_red_pct}% red line exact, TMT Share remains the primary trigger trace while Broad Tech Share (adding CSI New Energy + HK Tech ETF) tracks full-spectrum growth liquidity."
             ),
         ),
         formula=BiText(
             zh=(
                 "TMT_Share_t (%) = 100 × (Amt_Elec + Amt_Comm + Amt_Comp + Amt_Media)_t / Amt_AllA_t\n"
-                "• 非线性打分算子 score_crowding_regime_0_100：冰点区(<15%分位)给逆向高分，主升舒适区(30%~82%分位)顺势给高分，>={sector_crowding_red_percentile}%分位强制红灯扣分！"
+                "Broad_Tech_Share_t (%) = 100 × (Amt_TMT + Amt_399808 + Amt_513180)_t / Amt_AllA_t\n"
+                "• 非线性打分算子 score_crowding_regime_0_100：冰点区(<15%分位)逆向加分，主升舒适区(30%~82%分位)顺势加分，>={sector_crowding_red_percentile}%分位强制红灯扣分！"
             ),
             en=(
                 "TMT_Share_t (%) = 100 × (Amt_Elec + Amt_Comm + Amt_Comp + Amt_Media)_t / Amt_AllA_t\n"
-                "• Non-linear regime scorer rewards both contrarian ice bottoms (<15th pct) and healthy trends (30th–82nd pct), while penalizing >={sector_crowding_red_percentile}th pct euphoria."
+                "Broad_Tech_Share_t (%) = 100 × (Amt_TMT + Amt_399808 + Amt_513180)_t / Amt_AllA_t\n"
+                "• Non-linear regime scorer rewards contrarian ice bottoms (<15th pct) and healthy trends (30th–82nd pct), while penalizing >={sector_crowding_red_percentile}th pct euphoria."
             ),
         ),
         signals=SignalPlaybook(
@@ -72,35 +74,35 @@ ENTRIES_M3: tuple[IndicatorDocSpec, ...] = (
         polarity="momentum_up",
         unit="%",
         name=BiText(
-            zh="硬科技子赛道内部 MA20/MA60 宽度 & 缩圈背离",
-            en="Hard Tech Sub-Sector Internal MA20/MA60 Breadth & Narrow-Leadership Divergence",
+            zh="TMT全市场与七大科技赛道内部 MA20/MA60 宽度 & 缩圈背离",
+            en="TMT All-Market & 7-Track Internal MA20/MA60 Breadth & Narrow-Leadership Divergence",
         ),
         tagline=BiText(
-            zh="监测「算力基建 / 国产替代 / 半导体」内部是百花齐放，还是只剩一两只大票硬撑指数的“缩圈末期”。",
-            en="Checks whether Computing, Domestic Sub, and Semiconductor rallies have broad constituent participation or narrow mega-cap divergence.",
+            zh="同步观测全市场 TMT 宽度与七大核心赛道（60只A股龙头 + 10只港股恒科权重）内部是百花齐放，还是仅靠个别权重硬撑指数。",
+            en="Monitors both broad TMT MA20/MA60 breadth and 7-track constituent participation to catch narrow mega-cap divergence early.",
         ),
         data_source=BiText(
-            zh="TMT四行业（电子/通信/计算机/传媒）MA20/MA60宽度均值 + 三大零重叠硬科技篮子内部缩圈背离检测",
-            en="TMT 4-sector mean % above MA20/MA60 + Narrow-leadership divergence across Computing, Domestic Sub & Semiconductor baskets",
+            zh="TMT四行业全市场 MA20/MA60 宽度均值 + 七大零重叠科技赛道（算力/国产替代/半导体/AI软件/机器人智驾/新能源/港股恒科）内部宽度与缩圈检测",
+            en="TMT 4-sector mean % above MA20/MA60 + 7-track constituent MA20 breadth & narrow-leadership divergence detector",
         ),
         meaning=BiText(
             zh=(
-                "一轮健康的硬科技主升浪中，TMT 及算力、国产替代、半导体内部应有 60%~100% 的成分股同步站上 20 日均线。"
-                "如果在行情高位，子篮子合成指数仍在 20 日高点附近（距离高点不足 3%），但内部站上 MA20 的成分股比例却跌破 **{internal_breadth_divergence_floor}%**，"
-                "说明二三线成分股已提前掉队破位，仅靠个别千亿龙头强撑门面——这是典型的**“内部缩圈顶背离”**，补跌风险极高。"
+                "一轮健康的科技主升浪中，全市场 TMT 及七大科技赛道内部应有 60%~100% 的成分股同步站上 20 日均线。"
+                "如果在行情高位，任一赛道合成指数仍在 20 日高点附近（距离高点不足 3%），但内部站上 MA20 的成分股比例却跌破 **{internal_breadth_divergence_floor}%**，"
+                "说明二三线成分股已提前掉队破位，仅靠个别巨无霸强撑门面——这是典型的**“内部缩圈顶背离”**，补跌风险极高。"
             ),
             en=(
-                "Healthy sector advances lift 60%–100% of constituents above MA20. When a basket index sits within 3% of its 20D high "
+                "Healthy sector advances lift 60%–100% of constituents above MA20. When any of the 7 Tech tracks sits within 3% of its 20D high "
                 "yet internal MA20 breadth drops below {internal_breadth_divergence_floor}%, narrow mega-cap masking is underway—warning of imminent catch-down."
             ),
         ),
         formula=BiText(
             zh=(
-                "Tech_MA20_Breadth (%) = Mean_TMT[ MA20_Pct(Elec, Comm, Comp, Media) ]\n"
+                "TMT_MA20 (%) = Mean_TMT[ MA20_Pct(Elec, Comm, Comp, Media) ],   Tracks_MA20 (%) = Mean_7Tracks[ Basket_MA20_Pct ]\n"
                 "Narrow_Divergence = (Basket_Close ≥ 0.97 × Max_20D(Basket_Close)) AND (Basket_MA20_Breadth < {internal_breadth_divergence_floor}%)"
             ),
             en=(
-                "Tech_MA20_Breadth (%) = Mean_TMT[ MA20_Pct(Elec, Comm, Comp, Media) ]\n"
+                "TMT_MA20 (%) = Mean_TMT[ MA20_Pct(Elec, Comm, Comp, Media) ],   Tracks_MA20 (%) = Mean_7Tracks[ Basket_MA20_Pct ]\n"
                 "Narrow_Divergence = (Basket_Close ≥ 0.97 × Max_20D(Basket_Close)) AND (Basket_MA20_Breadth < {internal_breadth_divergence_floor}%)"
             ),
         ),
@@ -130,37 +132,39 @@ ENTRIES_M3: tuple[IndicatorDocSpec, ...] = (
         polarity="momentum_up",
         unit="idx",
         name=BiText(
-            zh="硬科技超额相对强弱（RS vs 沪深300）& 20日乖离率",
-            en="Hard Tech Excess Relative Strength (RS vs CSI 300) & 20D BIAS (%)",
+            zh="泛科技 / A股科技 / 港股恒科 超额相对强弱（RS vs 沪深300）& 20D乖离率",
+            en="Broad Tech / A-Share Tech / HK Tech Excess RS (vs CSI 300) & 20D BIAS (%)",
         ),
         tagline=BiText(
-            zh="衡量硬科技合成指数是否真正跑赢大盘基准（超额 Alpha），并用 20日乖离率防止短线追高被挂山顶。",
-            en="Measures Hard Tech excess alpha vs CSI 300 while guarding against overextended 20D moving-average stretches (BIAS).",
+            zh="基于官方宽基无幸存者偏差合成指数，同图拆解「泛科技整体、纯A股科技、港股恒生科技」三条超额 RS 曲线，一眼看清 A 股硬科技与中概互联的背离或共振！",
+            en="Separates survivorship-bias-free Broad Tech RS, Pure A-Share Tech RS, and HK Hang Seng Tech RS vs CSI 300 alongside 20D BIAS.",
         ),
         data_source=BiText(
-            zh="三大硬科技进攻篮子等权合成指数 ÷ 沪深300指数(000300.SH)",
-            en="Equal-weighted Hard Tech Composite Index (Computing + Domestic Sub + Semi) vs CSI 300 (000300.SH)",
+            zh="中证全指信息(000993, 45%) + 全指通信(000994, 20%) + 中证新能源(399808, 20%) + 上交所恒生科技ETF(513180, 15% 人民币15:00同截面收盘) ÷ 沪深300(000300.SH)",
+            en="Official Broad Tech Composite (45% 000993.CSI + 20% 000994.CSI + 20% 399808.SZ + 15% 513180.SH) vs CSI 300 (000300.SH)",
         ),
         meaning=BiText(
             zh=(
-                "买硬科技的核心目的是获取超越宽基指数的 **超额收益（Alpha）**。如果硬科技涨了 1% 而沪深300涨了 2%，相对强弱曲线（RS）其实在下跌，不如直接拿宽基。"
-                "同时硬科技弹性大，短线急涨后 **20日乖离率（BIAS_20，现价偏离20日均线的百分比）** 一旦超过 **+{bias_20d_overheat}%**，极易触发获利盘技术性回踩均线。"
+                "摒弃仅靠少数龙头股静态回溯带来的幸存者偏差，顶层直接采用覆盖逾千只成分股、半年动态调样的官方宽基合成指数，并显式拆分为三条超额曲线：\n"
+                "• **泛科技超额 RS**：A+H 全谱系科技成长相对沪深300的总超额；\n"
+                "• **A股科技 RS**（信息+通信+新能源） vs **港股恒科 RS**（腾讯/阿里/美团/小米等互联网平台 `513180.SH`）：直观解释为何会出现“中概互联下跌而 A 股算力芯片独立上涨”的跨市场分化；\n"
+                "• **20日乖离率（BIAS_20）**：一旦超过 **+{bias_20d_overheat}%**，提示短线获利盘回踩风险。"
             ),
             en=(
-                "Hard Tech must generate excess return over CSI 300 to justify its higher volatility. Rising RS confirms genuine outperformance, "
-                "while 20D BIAS caps chase risk when prices stretch more than +{bias_20d_overheat}% above their 20-day moving average."
+                "Replaces narrow stock-pick composites with ~1,000-stock dynamically rebalanced official indices, explicitly plotting Broad Tech RS, "
+                "Pure A-Share Tech RS (InfoTech + Comm + New Energy), and HK Hang Seng Tech RS (513180.SH RMB 15:00 close) so A-vs-H tech divergences are immediately visible."
             ),
         ),
         formula=BiText(
             zh=(
-                "RS_t = 100 × (Tech_Composite_t / CSI300_t) / Base_Ratio_0\n"
-                "RS_Mom_20D (%) = 100 × (RS_t / RS_{t-20} - 1)\n"
-                "BIAS_20D_t (%) = 100 × (Tech_Composite_t - SMA_20_t) / SMA_20_t"
+                "Ret_TechBroad = 0.45·Ret(000993) + 0.20·Ret(000994) + 0.20·Ret(399808) + 0.15·Ret(513180)\n"
+                "RS_Broad = 100 × (TechBroad / CSI300) / Base_0,  RS_AShare = 100 × (TechAShare / CSI300) / Base_0,  RS_HK = 100 × (513180 / CSI300) / Base_0\n"
+                "BIAS_20D_t (%) = 100 × (TechBroad_t - SMA_20_t) / SMA_20_t"
             ),
             en=(
-                "RS_t = 100 × (Tech_Composite_t / CSI300_t) / Base_Ratio_0\n"
-                "RS_Mom_20D (%) = 100 × (RS_t / RS_{t-20} - 1)\n"
-                "BIAS_20D_t (%) = 100 × (Tech_Composite_t - SMA_20_t) / SMA_20_t"
+                "Ret_TechBroad = 0.45·Ret(000993) + 0.20·Ret(000994) + 0.20·Ret(399808) + 0.15·Ret(513180)\n"
+                "RS_Broad = 100 × (TechBroad / CSI300) / Base_0,  RS_AShare = 100 × (TechAShare / CSI300) / Base_0,  RS_HK = 100 × (513180 / CSI300) / Base_0\n"
+                "BIAS_20D_t (%) = 100 × (TechBroad_t - SMA_20_t) / SMA_20_t"
             ),
         ),
         signals=SignalPlaybook(
@@ -197,8 +201,8 @@ ENTRIES_M3: tuple[IndicatorDocSpec, ...] = (
             en="Flagship A-share quant timing pair: High-on-Low OLS support/resistance elasticity (Right-Skewed RSRS) + Low-Lag Trend (LLT) filter.",
         ),
         data_source=BiText(
-            zh="硬科技合成指数与各子篮子日内最高价(High)、最低价(Low)、收盘价(Close)序列",
-            en="Daily High, Low, and Close series of Hard Tech Composite & sub-sector baskets",
+            zh="官方泛科技宽基合成指数（000993 + 000994 + 399808 + 513180）日内最高价(High)、最低价(Low)、收盘价(Close)序列",
+            en="Daily High, Low, and Close series of the Official Broad Tech Composite Index (000993 + 000994 + 399808 + 513180)",
         ),
         meaning=BiText(
             zh=(
@@ -252,26 +256,25 @@ ENTRIES_M3: tuple[IndicatorDocSpec, ...] = (
         polarity="momentum_up",
         unit="sharpe",
         name=BiText(
-            zh="科技内部 JdK RRG 四象限排名 & 20日夏普动量",
-            en="Intra-Tech JdK RRG Quadrant & 20D Risk-Adjusted Sharpe Momentum Leader",
+            zh="七大科技赛道 JdK RRG 四象限排名 & 20日夏普动量",
+            en="7-Track Tech JdK RRG Quadrant & 20D Risk-Adjusted Sharpe Momentum Leader",
         ),
         tagline=BiText(
-            zh="在「算力基建 / 国产替代 / 半导体周期」三条线里自动选出风险收益比最高、所处旋转象限最优的领头羊。",
-            en="Ranks Computing, Domestic Sub, and Semiconductor baskets by JdK RRG quadrant + 20D Sharpe ratio to pick the #1 offensive horse.",
+            zh="在「算力基建 / 国产替代 / 半导体 / AI软件 / 机器人智驾 / 新能源硬科技 / 港股恒科」七条赛道中选出风险收益比与旋转象限最优的领头羊。",
+            en="Ranks all 7 zero-overlap Tech tracks by JdK RRG quadrant + 20D Sharpe ratio, plotting Broad Tech Sharpe alongside the #1 Leader Sharpe.",
         ),
         data_source=BiText(
-            zh="三大硬科技进攻篮子对标沪深300的 JdK RRG 坐标（窗口 {rrg_window}日）与 {sharpe_window}日夏普动量",
-            en="JdK RRG coordinates ({rrg_window}D) vs CSI 300 + {sharpe_window}D annualized Sharpe momentum across offense baskets",
+            zh="七大零重叠科技赛道（60只A股单票15%封顶加权 + 513180恒科ETF）对标沪深300的 JdK RRG 坐标（{rrg_window}日）与 {sharpe_window}日夏普动量",
+            en="JdK RRG coordinates ({rrg_window}D) vs CSI 300 + {sharpe_window}D annualized Sharpe across all 7 Tech tracks (15% single-stock cap)",
         ),
         meaning=BiText(
             zh=(
-                "同样是涨 15%，一路稳步推升涨 15% 与上蹿下跳剧震涨 15% 的持仓体验天差地别。"
-                "本指标结合 **JdK RRG 相对旋转象限**（定位板块处于底部改善还是主升领涨）与 **20日风险调整夏普动量（收益率均值 / 波动率）**，"
-                "帮你在硬科技三大分支中精准锁定“既有超额强度、波动又相对受控”的头号进攻方向。"
+                "科技内部轮动极快：上半年可能是光模块算力独强，下半年切换到 AI 应用软件、人形机器人智驾、锂电光伏出海或港股互联网平台。"
+                "本指标对全部 **七大零重叠科技赛道** 实施 **15% 单股流通市值权重封顶**（避免宁德时代、工业富联等单只万亿巨头绑架整条赛道），结合 **JdK RRG 相对旋转象限** 与 **20日风险调整夏普动量**，精准锁定当前领涨主线。"
             ),
             en=(
-                "Raw return ignores path volatility. Combining JdK RRG quadrant positioning (Improving/Leading) with {sharpe_window}D Sharpe Momentum "
-                "(mean return divided by volatility) identifies which Hard Tech sub-sector delivers the cleanest risk-adjusted alpha."
+                "Tech leadership rotates rapidly across hardware, AI software, robotics/EV, clean energy, and HK internet platforms. "
+                "Applying a 15% single-stock weight cap within each 10-stock A-share basket prevents mega-cap distortion while JdK RRG + {sharpe_window}D Sharpe pinpoint the #1 track."
             ),
         ),
         formula=BiText(
@@ -367,35 +370,37 @@ ENTRIES_M3: tuple[IndicatorDocSpec, ...] = (
         polarity="momentum_up",
         unit="pts",
         name=BiText(
-            zh="全球硬科技映射（因果对齐美股半导体SOXX & 广期所工业硅）",
-            en="Global Semiconductor Mapping (UTC-Causal US SOXX ETF & GFEX Silicon Futures)",
+            zh="全球科技产业链映射（因果对齐美股SOXX / 纳指QQQ & 广期所工业硅）",
+            en="Global Tech Chain Mapping (UTC-Causal US SOXX, US QQQ/NDX & GFEX Silicon)",
         ),
         tagline=BiText(
-            zh="给「算力基础设施」与「半导体周期」提供全球产业景气外部锚——看隔夜英伟达/台积电/博通链与国内硅料上游温度。",
-            en="External global tech anchor pairing UTC-aligned US Semiconductor ETF (SOXX) with domestic GFEX Industrial Silicon (SI).",
+            zh="同图覆盖「美股半导体 SOXX（算力芯片锚）+ 纳指 QQQ（AI软件与港股互联网锚）+ 广期所工业硅 SI（新能源光伏上游锚）」三大外部坐标。",
+            en="Pairs T-1 UTC-aligned US Semiconductor ETF (SOXX) and Nasdaq-100 ETF (QQQ) with domestic GFEX Industrial Silicon (SI).",
         ),
         data_source=BiText(
-            zh="美股 iShares 半导体 ETF (usSOXX.OQ，跟踪费城半导体指数，T-1 严格 UTC 因果对齐) + 广期所工业硅主力期货(SI)",
-            en="US iShares Semiconductor ETF (usSOXX.OQ proxy for SOX, T-1 UTC-aligned prior to CST session) + GFEX Industrial Silicon Futures (SI)",
+            zh="美股半导体 ETF (usSOXX.OQ) + 纳指100 ETF (usQQQ.OQ，均严格 T-1 UTC 因果对齐) + 广期所工业硅主力期货(SI)",
+            en="US SOXX ETF & QQQ ETF (both strictly T-1 UTC-aligned prior to 15:00 CST close) + GFEX Industrial Silicon Futures (SI)",
         ),
         meaning=BiText(
             zh=(
-                "A 股硬科技中，**算力基础设施（光模块/PCB/服务器）**与**半导体存储周期**高度受全球 AI 资本开支与海外晶圆景气驱动——系统通过高流动性美股 **SOXX ETF**（与费城半导体指数日频收益相关性 >0.995）进行严格 T-1 UTC 因果对齐跟踪。"
-                "同时辅以广期所 **工业硅期货（SI）** 观测国内泛硅能源/晶硅材料上游供需价格底部是否企稳。"
+                "扩充至七大科技赛道后，单一费城半导体已不足以映射全产业链，因此本卡同步追踪三条全球锚点：\n"
+                "• **美股 SOXX**：映射 A 股「算力基础设施」与「半导体周期」的全球 AI 硬件资本开支温度；\n"
+                "• **纳指 QQQ（NDX）**：映射「AI软件与信创」及「港股恒生科技互联网平台」的全球大模型应用与长久期科技估值锚；\n"
+                "• **广期所工业硅（SI）**：映射「新能源硬科技（光伏/硅能源）」国内上游原材料供需价格周期。"
             ),
             en=(
-                "Optical modules, AI PCBs, and memory cycles track global AI capex priced nightly in US semiconductors (tracked via liquid iShares SOXX ETF, T-1 UTC-causal), "
-                "complemented by domestic GFEX Industrial Silicon (SI) futures to monitor upstream silicon material pricing."
+                "Across 7 Tech tracks, three global anchors map the full value chain: US SOXX prices AI hardware/fab capex (Computing & Semi), "
+                "US QQQ/NDX prices global AI software & internet platform multiples (AI Software & HK Tech), and GFEX Industrial Silicon (SI) prices domestic solar/new-energy upstream supply."
             ),
         ),
         formula=BiText(
             zh=(
-                "Primary_Series = Price(SOXX_{t_causal})  [USD/pts]\n"
-                "SOX_5D_Ret (%) = 100 × (SOXX_{t_causal} / SOXX_{t_causal-5} - 1),  Corr_40D = Corr(Ret_Tech, Ret_SOXX),  SI_20D (%)"
+                "Traces: SOXX_Causal (pts),  QQQ_NDX_Causal (idx),  GFEX_SI_Front (yuan/ton)\n"
+                "SOX_5D_Ret (%),  NDX_5D_Ret (%),  Corr_40D = Corr(Ret_TechBroad, Ret_SOXX),  SI_20D (%)"
             ),
             en=(
-                "Primary_Series = Price(SOXX_{t_causal})  [USD/pts]\n"
-                "SOX_5D_Ret (%) = 100 × (SOXX_{t_causal} / SOXX_{t_causal-5} - 1),  Corr_40D = Corr(Ret_Tech, Ret_SOXX),  SI_20D (%)"
+                "Traces: SOXX_Causal (pts),  QQQ_NDX_Causal (idx),  GFEX_SI_Front (yuan/ton)\n"
+                "SOX_5D_Ret (%),  NDX_5D_Ret (%),  Corr_40D = Corr(Ret_TechBroad, Ret_SOXX),  SI_20D (%)"
             ),
         ),
         signals=SignalPlaybook(
@@ -424,38 +429,37 @@ ENTRIES_M3: tuple[IndicatorDocSpec, ...] = (
         polarity="sweet_spot",
         unit="corr",
         name=BiText(
-            zh="硬科技20日量价相关性（VPC）& 子赛道收益离散度",
-            en="Hard Tech 20D Volume-Price Correlation (VPC) & Sub-Sector Return Dispersion",
+            zh="泛科技20日量价相关性（VPC）& 七大赛道收益离散度",
+            en="Broad Tech 20D Volume-Price Correlation (VPC) & 7-Track Return Dispersion",
         ),
         tagline=BiText(
-            zh="检验上涨是否“涨时放量、跌时缩量”的健康筹码结构，还是高位“放量滞涨/放量阴线”的主力派发。",
-            en="Tests whether volume expands on up-days and dries up on pullbacks (healthy accumulation) vs high-volume distribution.",
+            zh="检验官方泛科技宽基是“涨时放量、跌时缩量”的健康筹码结构，并度量七大科技赛道之间的分化烈度。",
+            en="Tests whether Broad Tech volume expands on up-days vs distribution, paired with 20D return dispersion across all 7 Tech tracks.",
         ),
         data_source=BiText(
-            zh="硬科技合成指数收盘价与成交额 20 日相关系数 + 三大科技子篮子 20日收益率标准差（离散度）",
-            en="20D correlation between Hard Tech price level/returns and daily turnover + cross-basket 20D return dispersion",
+            zh="官方泛科技宽基合成指数收盘价与对应宽基总成交额 20日相关系数 + 七大科技赛道 20日收益率标准差（离散度）",
+            en="20D correlation between Official Broad Tech Composite price and matched broad-tech turnover + 7-track 20D return dispersion",
         ),
         meaning=BiText(
             zh=(
-                "**量价相关性（VPC）**直接量化“量价配合度”：\n"
+                "**量价相关性（VPC）**直接量化同口径泛科技宽基的“量价配合度”：\n"
                 "• 健康主升浪：上涨放量推进、回调缩量惜售，VPC 处于 **+0.20 ~ +0.65** 良性正相关；\n"
-                "• 底部吸筹期：缩量磨底后温和放量抬头；\n"
-                "• 高位风险区：若 VPC 飙至 **> +0.80 极端拥挤一致**，或高位突变为 **负值（下跌放巨量、反弹无量，即放量派发）**，均提示波段见顶。\n"
-                "附带的 **子赛道离散度** 越高，说明算力、国产替代、半导体分化越剧烈，越必须依赖 RRG 选对领涨分支！"
+                "• 高位风险区：若高位突变为 **负值（下跌放巨量、反弹无量，即放量派发）**，提示波段见顶。\n"
+                "附带的 **七大赛道离散度** 越高，说明算力、芯片、AI软件、机器人智驾、新能源与港股恒科之间撕裂越剧烈，越必须依赖 RRG 选对领涨分支！"
             ),
             en=(
-                "Volume-Price Correlation (VPC) quantifies accumulation vs distribution quality: moderate positive (+0.20 to +0.65) reflects healthy volume on rallies and light pullbacks; "
-                "negative VPC near highs exposes high-volume distribution selloffs. High Sub-Sector Dispersion highlights strong divergence across the 3 tech legs."
+                "Volume-Price Correlation (VPC) quantifies accumulation vs distribution on matched Broad Tech index price and volume; "
+                "high 7-Track Dispersion signals sharp divergence across hardware, software, EV/robotics, clean energy, and HK internet."
             ),
         ),
         formula=BiText(
             zh=(
-                "VPC_20D_t = Corr_20( Tech_Close, Tech_Turnover )_t\n"
-                "Dispersion_20D_t (%) = Std_{b ∈ {COMPUTING, CN_SUB, SEMI}}( Ret_20D(b)_t )"
+                "VPC_20D_t = Corr_20( TechBroad_Close, TechBroad_Turnover )_t\n"
+                "Dispersion_20D_t (%) = Std_7Tracks( Ret_20D(Track_b)_t )"
             ),
             en=(
-                "VPC_20D_t = Corr_20( Tech_Close, Tech_Turnover )_t\n"
-                "Dispersion_20D_t (%) = Std_{b ∈ {COMPUTING, CN_SUB, SEMI}}( Ret_20D(b)_t )"
+                "VPC_20D_t = Corr_20( TechBroad_Close, TechBroad_Turnover )_t\n"
+                "Dispersion_20D_t (%) = Std_7Tracks( Ret_20D(Track_b)_t )"
             ),
         ),
         signals=SignalPlaybook(
@@ -484,26 +488,26 @@ ENTRIES_M3: tuple[IndicatorDocSpec, ...] = (
         polarity="sweet_spot",
         unit="%",
         name=BiText(
-            zh="硬科技三赛道融资杠杆拥挤度 & 「价滞杠杆增」背离",
-            en="Hard Tech 3-Track Margin Crowding & Leverage-Chasing Divergence",
+            zh="科技六大A股赛道（60股）融资拥挤度 & 「价滞杠杆增」背离",
+            en="60-Stock Tech Margin Crowding & Leverage-Chasing Divergence (plus HK ETF Margin)",
         ),
         tagline=BiText(
-            zh="汇总算力/国产替代/半导体核心成分股真实融资存量占比——精准识别“股价破位但散户融资加速接飞刀”的高危背离。",
-            en="Aggregates exact cap-weighted constituent margin ratios across Hard Tech tracks to flag retail falling-knife leverage traps.",
+            zh="汇总算力/国产替代/半导体/AI软件/机器人智驾/新能源共 60 只 A 股核心成分真实融资存量占比（并在板块表独立展示 513180 恒科ETF融资比）。",
+            en="Aggregates exact cap-weighted constituent margin ratios across all 60 A-share Tech stocks (while tracking 513180 ETF margin separately in Module 6A).",
         ),
         data_source=BiText(
-            zh="东方财富个股两融明细表（RPTA_WEB_RZRQ_GGMX：RZYE / RZYEZB / RZJME，T+1 早盘因果对齐）",
-            en="Official per-stock SSE/SZSE margin disclosures via EastMoney (RZYE, RZYEZB, RZJME), strictly T+1 causal",
+            zh="东方财富个股与ETF两融明细表（RPTA_WEB_RZRQ_GGMX：60只A股科技龙头 + 513180恒科ETF，T+1 早盘因果对齐）",
+            en="Official SSE/SZSE per-stock & ETF margin disclosures via EastMoney (60 A-share Tech constituents + 513180.SH), strictly T+1 causal",
         ),
         meaning=BiText(
             zh=(
-                "A股融资盘高度扎堆于光模块、算力芯片、半导体等高弹性硬科技，而红利股几乎无杠杆盘。利用官方个股 `RZYE / (RZYEZB/100)` 可反推出当日精确流通市值（免除常股本假设漂移），进而合成硬科技整体与三赛道的真实杠杆拥挤度：\n"
-                "• **「价滞杠杆增」见顶背离**：当硬科技合成指数已跌破 20 日均线，但存量杠杆仍处近3年 **≥ {tech_margin_crowded_pct}%** 高位且近 5 日融资仍在净买入（散户加杠杆补仓接飞刀），极易引发随后的多杀多急跌；\n"
+                "将观察样本从早期 24 只扩充至覆盖六大 A 股科技赛道的 **60 只零重叠代表股**（同时将杠杆中枢约 19% 的 `513180` 跨境 ETF 独立于个股分母核算，防止不同制度尺度混算失真），利用官方个股 `RZYE / (RZYEZB/100)` 精确合成整体与分赛道杠杆拥挤度：\n"
+                "• **「价滞杠杆增」见顶背离**：当官方泛科技宽基已跌破 20 日均线，但 60 股存量杠杆仍处近3年 **≥ {tech_margin_crowded_pct}%** 高位且近 5 日融资仍在净买入，提示散户加杠杆接飞刀风险；\n"
                 "• **「去杠杆出清」右侧前瞻**：急跌末期融资余额连续缩水、分位数回落至 ≤ 22% 时，浮筹清洗完毕。"
             ),
             en=(
-                "In China A-shares, retail margin concentrates heavily in AI/optical/semiconductor names. Using exact exchange-implied float cap (RZYE / [RZYEZB/100]) avoids constant-share drift. "
-                "When Tech breaks below MA20 while margin crowding stays ≥ {tech_margin_crowded_pct}% and 5D margin net buy remains positive, retail is leveraging into weakness—a classic unwind trap."
+                "Aggregates exact exchange-implied float-cap margin across all 60 zero-overlap A-share Tech stocks (keeping 513180 ETF margin separate so ETF AUM leverage does not skew equity float-cap ratios). "
+                "Flags bearish divergence when Broad Tech breaks below MA20 while margin crowding stays ≥ {tech_margin_crowded_pct}% with positive 5D net margin buying."
             ),
         ),
         formula=BiText(

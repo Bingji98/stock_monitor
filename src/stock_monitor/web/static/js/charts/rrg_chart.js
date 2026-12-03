@@ -6,7 +6,10 @@
 import { createLinearScale, distToSegmentSq, mountInteractiveChart } from "../chart_engine.js";
 import { el, fmtNum, fmtSigned, resolveSessionDate, svgEl } from "../dom.js";
 
-const RRG_PALETTE = ["#38bdf8", "#10b981", "#f59e0b", "#f472b6", "#a78bfa", "#fb7185", "#22d3ee"];
+const RRG_PALETTE = [
+  "#38bdf8", "#10b981", "#f59e0b", "#f472b6", "#a78bfa",
+  "#fb7185", "#22d3ee", "#84cc16", "#eab308", "#c084fc",
+];
 let persistedLockedSymbol = null;
 let selectedSectorSymbols = null; // null = ALL sectors; Set<string> = custom multi-select overlay
 

@@ -200,22 +200,41 @@ def evaluate_trace_signal(
         if k == "us10y":
             return SignalState.WARNING if (v >= 4.5 or p >= 80.0) else (SignalState.BULLISH_ENTRY if p <= 25.0 else SignalState.NEUTRAL_HOLD)
 
-    # --- Module 3: Hard Tech Offense ---
-    if indicator_id == "M3.17" and k == "tmt_ma20":
-        if v >= 38.5:
-            return SignalState.BEARISH_EXIT
-        if v >= 34.0:
-            return SignalState.WARNING
-        if v <= 18.0:
+    # --- Module 3: Broad Tech & 7-Track Offense ---
+    if indicator_id == "M3.17":
+        if k == "broad_tech_share":
+            if v >= 45.0:
+                return SignalState.BEARISH_EXIT
+            if v >= 40.0:
+                return SignalState.WARNING
+            if v <= 22.0:
+                return SignalState.BULLISH_ENTRY
+            return SignalState.NEUTRAL_HOLD
+        if k == "tmt_ma20":
+            if v >= 38.5:
+                return SignalState.BEARISH_EXIT
+            if v >= 34.0:
+                return SignalState.WARNING
+            if v <= 18.0:
+                return SignalState.BULLISH_ENTRY
+            return SignalState.NEUTRAL_HOLD
+
+    if indicator_id == "M3.18" and k == "tracks_ma20":
+        if v <= 20.0:
             return SignalState.BULLISH_ENTRY
+        if v <= 40.0 or v >= 85.0:
+            return SignalState.WARNING
         return SignalState.NEUTRAL_HOLD
 
-    if indicator_id == "M3.19" and k == "bias":
-        if v >= 12.0 or p >= 92.0:
-            return SignalState.WARNING
-        if v <= -8.0 or v >= 1.5:
-            return SignalState.BULLISH_ENTRY
-        return SignalState.NEUTRAL_HOLD
+    if indicator_id == "M3.19":
+        if k in {"rs_ashare", "rs_hk"}:
+            return SignalState.BULLISH_ENTRY if p >= 65.0 else (SignalState.WARNING if p <= 20.0 else SignalState.NEUTRAL_HOLD)
+        if k == "bias":
+            if v >= 12.0 or p >= 92.0:
+                return SignalState.WARNING
+            if v <= -8.0 or v >= 1.5:
+                return SignalState.BULLISH_ENTRY
+            return SignalState.NEUTRAL_HOLD
 
     if indicator_id == "M3.20" and k == "llt_slope":
         if v >= 2.0:
@@ -224,8 +243,14 @@ def evaluate_trace_signal(
             return SignalState.BEARISH_EXIT
         return SignalState.NEUTRAL_HOLD
 
-    if indicator_id == "M3.23" and k == "si":
-        return SignalState.BULLISH_ENTRY if p >= 70.0 else (SignalState.WARNING if p <= 20.0 else SignalState.NEUTRAL_HOLD)
+    if indicator_id == "M3.21" and k == "leader_sharpe":
+        return SignalState.BULLISH_ENTRY if v >= 1.5 else (SignalState.BEARISH_EXIT if v <= -1.0 else SignalState.NEUTRAL_HOLD)
+
+    if indicator_id == "M3.23":
+        if k == "ndx":
+            return SignalState.BULLISH_ENTRY if p >= 65.0 else (SignalState.WARNING if p <= 20.0 else SignalState.NEUTRAL_HOLD)
+        if k == "si":
+            return SignalState.BULLISH_ENTRY if p >= 70.0 else (SignalState.WARNING if p <= 20.0 else SignalState.NEUTRAL_HOLD)
 
     # --- Module 4: Dividend Defense ---
     if indicator_id == "M4.24" and k in {"spread30", "dy"}:
@@ -255,8 +280,14 @@ def evaluate_trace_signal(
         return SignalState.BULLISH_ENTRY if v >= 0.25 else SignalState.NEUTRAL_HOLD
 
     # --- Module 5: Barbell & Master Score ---
-    if indicator_id == "M5.31" and k == "scissors_60d":
-        return SignalState.WARNING if (p >= 90.0 or p <= 10.0) else SignalState.NEUTRAL_HOLD
+    if indicator_id == "M5.31":
+        if k == "scissors_60d":
+            return SignalState.WARNING if (p >= 90.0 or p <= 10.0) else SignalState.NEUTRAL_HOLD
+        if k == "ashare_scissors_20d":
+            return SignalState.WARNING if p >= 90.0 else (SignalState.BULLISH_ENTRY if p <= 10.0 else SignalState.NEUTRAL_HOLD)
+
+    if indicator_id == "M5.32" and k == "broad_tech_div":
+        return SignalState.BULLISH_ENTRY if v <= 3.5 else (SignalState.WARNING if v >= 12.5 else SignalState.NEUTRAL_HOLD)
 
     if indicator_id == "M5.33":
         if k == "tl30":

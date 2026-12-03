@@ -120,6 +120,7 @@ function renderTechTurnoverBar(snap, L, lang) {
       ? (tech.star50_actual_yi ?? tech.star50_turnover_yi)
       : tech.star50_turnover_yi;
     const starDisp = starRaw !== null && starRaw !== undefined ? fmtYiOrBn(starRaw, lang) : null;
+    const neDisp = subs.NewEnergy !== undefined && subs.NewEnergy !== null ? fmtYiOrBn(subs.NewEnergy, lang) : null;
     bar.appendChild(
       el(
         "span",
@@ -128,7 +129,8 @@ function renderTechTurnoverBar(snap, L, lang) {
           fmtYiOrBn(subs.Electronics, lang),
           fmtYiOrBn(subs.Computers, lang),
           fmtYiOrBn(subs.Communications, lang),
-          starDisp
+          starDisp,
+          neDisp
         )
       )
     );

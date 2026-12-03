@@ -56,16 +56,16 @@ MODULES_CATALOG: tuple[ModuleDocSpec, ...] = (
         module_id="tech_offense",
         order=3,
         title=BiText(
-            zh="模块三：硬科技进攻雷达 —— 算力基建 / 国产替代 / 半导体周期（9项）",
-            en="Module 3: Hard Tech Offense — Computing Infra / Domestic Sub / Semi Cycle (9 Indicators)",
+            zh="模块三：双层泛科技与七大赛道进攻雷达 —— 官方宽基 × 7赛道轮动（9项）",
+            en="Module 3: Dual-Layer Broad Tech & 7-Track Offense Radar (9 Indicators)",
         ),
         summary=BiText(
-            zh="聚焦哑铃进攻端三大零重叠赛道：一面用右偏 RSRS、LLT 与 JdK RRG 捕捉最强主升分支，一面用 TMT 38.5% 拥挤红灯、科创期权偏度与三赛道两融「价滞杠杆增」背离防高位踩踏。",
-            en="Drives the offensive Barbell leg across 3 zero-overlap baskets using RSRS/LLT/RRG trend selection while enforcing TMT >{tmt_crowding_red_pct}% crowding and constituent margin-divergence guards.",
+            zh="采用「顶层官方宽基无幸存者偏差基准（000993信息 45% + 000994通信 20% + 399808新能源 20% + 513180恒科ETF 15%）× 中层七大零重叠赛道（算力基建/国产替代/半导体/AI软件/具身机器人智驾/新能源硬科技/港股恒科，单票权重上限15%）」双层架构：一面用右偏 RSRS、LLT 与 JdK RRG 捕捉领涨主线，一面保留 TMT 38.5% 拥挤红灯与 60 股融资背离防高位踩踏。",
+            en="Dual-layer architecture pairing survivorship-bias-free Official Broad Tech Indices (000993 InfoTech 45% + 000994 Comm 20% + 399808 New Energy 20% + 513180 HK Tech ETF 15%) with 7 zero-overlap rotation tracks (60 A-shares w/ 15% single-stock cap + HK Tech ETF), enforcing TMT >{tmt_crowding_red_pct}% crowding and margin-divergence guards.",
         ),
         scoring_formula=BiText(
-            zh="综合得分 = 加权合成(TMT非线性拥挤度 ×2.2 + 子赛道综合分 ×2.2 + 对标沪深300超额RS ×1.4 + 右偏RSRS与LLT ×1.4 + 三赛道融资拥挤度 ×1.1 + 量价相关性 ×0.9 + 全球SOX映射 ×0.8)",
-            en="Weighted 0–100 synthesis led by Non-Linear TMT Crowding (2.2) and Sub-Sector Composite (2.2), plus Excess RS (1.4), Right-Skewed RSRS/LLT (1.4), Basket Margin Crowding (1.1), VPC (0.9) & SOX (0.8).",
+            zh="综合得分 = 加权合成(TMT非线性拥挤度 ×2.2 + 七大赛道综合分 ×2.2 + 泛科技超额RS ×1.4 + 右偏RSRS与LLT ×1.4 + 60股科技融资拥挤度 ×1.1 + 量价相关性 ×0.9 + 全球SOX/NDX映射 ×0.8)",
+            en="Weighted 0–100 synthesis led by Non-Linear TMT Crowding (2.2) and 7-Track Composite (2.2), plus Broad Tech Excess RS (1.4), Right-Skewed RSRS/LLT (1.4), 60-Stock Margin Crowding (1.1), VPC (0.9) & SOX/NDX (0.8).",
         ),
     ),
     ModuleDocSpec(

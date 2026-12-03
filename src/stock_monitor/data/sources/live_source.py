@@ -18,7 +18,7 @@ import httpx
 import numpy as np
 import pandas as pd
 
-from stock_monitor.data.calendar import is_cn_trading_day
+from stock_monitor.data.calendar import align_series_causal, is_cn_trading_day
 from stock_monitor.data.sources.live_breadth_backfill import (
     LiveBreadthBackfillMixin,
     _BREADTH_SAMPLE_TICKERS,
@@ -58,8 +58,9 @@ from stock_monitor.data.sources.live_margin_sync import (
 )
 from stock_monitor.data.sources.live_options_backfill import LiveOptionsBackfillMixin
 from stock_monitor.data.sqlite_store import SQLiteStore
-from stock_monitor.domain.enums import AssetClass
+from stock_monitor.domain.enums import AssetClass, ExchangeCalendar
 from stock_monitor.domain.universe import AssetSpec
+from stock_monitor.operators.breadth import compute_pct_above_ma
 
 _INDEX_QQ_CODES: dict[str, str] = {
     "000985.CSI": "sh000985",
@@ -68,7 +69,16 @@ _INDEX_QQ_CODES: dict[str, str] = {
     "000688.SH": "sh000688",
     "000922.CSI": "sh000922",
     "511090.SH": "sh511090",
+    "000993.CSI": "sh000993",
+    "000994.CSI": "sh000994",
+    "399808.SZ": "sz399808",
+    "513180.SH": "sh513180",
 }
+
+_HK_TECH_BREADTH_CODES: tuple[str, ...] = (
+    "hk00700", "hk09988", "hk03690", "hk01810", "hk00981",
+    "hk09868", "hk02015", "hk01024", "hk09999", "hk00992",
+)
 
 
 class LiveMarketSource(LiveBreadthBackfillMixin, LiveMarginSyncMixin, LiveDerivativesSyncMixin, LiveOptionsBackfillMixin):
@@ -209,6 +219,55 @@ class LiveMarketSource(LiveBreadthBackfillMixin, LiveMarginSyncMixin, LiveDeriva
             return df
         return df.iloc[-(lmt or self.lookback_bars) :].reset_index(drop=True)
 
+    def _fetch_etf_float_mv(self, client: httpx.Client, qq_code: str, fallback_mv: float = 3.95e10) -> float:
+        """Fetch live ETF circulating market value (RMB) from Tencent `qt.gtimg.cn` field 44 (in 100M RMB)."""
+        try:
+            txt = self._get_with_retry(client, f"https://qt.gtimg.cn/q={qq_code}", retries=2).text
+            for line in txt.splitlines():
+                if f"v_{qq_code}=" in line and '"' in line:
+                    parts = line.split('"', 2)[1].split("~")
+                    if len(parts) > 44 and parts[44]:
+                        mv_yi = float(parts[44])
+                        if mv_yi > 1.0:
+                            return mv_yi * 1e8
+        except Exception:
+            pass
+        return fallback_mv
+
+    def _compute_hk_tech_breadth(
+        self,
+        client: httpx.Client,
+        target_dates: Sequence[str],
+        lmt: int,
+    ) -> tuple[pd.Series, pd.Series]:
+        """Compute internal MA20/MA60 breadth across 10 HK Tech heavyweights causally aligned to SSE dates."""
+        if not target_dates:
+            return pd.Series(dtype=float), pd.Series(dtype=float)
+        hk_bars_n = max(int(lmt) + 75, 95) if lmt < self.lookback_bars else self.lookback_bars
+        with ThreadPoolExecutor(max_workers=5) as pool:
+            hk_dfs = list(
+                pool.map(
+                    lambda c: self._fetch_qq_kline(client, c, market="hk", lmt=hk_bars_n),
+                    _HK_TECH_BREADTH_CODES,
+                )
+            )
+        c_map: dict[str, pd.Series] = {}
+        for c, df in zip(_HK_TECH_BREADTH_CODES, hk_dfs):
+            if not df.empty:
+                c_map[c] = df.set_index("trade_date")["close"].sort_index()
+        if not c_map:
+            return pd.Series(dtype=float), pd.Series(dtype=float)
+        hk_piv = pd.DataFrame(c_map).sort_index()
+        hk_piv.index = pd.to_datetime(hk_piv.index)
+        ma20_hk = compute_pct_above_ma(hk_piv, window=20)
+        ma60_hk = compute_pct_above_ma(hk_piv, window=60)
+        tgt_idx = pd.DatetimeIndex(pd.to_datetime(list(target_dates)))
+        a20 = align_series_causal(ma20_hk, ExchangeCalendar.HKEX, tgt_idx, ExchangeCalendar.SSE, max_staleness_days=10)["value"]
+        a60 = align_series_causal(ma60_hk, ExchangeCalendar.HKEX, tgt_idx, ExchangeCalendar.SSE, max_staleness_days=10)["value"]
+        a20.index = pd.DatetimeIndex(a20.index).strftime("%Y-%m-%d")
+        a60.index = pd.DatetimeIndex(a60.index).strftime("%Y-%m-%d")
+        return a20, a60
+
     def sync_all(self, store: SQLiteStore, assets: Sequence[AssetSpec], *, fast_incremental: bool = False) -> dict[str, Any]:
         """Synchronize full live market state into SQLiteStore and return sync telemetry."""
         row_count, prev_max_dt = store.get_breadth_stats()
@@ -250,8 +309,22 @@ class LiveMarketSource(LiveBreadthBackfillMixin, LiveMarginSyncMixin, LiveDeriva
             idx_frames: list[pd.DataFrame] = []
             live_all_a_pe = live_metrics.get("median_pe", 16.5)
             live_div_dy = live_metrics.get("div_yield_est", 4.45)
+            ex_idx_counts: dict[str, int] = {}
+            if fast_incremental:
+                ex_idx_df = store.read_index_bars(list(_INDEX_QQ_CODES.keys()))
+                if not ex_idx_df.empty:
+                    ex_idx_counts = ex_idx_df["symbol"].value_counts().to_dict()
             for sym, qq_code in _INDEX_QQ_CODES.items():
-                kdf = all_a_k if sym == "000985.CSI" and not all_a_k.empty else self._fetch_qq_kline(client, qq_code, fqt="", lmt=lmt)
+                sym_idx_lmt = (
+                    self.lookback_bars
+                    if (fast_incremental and int(ex_idx_counts.get(sym, 0)) < 120)
+                    else lmt
+                )
+                kdf = (
+                    all_a_k
+                    if sym == "000985.CSI" and not all_a_k.empty and sym_idx_lmt == lmt
+                    else self._fetch_qq_kline(client, qq_code, fqt="", lmt=sym_idx_lmt)
+                )
                 if kdf.empty:
                     continue
                 last_c = max(float(kdf["close"].iloc[-1]), 1e-6)
@@ -276,6 +349,16 @@ class LiveMarketSource(LiveBreadthBackfillMixin, LiveMarginSyncMixin, LiveDeriva
                     else kdf["amount"].fillna(0.0).to_numpy()
                 )
                 c_s = kdf["close"]
+                if sym == "513180.SH":
+                    etf_mv = self._fetch_etf_float_mv(client, qq_code)
+                    mv_col: Any = (etf_mv * (c_s / last_c)).to_numpy()
+                    hk_b20, hk_b60 = self._compute_hk_tech_breadth(client, list(kdf["trade_date"]), lmt=sym_idx_lmt)
+                    b20_col: Any = hk_b20.reindex(kdf["trade_date"]).to_numpy() if not hk_b20.empty else np.nan
+                    b60_col: Any = hk_b60.reindex(kdf["trade_date"]).to_numpy() if not hk_b60.empty else np.nan
+                else:
+                    mv_col = tot_amt_s.reindex(kdf["trade_date"]).fillna(1.5e12).to_numpy() * 38.0
+                    b20_col = np.nan
+                    b60_col = np.nan
                 idx_frames.append(
                     pd.DataFrame(
                         {
@@ -288,9 +371,9 @@ class LiveMarketSource(LiveBreadthBackfillMixin, LiveMarginSyncMixin, LiveDeriva
                             "amount": amt_col,
                             "pe_ttm": pe_col,
                             "div_yield_ttm": dy_col,
-                            "free_float_mv": tot_amt_s.reindex(kdf["trade_date"]).fillna(1.5e12).to_numpy() * 38.0,
-                            "ma20_breadth_pct": np.nan,
-                            "ma60_breadth_pct": np.nan,
+                            "free_float_mv": mv_col,
+                            "ma20_breadth_pct": b20_col,
+                            "ma60_breadth_pct": b60_col,
                         }
                     )
                 )
@@ -400,6 +483,8 @@ class LiveMarketSource(LiveBreadthBackfillMixin, LiveMarginSyncMixin, LiveDeriva
             for sp in assets:
                 if sp.asset_class == AssetClass.EQUITY:
                     margin_equities.add(sp.symbol)
+                elif sp.asset_class == AssetClass.SECTOR_BASKET and not sp.members and sp.etf_proxy:
+                    margin_equities.add(sp.etf_proxy)
                 margin_equities.update(sp.members)
                 for bm in sp.sub_bucket_map.values():
                     margin_equities.update(bm)

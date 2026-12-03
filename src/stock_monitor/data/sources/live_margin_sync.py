@@ -692,4 +692,19 @@ class LiveMarginSyncMixin:
         ).dropna(subset=["rzye_yi"])
         eq_m_out = eq_m_out.drop_duplicates(subset=["symbol", "trade_date"], keep="first")
         if not eq_m_out.empty:
+            nan_zb = eq_m_out["rzyezb_pct"].isna()
+            if nan_zb.any():
+                etf_syms = sorted(eq_m_out.loc[nan_zb, "symbol"].unique().tolist())
+                idx_mv_df = store.read_index_bars(etf_syms)
+                if not idx_mv_df.empty and "free_float_mv" in idx_mv_df.columns:
+                    idx_mv_df = idx_mv_df.assign(dt_str=pd.to_datetime(idx_mv_df["trade_date"]).dt.strftime("%Y-%m-%d"))
+                    mv_map = idx_mv_df.set_index(["symbol", "dt_str"])["free_float_mv"].to_dict()
+                    sym_med = idx_mv_df.groupby("symbol")["free_float_mv"].median().to_dict()
+                    keys = list(zip(eq_m_out.loc[nan_zb, "symbol"], eq_m_out.loc[nan_zb, "trade_date"]))
+                    mv_yi = np.array(
+                        [float(mv_map.get(k) or sym_med.get(k[0]) or 0.0) / 1e8 for k in keys],
+                        dtype=float,
+                    )
+                    calc_zb = np.where(mv_yi > 0.1, 100.0 * eq_m_out.loc[nan_zb, "rzye_yi"].to_numpy() / np.maximum(mv_yi, 0.1), np.nan)
+                    eq_m_out.loc[nan_zb, "rzyezb_pct"] = calc_zb
             store.upsert_margin_equities(eq_m_out)

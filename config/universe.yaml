@@ -3,10 +3,14 @@ benchmarks:
   all_a: "000985.CSI"
   small_cap: "000852.SH"
   star50: "000688.SH"
+  tech_infotech: "000993.CSI"
+  tech_comm: "000994.CSI"
+  tech_new_energy: "399808.SZ"
+  tech_hk: "513180.SH"
   dividend: "000922.CSI"
 
 assets:
-  # --- Core Broad Benchmarks & Defensive Cash/Bond ETFs ---
+  # --- Core Broad Benchmarks, Official Tech Broad Indices & Defensive Bond ETFs ---
   - symbol: "000985.CSI"
     name: "CSI All-Share (All-A Proxy)"
     asset_class: "index"
@@ -45,6 +49,38 @@ assets:
     etf_proxy: "588000.SH"
     option_underlying: "588000.SH"
 
+  - symbol: "000993.CSI"
+    name: "CSI All-Share InfoTech Index (~700 Official Tech Constituents)"
+    asset_class: "index"
+    calendar: "SSE"
+    barbell_role: "benchmark"
+    include_in_barbell: false
+    tags: ["tech_broad", "tmt", "infotech"]
+
+  - symbol: "000994.CSI"
+    name: "CSI All-Share Telecom & Comm Services Index (~250 Official Constituents)"
+    asset_class: "index"
+    calendar: "SSE"
+    barbell_role: "benchmark"
+    include_in_barbell: false
+    tags: ["tech_broad", "tmt", "comm_services"]
+
+  - symbol: "399808.SZ"
+    name: "CSI New Energy Index (80 Official Battery/PV/Storage Leaders)"
+    asset_class: "index"
+    calendar: "SSE"
+    barbell_role: "benchmark"
+    include_in_barbell: false
+    tags: ["tech_broad", "new_energy"]
+
+  - symbol: "513180.SH"
+    name: "SSE Hang Seng Tech ETF (HK Tech & Internet Giants in RMB)"
+    asset_class: "etf"
+    calendar: "SSE"
+    barbell_role: "benchmark"
+    include_in_barbell: false
+    tags: ["tech_broad", "hk_tech"]
+
   - symbol: "511090.SH"
     name: "30Y China Treasury ETF"
     asset_class: "etf"
@@ -54,9 +90,9 @@ assets:
     tags: ["bond", "safe_haven"]
     benchmark: "000300.SH"
 
-  # --- Hard Tech Offense Core Trio (Computing Infra, Domestic Substitution, Semiconductor Cycle) ---
+  # --- Mid-Layer 7-Track Zero-Overlap Tech Rotation Suite (60 A-Share Leaders w/ 15% Cap + HK Tech ETF) ---
   - symbol: "SECTOR:COMPUTING"
-    name: "Computing Infrastructure (Optical, PCB & AIDC)"
+    name: "Computing Infrastructure (Optical, AI Server, PCB & Liquid-Cooled AIDC)"
     asset_class: "sector_basket"
     calendar: "SSE"
     barbell_role: "offense"
@@ -66,17 +102,19 @@ assets:
     etf_proxy: "515880.SH"
     weighting: "free_float_mv"
     members:
-      - "300308.SZ"  # InnoLight (Optical)
-      - "300502.SZ"  # Eoptolink (Optical)
-      - "300394.SZ"  # TFC Optical
-      - "002463.SZ"  # Wus Printed Circuit (AI PCB)
-      - "300476.SZ"  # Victory Giant (AI PCB)
-      - "601138.SH"  # Foxconn Industrial Internet (AI Server)
-      - "000977.SZ"  # Inspur Info (AI Server)
-      - "300442.SZ"  # Range Technology (AIDC)
+      - "300308.SZ"  # InnoLight (中际旭创 - 光模块)
+      - "300502.SZ"  # Eoptolink (新易盛 - 光模块)
+      - "300394.SZ"  # TFC Optical (天孚通信 - 光器件)
+      - "002463.SZ"  # Wus Printed Circuit (沪电股份 - AI高速PCB)
+      - "300476.SZ"  # Victory Giant (胜宏科技 - AI算力PCB)
+      - "601138.SH"  # Foxconn Industrial Internet (工业富联 - AI服务器)
+      - "000977.SZ"  # Inspur Info (浪潮信息 - AI服务器)
+      - "300442.SZ"  # Range Technology (润泽科技 - AIDC智算中心)
+      - "002837.SZ"  # Envicool (英维克 - 算力液冷温控)
+      - "000063.SZ"  # ZTE (中兴通讯 - 算力交换网络)
 
   - symbol: "SECTOR:CN_SUB"
-    name: "Domestic Substitution (Autonomous Chips, Foundry & Fab Tools)"
+    name: "Domestic Substitution (Autonomous AI/CPU Chips, Foundry & Fab Tools)"
     asset_class: "sector_basket"
     calendar: "SSE"
     barbell_role: "offense"
@@ -87,17 +125,19 @@ assets:
     option_underlying: "588000.SH"
     weighting: "free_float_mv"
     members:
-      - "688256.SH"  # Cambricon (Domestic AI Chip)
-      - "688041.SH"  # Hygon Info (CPU + DCU)
-      - "688981.SH"  # SMIC (Advanced Foundry)
-      - "002371.SZ"  # NAURA (Fab Equipment)
-      - "688012.SH"  # AMEC (Etching Equipment)
-      - "688072.SH"  # Piotech (Thin-Film Equipment)
-      - "603019.SH"  # Sugon (Domestic Compute Server)
-      - "688629.SH"  # Huafeng Tech (Ascend High-Speed Interconnect)
+      - "688256.SH"  # Cambricon (寒武纪 - 国产AI芯片)
+      - "688041.SH"  # Hygon Info (海光信息 - CPU+DCU)
+      - "688981.SH"  # SMIC (中芯国际 - 先进晶圆代工)
+      - "002371.SZ"  # NAURA (北方华创 - 平台型半导体设备)
+      - "688012.SH"  # AMEC (中微公司 - 刻蚀设备)
+      - "688072.SH"  # Piotech (拓荆科技 - 薄膜沉积设备)
+      - "603019.SH"  # Sugon (中科曙光 - 国产超算服务器)
+      - "688629.SH"  # Huafeng Tech (华丰科技 - 高速背板连接器)
+      - "688082.SH"  # ACM Research Shanghai (盛美上海 - 清洗与电镀设备)
+      - "688126.SH"  # NSIG (沪硅产业 - 12英寸半导体大硅片)
 
   - symbol: "SECTOR:SEMICONDUCTOR"
-    name: "Semiconductor Cycle (Memory, SoC, Analog & Packaging)"
+    name: "Semiconductor Cycle (Memory, SoC, CIS, Analog/Power & Packaging)"
     asset_class: "sector_basket"
     calendar: "SSE"
     barbell_role: "offense"
@@ -108,14 +148,94 @@ assets:
     option_underlying: "588000.SH"
     weighting: "free_float_mv"
     members:
-      - "603986.SH"  # GigaDevice (Memory / MCU)
-      - "688008.SH"  # Montage Tech (DDR5 / PCIe Interconnect)
-      - "688525.SH"  # BIWIN Storage (Enterprise/AI Storage)
-      - "603893.SH"  # Rockchip (Edge AI SoC)
-      - "603501.SH"  # Will Semiconductor / OmniVision (CIS)
-      - "300661.SZ"  # SG Micro (Analog IC)
-      - "600584.SH"  # JCET (Advanced Packaging)
-      - "002156.SZ"  # Tongfu Microelectronics (Advanced Packaging)
+      - "603986.SH"  # GigaDevice (兆易创新 - 存储/MCU)
+      - "688008.SH"  # Montage Tech (澜起科技 - DDR5内存接口芯片)
+      - "688525.SH"  # BIWIN Storage (佰维存储 - 企业级/端侧存储)
+      - "603893.SH"  # Rockchip (瑞芯微 - 端侧AI SoC)
+      - "603501.SH"  # OmniVision / Will Semi (豪威集团 - CIS图像传感器)
+      - "300661.SZ"  # SG Micro (圣邦股份 - 模拟芯片)
+      - "600584.SH"  # JCET (长电科技 - 先进封装)
+      - "002156.SZ"  # Tongfu Microelectronics (通富微电 - Chiplet先进封测)
+      - "688396.SH"  # CR Micro (华润微 - 功率半导体IDM)
+      - "300782.SZ"  # Maxscend (卓胜微 - 射频前端芯片)
+
+  - symbol: "SECTOR:AI_SOFTWARE"
+    name: "AI Software, Enterprise IT & Cybersecurity"
+    asset_class: "sector_basket"
+    calendar: "SSE"
+    barbell_role: "offense"
+    include_in_barbell: true
+    tags: ["tmt", "ai_software", "computer", "xinchuang"]
+    benchmark: "000300.SH"
+    etf_proxy: "159852.SZ"
+    weighting: "free_float_mv"
+    members:
+      - "688111.SH"  # Kingsoft Office (金山办公 - AI办公大模型应用)
+      - "002230.SZ"  # iFLYTEK (科大讯飞 - 星火大模型与AI应用)
+      - "600588.SH"  # Yonyou Network (用友网络 - 企业ERP与信创云)
+      - "600570.SH"  # Hundsun Tech (恒生电子 - 金融IT核心系统)
+      - "688188.SH"  # Friendess Electronics (柏楚电子 - 工业激光控制软件)
+      - "002410.SZ"  # Glodon (广联达 - 数字建筑工业软件)
+      - "300454.SZ"  # Sangfor (深信服 - 企业云与AI网络安全)
+      - "300496.SZ"  # ThunderSoft (中科创达 - 智能操作系统与端侧AI)
+      - "300033.SZ"  # Hithink RoyalFlush (同花顺 - AI金融数据与Agent)
+      - "688561.SH"  # Qi-Anxin (奇安信 - 政企数据安全龙头)
+
+  - symbol: "SECTOR:ROBOTICS_EV"
+    name: "Embodied Robotics, Smart EV & Precision Sensing Hardware"
+    asset_class: "sector_basket"
+    calendar: "SSE"
+    barbell_role: "offense"
+    include_in_barbell: true
+    tags: ["hard_tech", "robotics", "smart_ev", "automation"]
+    benchmark: "000300.SH"
+    etf_proxy: "562500.SH"
+    weighting: "free_float_mv"
+    members:
+      - "300124.SZ"  # Inovance Tech (汇川技术 - 工控伺服与人形机器人执行器)
+      - "002050.SZ"  # Sanhua Intelligent (三花智控 - 机电执行器与热管理)
+      - "601689.SH"  # Tuopu Group (拓普集团 - 机器人直线/旋转执行器与底盘)
+      - "002920.SZ"  # Desay SV (德赛西威 - 高阶智驾域控制器)
+      - "002475.SZ"  # Luxshare Precision (立讯精密 - 端侧智能硬件与高速互联)
+      - "002415.SZ"  # Hikvision (海康威视 - 机器视觉与多模态感知)
+      - "688017.SH"  # Leaderdrive (绿的谐波 - 机器人精密谐波减速器)
+      - "603728.SH"  # Moons' Electric (鸣志电器 - 灵巧手空心杯电机)
+      - "002241.SZ"  # Goertek (歌尔股份 - AI眼镜/XR声学光学终端)
+      - "688777.SH"  # Supcon Tech (中控技术 - 流程工业自动化与具身智能)
+
+  - symbol: "SECTOR:NEW_ENERGY"
+    name: "New Energy Hard Tech (Batteries, PV, Storage Inverters & Smart Grid)"
+    asset_class: "sector_basket"
+    calendar: "SSE"
+    barbell_role: "offense"
+    include_in_barbell: true
+    tags: ["hard_tech", "new_energy", "battery", "solar_storage"]
+    benchmark: "000300.SH"
+    etf_proxy: "516160.SH"
+    weighting: "free_float_mv"
+    members:
+      - "300750.SZ"  # CATL (宁德时代 - 动力与储能电池全球龙头)
+      - "002594.SZ"  # BYD (比亚迪 - 新能源整车与刀片电池)
+      - "300274.SZ"  # Sungrow Power (阳光电源 - 大储与光伏逆变器龙头)
+      - "601012.SH"  # LONGi Green Energy (隆基绿能 - BC光伏组件与硅片)
+      - "300014.SZ"  # EVE Energy (亿纬锂能 - 大圆柱与储能锂电)
+      - "600406.SH"  # NARI Tech (国电南瑞 - 特高压与AI算电协同电网)
+      - "688599.SH"  # Trina Solar (天合光能 - 光储一体化)
+      - "600438.SH"  # Tongwei (通威股份 - 高纯晶硅与电池片)
+      - "688223.SH"  # JinkoSolar (晶科能源 - TOPCon光伏组件)
+      - "605117.SH"  # Deye Tech (德业股份 - 户用储能逆变器)
+
+  - symbol: "SECTOR:HK_TECH"
+    name: "HK Hang Seng Tech & Internet Platforms (Tencent/Alibaba/Xiaomi/Meituan)"
+    asset_class: "sector_basket"
+    calendar: "SSE"
+    barbell_role: "offense"
+    include_in_barbell: true
+    tags: ["hk_tech", "internet_platform", "offshore_tech"]
+    benchmark: "000300.SH"
+    etf_proxy: "513180.SH"
+    weighting: "free_float_mv"
+    members: []
 
   # --- Dividend Defense Core (Official 100-Stock CSI Dividend Index & Sub-Bucket Diagnostics) ---
   - symbol: "000922.CSI"
@@ -143,10 +263,10 @@ assets:
     include_in_barbell: false
     parent_sector: "SECTOR:CN_SUB"
     benchmark: "000300.SH"
-    tags: ["foundry", "domestic_sub"]
+    tags: ["watchlist", "foundry"]
 
   - symbol: "300308.SZ"
-    name: "InnoLight Technology (Optical)"
+    name: "InnoLight Technology (Optical Transceiver Leader)"
     asset_class: "equity"
     board: "CHINEXT"
     calendar: "SSE"
@@ -154,10 +274,10 @@ assets:
     include_in_barbell: false
     parent_sector: "SECTOR:COMPUTING"
     benchmark: "000300.SH"
-    tags: ["optical_module", "computing_power"]
+    tags: ["watchlist", "optical"]
 
   - symbol: "600900.SH"
-    name: "China Yangtze Power (Hydropower)"
+    name: "China Yangtze Power (Hydro Dividend Anchor)"
     asset_class: "equity"
     board: "MAIN"
     calendar: "SSE"
@@ -165,4 +285,4 @@ assets:
     include_in_barbell: false
     parent_sector: "000922.CSI"
     benchmark: "000300.SH"
-    tags: ["hydropower", "stable_dividend"]
+    tags: ["watchlist", "hydro_dividend"]

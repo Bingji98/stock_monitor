@@ -100,6 +100,19 @@ class DemoScenarioSource:
             0.045 + (0.045 * tail if self.scenario == "dividend_crowded_trap" else -0.012 * tail if self.scenario == "tech_boom_crowded" else 0.0)
         )
         div_tr_close = div_close * np.cumprod(1.0 + div_yield / 25200.0)
+        infotech_close = 6800.0 * np.cumprod(1.0 + broad_ret * 0.92 + tech_ret_boost * 1.05)
+        comm_close = 4200.0 * np.cumprod(1.0 + broad_ret * 0.85 + tech_ret_boost * 0.95 + rng.normal(0, 0.0025, n))
+        ne_close = 2400.0 * np.cumprod(1.0 + broad_ret * 0.95 + tech_ret_boost * 0.78 + rng.normal(0, 0.003, n))
+        hk_etf_close = 0.72 * np.cumprod(1.0 + broad_ret * 0.78 + tech_ret_boost * 0.88 + rng.normal(0, 0.004, n))
+        ne_amt_arr = total_mkt_amt * (0.055 * (1.0 + (0.55 * tail if self.scenario == "tech_boom_crowded" else -0.25 * tail if self.scenario == "tech_ice_bottom" else 0.0)))
+        hk_amt_arr = total_mkt_amt * (
+            0.0042
+            * (
+                1.0
+                + 0.22 * np.sin(np.linspace(0, 6, n))
+                + (0.65 * tail if self.scenario == "tech_boom_crowded" else -0.30 * tail if self.scenario == "tech_ice_bottom" else 0.0)
+            )
+        )
         idx_map = {
             "000985.CSI": (all_a_close, total_mkt_amt, pe_all_a, 2.1),
             "000300.SH": (csi300_close, total_mkt_amt * 0.26, pe_all_a * 0.78, 3.0),
@@ -108,11 +121,20 @@ class DemoScenarioSource:
             "511090.SH": (tl_close, 8.0e9 * np.ones(n), np.nan, 2.3),
             "000922.CSI": (div_close, div_amt_arr, 7.2 * np.ones(n), div_yield),
             "H00922.CSI": (div_tr_close, div_amt_arr, 7.2 * np.ones(n), div_yield),
+            "000993.CSI": (infotech_close, total_mkt_amt * 0.17, pe_all_a * 2.3, 0.9),
+            "000994.CSI": (comm_close, total_mkt_amt * 0.08, pe_all_a * 2.0, 1.4),
+            "399808.SZ": (ne_close, ne_amt_arr, pe_all_a * 1.5, 1.6),
+            "513180.SH": (hk_etf_close, hk_amt_arr, np.nan, np.nan),
         }
         for sym, (cls_arr, amt_arr, pe_arr, dy_arr) in idx_map.items():
             ma20_arr = np.clip(50.0 + 25.0 * np.sin(np.linspace(0, 6, n)), 8.0, 92.0)
             if sym in {"000922.CSI", "H00922.CSI"} and self.scenario == "dividend_crowded_trap":
                 ma20_arr[-30:] = np.linspace(45.0, 28.0, 30)
+            elif sym == "513180.SH" and self.scenario == "tech_boom_crowded":
+                ma20_arr[-30:] = np.linspace(75.0, 88.0, 30)
+            elif sym == "513180.SH" and self.scenario == "tech_ice_bottom":
+                ma20_arr[-30:] = np.linspace(24.0, 10.0, 30)
+            mv_arr = 4.0e10 * (cls_arr / max(float(cls_arr[-1]), 1e-6)) if sym == "513180.SH" else total_mkt_amt * 38.0
             index_rows.append(
                 pd.DataFrame(
                     {
@@ -125,7 +147,7 @@ class DemoScenarioSource:
                         "amount": amt_arr,
                         "pe_ttm": pe_arr,
                         "div_yield_ttm": dy_arr,
-                        "free_float_mv": total_mkt_amt * 38.0,
+                        "free_float_mv": mv_arr,
                         "ma20_breadth_pct": ma20_arr,
                         "ma60_breadth_pct": np.clip(52.0 + 20.0 * np.sin(np.linspace(0, 4, n)), 12.0, 88.0),
                     }
@@ -153,7 +175,7 @@ class DemoScenarioSource:
             s_rng = np.random.default_rng(_symbol_seed(sym))
             role_tag = sym_role.get(sym, "")
             idio = s_rng.normal(0.0002, 0.012, n)
-            if "SEMICONDUCTOR" in role_tag or "COMPUTING" in role_tag or "CN_SUB" in role_tag or "AI" in role_tag:
+            if any(k in role_tag for k in ("SEMICONDUCTOR", "COMPUTING", "CN_SUB", "AI", "ROBOTICS", "NEW_ENERGY")):
                 r = broad_ret * 0.9 + tech_ret_boost * (1.15 if "COMPUTING" in role_tag else 1.0) + idio
                 amt_share = 0.008 * (1.0 + (0.9 * tail if self.scenario == "tech_boom_crowded" else 0.0))
             elif "000922.CSI:cyclical" in role_tag:
@@ -231,7 +253,7 @@ class DemoScenarioSource:
             sym_i = str(eq_df_item["symbol"].iloc[0])
             eq_m_rng = np.random.default_rng(_symbol_seed(sym_i) + 77)
             r_tag = sym_role.get(sym_i, "watchlist")
-            is_tech_eq = any(k in r_tag for k in ("SEMICONDUCTOR", "COMPUTING", "CN_SUB", "AI"))
+            is_tech_eq = any(k in r_tag for k in ("SEMICONDUCTOR", "COMPUTING", "CN_SUB", "AI", "ROBOTICS", "NEW_ENERGY"))
             zb_base = 3.15 if is_tech_eq else 1.05
             zb_arr = zb_base + 0.35 * np.sin(np.linspace(0, 5, n))
             jme_arr = eq_m_rng.normal(0.5 if is_tech_eq else 0.05, 1.8, n)
@@ -254,6 +276,19 @@ class DemoScenarioSource:
                     }
                 )
             )
+        hk_etf_zb = 18.5 + 1.2 * np.sin(np.linspace(0, 5, n))
+        m_eq_frames.append(
+            pd.DataFrame(
+                {
+                    "symbol": "513180.SH",
+                    "trade_date": d_str,
+                    "rzye_yi": 400.0 * (hk_etf_zb / 100.0),
+                    "rzyezb_pct": hk_etf_zb,
+                    "rzmre_yi": 6.5 * np.ones(n),
+                    "rzjme_yi": m_rng.normal(0.3, 1.2, n),
+                }
+            )
+        )
         if m_eq_frames:
             store.upsert_margin_equities(pd.concat(m_eq_frames, ignore_index=True))
 

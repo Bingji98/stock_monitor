@@ -15,37 +15,38 @@ ENTRIES_M5_M6: tuple[IndicatorDocSpec, ...] = (
         polarity="sweet_spot",
         unit="%",
         name=BiText(
-            zh="科技减红利 20日 / 60日 收益率剪刀差",
-            en="Hard Tech minus Dividend 20D & 60D Return Scissors (%)",
+            zh="泛科技 / A股科技 减 中证红利 20日 / 60日 收益率剪刀差",
+            en="Broad Tech & Pure A-Share Tech minus Dividend 20D / 60D Return Scissors (%)",
         ),
         tagline=BiText(
-            zh="哑铃动态再平衡的“钟摆刻度尺”——剪刀差拉大到近3年极端极值时，就是卖强买弱“高低切”的最佳击球点！",
-            en="Mean-reverting pendulum of A-share style rotation: extreme 20D/60D spreads trigger counter-cyclical Barbell rebalancing.",
+            zh="基于官方泛科技宽基合成指数与中证红利全收益（H00922）的钟摆刻度尺，并同步提供剔除港股干扰的「纯A股科技20D剪刀差」。",
+            en="Mean-reverting Barbell pendulum between Official Broad Tech Composite and CSI Dividend Total Return (H00922), plus Pure A-Share Tech 20D Scissors.",
         ),
         data_source=BiText(
-            zh="三大硬科技进攻合成指数 20日/60日涨跌幅 减去 中证红利指数(000922.CSI) 20日/60日涨跌幅",
-            en="20D & 60D return difference between Hard Tech Composite Index and CSI Dividend (000922.CSI)",
+            zh="官方泛科技宽基合成指数（000993+000994+399808+513180）及纯A股科技合成指数 20D/60D涨跌幅 减去 中证红利全收益(H00922.CSI) 涨跌幅",
+            en="20D & 60D return spread of Official Broad Tech Composite (and Pure A-Share Tech) minus CSI Dividend Total Return (H00922.CSI)",
         ),
         meaning=BiText(
             zh=(
-                "A 股存量博弈特征极强，**硬科技与红利低波天然呈现强烈的均值回归钟摆运动**（看板中间右侧主图即展示该曲线）：\n"
-                "• 当 20 日剪刀差飙升至近3年 **≥ {scissors_extreme_percentile}%** 分位（例如科技20天跑赢红利超过 +20%~+30%），短期超额极度透支，高概率迎来风格收敛回摆；\n"
+                "A 股存量博弈特征极强，**泛科技成长与红利低波天然呈现强烈的均值回归钟摆运动**（同步展示含恒科全口径与纯A股科技两条20D剪刀差）：\n"
+                "• 当 20 日剪刀差飙升至近3年 **≥ {scissors_extreme_percentile}%** 分位，短期超额极度透支，高概率迎来风格收敛回摆；\n"
                 "• 当剪刀差跌至 **≤ 8%** 极低分位（科技大幅跑输红利），一旦企稳往往爆发极具弹性的科技超跌反攻！"
             ),
             en=(
-                "In liquidity-constrained A-shares, Hard Tech and Dividend swing like a mean-reverting pendulum. "
-                "When the 20D return spread stretches beyond the {scissors_extreme_percentile}th percentile (or below the 8th percentile), "
-                "counter-cyclical rebalancing ('trim the winner, feed the sleeper') captures recurring rotation alpha."
+                "In liquidity-constrained markets, Broad Tech and Dividend swing like a mean-reverting pendulum. "
+                "Plotting both Broad Tech (A+H) and Pure A-Share Tech 20D spreads against H00922 Total Return separates domestic style rotation from offshore HK internet swings."
             ),
         ),
         formula=BiText(
             zh=(
-                "Scissors_20D_t (%) = 100 × [ Ret_20D(Tech_Composite)_t - Ret_20D(000922.CSI)_t ]\n"
-                "Scissors_60D_t (%) = 100 × [ Ret_60D(Tech_Composite)_t - Ret_60D(000922.CSI)_t ]"
+                "Scissors_20D_t (%) = 100 × [ Ret_20D(TechBroad)_t - Ret_20D(H00922.CSI)_t ]\n"
+                "Scissors_60D_t (%) = 100 × [ Ret_60D(TechBroad)_t - Ret_60D(H00922.CSI)_t ]\n"
+                "AShare_Scissors_20D_t (%) = 100 × [ Ret_20D(TechAShare)_t - Ret_20D(H00922.CSI)_t ]"
             ),
             en=(
-                "Scissors_20D_t (%) = 100 × [ Ret_20D(Tech_Composite)_t - Ret_20D(000922.CSI)_t ]\n"
-                "Scissors_60D_t (%) = 100 × [ Ret_60D(Tech_Composite)_t - Ret_60D(000922.CSI)_t ]"
+                "Scissors_20D_t (%) = 100 × [ Ret_20D(TechBroad)_t - Ret_20D(H00922.CSI)_t ]\n"
+                "Scissors_60D_t (%) = 100 × [ Ret_60D(TechBroad)_t - Ret_60D(H00922.CSI)_t ]\n"
+                "AShare_Scissors_20D_t (%) = 100 × [ Ret_20D(TechAShare)_t - Ret_20D(H00922.CSI)_t ]"
             ),
         ),
         signals=SignalPlaybook(
@@ -74,31 +75,37 @@ ENTRIES_M5_M6: tuple[IndicatorDocSpec, ...] = (
         polarity="sweet_spot",
         unit="x",
         name=BiText(
-            zh="TMT / 中证红利 成交额拥挤度天平比值",
-            en="TMT-to-Dividend Turnover Crowding Ratio (x)",
+            zh="TMT 与 泛科技 / 中证红利 成交额拥挤度天平比值",
+            en="TMT & Broad-Tech to Dividend Turnover Crowding Ratio (x)",
         ),
         tagline=BiText(
-            zh="直接把哑铃两端的吸金量放上天平称重——看场内资金在“进攻 vs 防守”上的筹码倾斜倍数。",
-            en="Direct liquidity balance scale dividing total TMT turnover share by CSI Dividend turnover share.",
+            zh="同图对比「TMT/红利成交比」与含新能源及恒科的「泛科技/红利成交比」——直观称量进攻与防守两端的吸金倍数。",
+            en="Pairs the classic TMT/Dividend turnover ratio with the full-spectrum Broad-Tech/Dividend liquidity ratio.",
         ),
         data_source=BiText(
-            zh="M3.17 TMT四行业成交额占比 ÷ M4.25 中证红利(000922.CSI)成交额占比",
-            en="M3.17 TMT 4-Sector Turnover Share (%) divided by M4.25 CSI Dividend Turnover Share (%)",
+            zh="M3.17 TMT占比及泛科技全口径占比（含399808新能源+513180恒科）÷ M4.25 中证红利(000922.CSI)成交额占比",
+            en="M3.17 TMT Share (%) and Broad-Tech Share (%) divided by M4.25 CSI Dividend Turnover Share (%)",
         ),
         meaning=BiText(
             zh=(
-                "正常平衡市下，TMT 四行业总成交额约为中证红利 100 只成分股总成交额的 **5倍 ~ 9倍**（例如 TMT 占 28% ÷ 红利占 3.5% = 8.0x）。\n"
-                "• 当比值飙升突破 **12x ~ 15x**（近3年 >90% 分位）时，说明全市场资金一边倒狂炒科技、红利被抽干至极点；\n"
-                "• 当比值压缩至 **< 3.5x**（近3年 <10% 分位）时，说明全场极度恐慌龟缩在红利里，科技筹码干净彻底。"
+                "正常平衡市下，TMT 四行业总成交额约为中证红利 100 只成分股总成交额的 **5倍 ~ 9倍**（全口径泛科技约为 **6.5倍 ~ 11倍**）。\n"
+                "• 当 TMT/红利比值突破 **10.5x ~ 15x**（或泛科技/红利突破 **12.5x**）时，说明全市场资金一边倒狂炒科技、红利被抽干至极点；\n"
+                "• 当 TMT/红利压缩至 **≤ 2.8x** 时，说明全场极度恐慌龟缩在红利里，科技筹码干净彻底。"
             ),
             en=(
-                "Normally TMT trades 5x–9x the daily volume of the 100-stock CSI Dividend index. "
-                "Spikes above 12x–15x (>90th pct) reveal extreme one-sided tech mania starving defensive value; compression below 3.5x (<10th pct) marks peak defensive huddling."
+                "Normally TMT trades 5x–9x (Broad Tech 6.5x–11x) the daily volume of CSI Dividend. "
+                "Spikes above 10.5x (Broad Tech ≥12.5x) reveal one-sided tech mania starving defensive value; compression ≤ 2.8x marks peak defensive huddling."
             ),
         ),
         formula=BiText(
-            zh="Crowding_Balance_Ratio_t (x) = TMT_Turnover_Share_t / Dividend_Turnover_Share_t",
-            en="Crowding_Balance_Ratio_t (x) = TMT_Turnover_Share_t / Dividend_Turnover_Share_t",
+            zh=(
+                "TMT_Div_Ratio_t (x) = TMT_Turnover_Share_t / Dividend_Turnover_Share_t\n"
+                "BroadTech_Div_Ratio_t (x) = Broad_Tech_Turnover_Share_t / Dividend_Turnover_Share_t"
+            ),
+            en=(
+                "TMT_Div_Ratio_t (x) = TMT_Turnover_Share_t / Dividend_Turnover_Share_t\n"
+                "BroadTech_Div_Ratio_t (x) = Broad_Tech_Turnover_Share_t / Dividend_Turnover_Share_t"
+            ),
         ),
         signals=SignalPlaybook(
             bullish=BiText(
@@ -251,8 +258,8 @@ ENTRIES_M5_M6: tuple[IndicatorDocSpec, ...] = (
             en="Measures relative realized volatility and exact covariance-adjusted Euler variance contribution under an objective 1:1 equal-capital benchmark.",
         ),
         data_source=BiText(
-            zh="硬科技合成指数 20日年化波动率(Vol_Tech)、中证红利全收益 20日年化波动率(Vol_Div) 与两者 20日收益率相关系数 ρ",
-            en="20D annualized volatility of Hard Tech (Vol_T) and CSI Dividend Total Return (Vol_D) plus 20D return correlation ρ",
+            zh="官方泛科技宽基合成指数(000993+000994+399808+513180) 20日年化波动率(Vol_Tech)、中证红利全收益 20日年化波动率(Vol_Div) 与两者 20日收益率相关系数 ρ",
+            en="20D annualized volatility of Official Broad Tech Composite (Vol_T) and CSI Dividend Total Return (Vol_D) plus 20D return correlation ρ",
         ),
         meaning=BiText(
             zh=(
@@ -334,13 +341,13 @@ ENTRIES_M5_M6: tuple[IndicatorDocSpec, ...] = (
         ),
         formula=BiText(
             zh=(
-                "1. 篮子合成收益：Ret_Basket_t = Sum_i( w_i,t-1 × Ret_i,t )，其中 w_i,t-1 为前一交易日活跃成分股自由流通市值占比；\n"
+                "1. 篮子合成收益：Ret_Basket_t = Sum_i( w_capped_i,t-1 × Ret_i,t )，采用 T-1 自由流通市值加权并实施 15% 单股权重上限封顶（防万亿巨头绑架赛道）；\n"
                 "2. 相对强弱归一化：RS_t = 100 × (Close_Basket_t / Close_CSI300_t) / Base_0\n"
                 "3. 横轴相对趋势（X）：RS_Ratio_t = 100 + 10 × ZScore_{rrg_window}×3( EMA_{rrg_window}(RS)_t )\n"
                 "4. 纵轴超额加速度（Y）：RS_Momentum_t = 100 + 10 × ZScore_{rrg_window}×3( Diff_k(RS_Ratio)_t ),  k = max(1, ⌊{rrg_window}/3⌋)"
             ),
             en=(
-                "1. Basket Synthesis: Ret_Basket_t = Sum_i( w_i,t-1 × Ret_i,t ) using T-1 active free-float market-cap weights;\n"
+                "1. Basket Synthesis: Ret_Basket_t = Sum_i( w_capped_i,t-1 × Ret_i,t ) using T-1 free-float market-cap weights with a 15% single-stock weight cap;\n"
                 "2. Normalized Relative Strength: RS_t = 100 × (Close_Basket_t / Close_CSI300_t) / Base_0\n"
                 "3. X-Axis (Trend): RS_Ratio_t = 100 + 10 × ZScore_{rrg_window}×3( EMA_{rrg_window}(RS)_t )\n"
                 "4. Y-Axis (Velocity): RS_Momentum_t = 100 + 10 × ZScore_{rrg_window}×3( Diff_k(RS_Ratio)_t ),  k = max(1, ⌊{rrg_window}/3⌋)"

@@ -1,4 +1,4 @@
-"""Module 3: Hard Tech Offense Radar — AI, Computing Power & Semiconductors (M3.17 - M3.25)."""
+"""Module 3: Broad Tech & 7-Track Growth Offense Radar (M3.17 - M3.25)."""
 
 from __future__ import annotations
 
@@ -36,43 +36,37 @@ def evaluate_tech_offense_module(
     min_p = cfg.windows.get("min_percentile_periods", 60)
     th = cfg.thresholds["tech"]
 
-    # 1. Evaluate all Barbell Offense baskets (Semiconductor, Computing/Optical, AI, + any opted-in offense sector)
+    # 1. Evaluate all 7 Barbell Offense tracks (Computing, CN Sub, Semi, AI Software, Robotics/EV, New Energy, HK Tech)
     offense_specs = provider.universe.list_assets(barbell_role=BarbellRole.OFFENSE, include_in_barbell=True)
     sub_diags = [evaluate_sector_basket(sp, provider, cfg) for sp in offense_specs]
     sub_diags_sorted = sorted(sub_diags, key=lambda d: 0.0 if d.get("score") is None else float(d["score"]), reverse=True)
 
-    # Synthesize daily equal-weighted Hard Tech Composite index without start-date weight drift (Audit D8)
-    basket_rets: list[pd.Series] = []
-    rel_highs: list[pd.Series] = []
-    rel_lows: list[pd.Series] = []
-    for sp in offense_specs:
-        b = provider.get_asset_bars(sp.symbol, price_mode="adj_bwd")
-        if not b.empty:
-            bc = b["close"].astype(float)
-            basket_rets.append(bc.pct_change())
-            rel_highs.append(b["high"].astype(float) / safe_denom(bc))
-            rel_lows.append(b["low"].astype(float) / safe_denom(bc))
+    # Top-layer Official Broad Tech Composite (000993.CSI 45% + 000994.CSI 20% + 399808.SZ 20% + 513180.SH 15%)
+    bt_bench = provider.get_broad_tech_benchmarks(fallback_specs=offense_specs)
+    tech_close: pd.Series = bt_bench["tech_close"]
+    tech_high: pd.Series = bt_bench["tech_high"]
+    tech_low: pd.Series = bt_bench["tech_low"]
+    ashare_tech_close: pd.Series = bt_bench["ashare_tech_close"]
+    hk_tech_close: pd.Series = bt_bench["hk_tech_close"]
+    ne_amt_s: pd.Series = bt_bench["new_energy_amount"]
+    hk_amt_s: pd.Series = bt_bench["hk_tech_amount"]
+    official_tech_amt_s: pd.Series = bt_bench["official_tech_amount"]
 
-    if basket_rets:
-        eq_ret = pd.concat(basket_rets, axis=1).mean(axis=1).fillna(0.0)
-        tech_close = 1000.0 * (1.0 + eq_ret).cumprod()
-        tech_high = tech_close * pd.concat(rel_highs, axis=1).mean(axis=1).reindex(tech_close.index).fillna(1.0)
-        tech_low = tech_close * pd.concat(rel_lows, axis=1).mean(axis=1).reindex(tech_close.index).fillna(1.0)
-    else:
-        tech_close = pd.Series(dtype=float)
-        tech_high = pd.Series(dtype=float)
-        tech_low = pd.Series(dtype=float)
-
-    # M3.17: TMT Total Turnover Share % & Sub-Sector Percentiles
+    # M3.17: TMT & Broad-Tech Turnover Share % (preserving 38.5% TMT crowding red-line calibration)
     sw_tbl = provider.get_sw_sector_table()
     tmt_names = ["Electronics", "Communications", "Computers", "Media"]
     tmt_amt = pd.Series(dtype=float)
+    broad_tech_share_s = pd.Series(dtype=float)
     sub_turnover_yi: dict[str, float] = {}
     if not sw_tbl.empty:
         tmt_sub = sw_tbl[sw_tbl["sector_name"].isin(tmt_names)]
         tot_mkt = sw_tbl.groupby("trade_date")["total_market_amount"].first().sort_index()
         tmt_amt = tmt_sub.groupby("trade_date")["amount"].sum().reindex(tot_mkt.index).fillna(0.0)
         tmt_share_s = 100.0 * tmt_amt / safe_denom(tot_mkt)
+        ne_aligned = ne_amt_s.reindex(tot_mkt.index).ffill().fillna(0.0) if not ne_amt_s.empty else 0.0
+        hk_aligned = hk_amt_s.reindex(tot_mkt.index).ffill().fillna(0.0) if not hk_amt_s.empty else 0.0
+        broad_tech_amt = tmt_amt + ne_aligned + hk_aligned
+        broad_tech_share_s = 100.0 * broad_tech_amt / safe_denom(tot_mkt)
         sub_shares = {
             sec: round(
                 float(
@@ -93,6 +87,14 @@ def evaluate_tech_offense_module(
             for sec in tmt_names
             if not sw_tbl[sw_tbl["sector_name"] == sec].empty
         }
+        if not ne_amt_s.dropna().empty and float(tot_mkt.iloc[-1]) > 0:
+            ne_last = float(ne_amt_s.reindex(tot_mkt.index).ffill().dropna().iloc[-1])
+            sub_shares["NewEnergy"] = round(100.0 * ne_last / float(tot_mkt.iloc[-1]), 2)
+            sub_turnover_yi["NewEnergy"] = round(ne_last / 1e8, 1)
+        if not hk_amt_s.dropna().empty and float(tot_mkt.iloc[-1]) > 0:
+            hk_last = float(hk_amt_s.reindex(tot_mkt.index).ffill().dropna().iloc[-1])
+            sub_shares["HKTechETF"] = round(100.0 * hk_last / float(tot_mkt.iloc[-1]), 2)
+            sub_turnover_yi["HKTechETF"] = round(hk_last / 1e8, 1)
     else:
         tmt_share_s = pd.Series(dtype=float)
         sub_shares = {}
@@ -142,9 +144,10 @@ def evaluate_tech_offense_module(
     else:
         c_sig = SignalState.NEUTRAL_HOLD
         c_txt = f"TMT turnover share healthy at {cur_tmt:.1f}% ({sub_shares})."
+    cur_broad_sh = float(broad_tech_share_s.dropna().iloc[-1]) if not broad_tech_share_s.dropna().empty else cur_tmt
     r_crowd = build_indicator_reading(
         indicator_id="M3.17",
-        name="TMT Total Turnover Share & Sub-Sector Crowding",
+        name="TMT & Broad-Tech Turnover Share & Crowding",
         module="tech_offense",
         series=tmt_share_s,
         unit="%",
@@ -152,14 +155,19 @@ def evaluate_tech_offense_module(
         min_periods=min_p,
         signal=c_sig,
         interpretation=c_txt,
-        extra={"sub_sector_shares_pct": sub_shares, "is_overcrowded": tmt_overcrowded},
+        extra={
+            "sub_sector_shares_pct": sub_shares,
+            "broad_tech_share_pct": round(cur_broad_sh, 2),
+            "is_overcrowded": tmt_overcrowded,
+        },
         sub_series=[
             {"key": "tmt_share", "label_zh": "TMT占比", "label_en": "TMT Share", "unit": "%", "color": "#38bdf8", "series": tmt_share_s},
-            {"key": "tmt_ma20", "label_zh": "20日均占比", "label_en": "20D Mean", "unit": "%", "color": "#f59e0b", "series": tmt_share_s.rolling(20, min_periods=5).mean() if not tmt_share_s.empty else pd.Series(dtype=float)},
+            {"key": "broad_tech_share", "label_zh": "泛科技占比", "label_en": "Broad Tech %", "unit": "%", "color": "#a78bfa", "series": broad_tech_share_s},
+            {"key": "tmt_ma20", "label_zh": "TMT 20D均值", "label_en": "TMT 20D Mean", "unit": "%", "color": "#f59e0b", "series": tmt_share_s.rolling(20, min_periods=5).mean() if not tmt_share_s.empty else pd.Series(dtype=float)},
         ],
     )
 
-    # M3.18: Sub-Sector Internal MA20/MA60 Breadth & Narrow-Leadership Divergence
+    # M3.18: TMT All-Market & 7-Track Internal MA20/MA60 Breadth & Narrow-Leadership Divergence
     if not sw_tbl.empty:
         tech_ma20_s = sw_tbl[sw_tbl["sector_name"].isin(tmt_names)].groupby("trade_date")["ma20_pct"].mean().sort_index()
         tech_ma60_s = (
@@ -170,6 +178,12 @@ def evaluate_tech_offense_module(
     else:
         tech_ma20_s = pd.Series(dtype=float)
         tech_ma60_s = pd.Series(dtype=float)
+    track_b20_list: list[pd.Series] = []
+    for sp in offense_specs:
+        sb = provider.get_asset_bars(sp.symbol)
+        if not sb.empty and "ma20_breadth_pct" in sb.columns and sb["ma20_breadth_pct"].notna().any():
+            track_b20_list.append(sb["ma20_breadth_pct"].astype(float))
+    tracks_ma20_s = pd.concat(track_b20_list, axis=1).sort_index().mean(axis=1) if track_b20_list else tech_ma20_s
     div_sectors = [d["name"] for d in sub_diags if d.get("narrow_leadership_divergence")]
     cur_t_ma20 = float(tech_ma20_s.dropna().iloc[-1]) if not tech_ma20_s.dropna().empty else 50.0
     if div_sectors:
@@ -180,10 +194,10 @@ def evaluate_tech_offense_module(
         br_txt = f"Tech internal MA20 breadth capitulated at {cur_t_ma20:.1f}%; high-odds oversold setup."
     else:
         br_sig = SignalState.NEUTRAL_HOLD
-        br_txt = f"Tech average MA20 breadth at {cur_t_ma20:.1f}% across AI/Computing/Semiconductors."
+        br_txt = f"TMT MA20 breadth at {cur_t_ma20:.1f}% across 7 Tech rotation tracks."
     r_breadth = build_indicator_reading(
         indicator_id="M3.18",
-        name="Tech Sub-Sector Internal MA20/MA60 Breadth",
+        name="Tech Internal MA20/MA60 & 7-Track Breadth",
         module="tech_offense",
         series=tech_ma20_s,
         unit="%",
@@ -193,33 +207,46 @@ def evaluate_tech_offense_module(
         interpretation=br_txt,
         extra={"divergent_sectors": div_sectors},
         sub_series=[
-            {"key": "ma20", "label_zh": "科技MA20", "label_en": "Tech MA20", "unit": "%", "color": "#38bdf8", "series": tech_ma20_s},
-            {"key": "ma60", "label_zh": "科技MA60", "label_en": "Tech MA60", "unit": "%", "color": "#f59e0b", "series": tech_ma60_s},
+            {"key": "ma20", "label_zh": "TMT全市场MA20", "label_en": "TMT MA20", "unit": "%", "color": "#38bdf8", "series": tech_ma20_s},
+            {"key": "ma60", "label_zh": "TMT全市场MA60", "label_en": "TMT MA60", "unit": "%", "color": "#f59e0b", "series": tech_ma60_s},
+            {"key": "tracks_ma20", "label_zh": "7赛道龙头MA20", "label_en": "7-Track MA20", "unit": "%", "color": "#10b981", "series": tracks_ma20_s},
         ],
     )
 
-    # M3.19: Excess Relative Strength (RS = Tech Composite / CSI 300) & 20D BIAS
+    # M3.19: Excess Relative Strength (Broad Tech / A-Share Tech / HK Tech vs CSI 300) & 20D BIAS
     csi300 = provider.get_asset_bars("000300.SH", price_mode="adj_bwd")
     if not tech_close.empty and not csi300.empty:
         rs_s = compute_relative_strength(tech_close, csi300["close"].reindex(tech_close.index).ffill())
+        rs_ashare_s = (
+            compute_relative_strength(ashare_tech_close, csi300["close"].reindex(ashare_tech_close.index).ffill())
+            if not ashare_tech_close.empty
+            else rs_s
+        )
+        rs_hk_s = (
+            compute_relative_strength(hk_tech_close, csi300["close"].reindex(hk_tech_close.index).ffill())
+            if not hk_tech_close.empty
+            else rs_s
+        )
         bias_s = compute_bias_pct(tech_close, 20)
     else:
         rs_s = pd.Series(dtype=float)
+        rs_ashare_s = pd.Series(dtype=float)
+        rs_hk_s = pd.Series(dtype=float)
         bias_s = pd.Series(dtype=float)
     cur_bias = float(bias_s.dropna().iloc[-1]) if not bias_s.dropna().empty else 0.0
     rs_above_ma20 = len(rs_s.dropna()) >= 20 and float(rs_s.iloc[-1]) > float(rs_s.iloc[-20:].mean())
     if cur_bias >= th["bias_20d_overheat"]:
         rs_sig = SignalState.WARNING
-        rs_txt = f"Tech 20D BIAS stretched at {cur_bias:+.1f}%; avoid chasing short-term extension."
+        rs_txt = f"Broad Tech 20D BIAS stretched at {cur_bias:+.1f}%; avoid chasing short-term extension."
     elif rs_above_ma20:
         rs_sig = SignalState.BULLISH_ENTRY
-        rs_txt = f"Tech RS vs CSI 300 in confirmed uptrend (20D BIAS {cur_bias:+.1f}%); positive alpha active."
+        rs_txt = f"Broad Tech RS vs CSI 300 in confirmed uptrend (20D BIAS {cur_bias:+.1f}%); positive alpha active."
     else:
         rs_sig = SignalState.NEUTRAL_HOLD
-        rs_txt = f"Tech RS vs CSI 300 consolidating below 20D mean (BIAS {cur_bias:+.1f}%)."
+        rs_txt = f"Broad Tech RS vs CSI 300 consolidating below 20D mean (BIAS {cur_bias:+.1f}%)."
     r_rs = build_indicator_reading(
         indicator_id="M3.19",
-        name="Tech Excess Relative Strength (RS vs CSI 300) & BIAS",
+        name="Broad Tech / A-Share / HK Excess RS & 20D BIAS",
         module="tech_offense",
         series=rs_s,
         unit="idx",
@@ -229,7 +256,9 @@ def evaluate_tech_offense_module(
         interpretation=rs_txt,
         extra={"bias_20d_pct": round(cur_bias, 2)},
         sub_series=[
-            {"key": "rs", "label_zh": "超额RS", "label_en": "Excess RS", "unit": "idx", "color": "#38bdf8", "series": rs_s},
+            {"key": "rs", "label_zh": "泛科技超额RS", "label_en": "Broad Tech RS", "unit": "idx", "color": "#38bdf8", "series": rs_s},
+            {"key": "rs_ashare", "label_zh": "A股科技RS", "label_en": "A-Share Tech RS", "unit": "idx", "color": "#10b981", "series": rs_ashare_s},
+            {"key": "rs_hk", "label_zh": "港股恒科RS", "label_en": "HK Tech RS", "unit": "idx", "color": "#a78bfa", "series": rs_hk_s},
             {"key": "bias", "label_zh": "20日乖离率", "label_en": "20D BIAS", "unit": "%", "color": "#f59e0b", "series": bias_s, "axis_mode": "zero_centered", "min_span": 10.0},
         ],
     )
@@ -270,14 +299,22 @@ def evaluate_tech_offense_module(
         ],
     )
 
-    # M3.21: JdK RRG 4-Quadrant & 20D Sharpe Momentum Intra-Tech Ranking
+    # M3.21: 7-Track JdK RRG 4-Quadrant & 20D Sharpe Momentum Intra-Tech Ranking
     top_sec = sub_diags_sorted[0] if sub_diags_sorted else {}
     sharpe_series = tech_close.pct_change().rolling(20, min_periods=20).mean() / safe_denom(
         tech_close.pct_change().rolling(20, min_periods=20).std()
     ) * np.sqrt(252.0) if not tech_close.empty else pd.Series(dtype=float)
+    leader_sharpe_s = sharpe_series
+    if top_sec.get("symbol"):
+        top_bars = provider.get_asset_bars(str(top_sec["symbol"]), price_mode="adj_bwd")
+        if not top_bars.empty:
+            top_ret = top_bars["close"].astype(float).pct_change()
+            leader_sharpe_s = top_ret.rolling(20, min_periods=20).mean() / safe_denom(
+                top_ret.rolling(20, min_periods=20).std()
+            ) * np.sqrt(252.0)
     r_rrg = build_indicator_reading(
         indicator_id="M3.21",
-        name="Intra-Tech RRG Quadrant & 20D Sharpe Leader",
+        name="7-Track RRG Quadrant & 20D Sharpe Leader",
         module="tech_offense",
         series=sharpe_series,
         unit="sharpe",
@@ -285,7 +322,7 @@ def evaluate_tech_offense_module(
         min_periods=min_p,
         signal=SignalState(top_sec.get("signal", SignalState.NEUTRAL_HOLD.value)),
         interpretation=(
-            f"Top leader: {top_sec.get('name', 'N/A')} ({top_sec.get('rrg_quadrant', 'N/A')} quadrant, "
+            f"Top of {len(sub_diags_sorted)} tracks: {top_sec.get('name', 'N/A')} ({top_sec.get('rrg_quadrant', 'N/A')} quadrant, "
             f"score {top_sec.get('score', 0)}/100)."
         ),
         extra={
@@ -300,6 +337,10 @@ def evaluate_tech_offense_module(
                 for d in sub_diags_sorted
             ]
         },
+        sub_series=[
+            {"key": "broad_sharpe", "label_zh": "泛科技20D夏普", "label_en": "Broad Tech Sharpe", "unit": "sharpe", "color": "#38bdf8", "series": sharpe_series},
+            {"key": "leader_sharpe", "label_zh": "领涨赛道夏普", "label_en": "Leader Sharpe", "unit": "sharpe", "color": "#10b981", "series": leader_sharpe_s},
+        ],
     )
 
     # M3.22: STAR 50 ETF Front-Month Option (588000) ATM IV, PCR & Call Skew
@@ -338,9 +379,11 @@ def evaluate_tech_offense_module(
         ],
     )
 
-    # M3.23: Global Tech Supply-Chain Mapping (UTC-Causal US SOX & GFEX Silicon SI)
+    # M3.23: Global Tech Supply-Chain Mapping (UTC-Causal US SOX, US NDX/QQQ & GFEX Silicon SI)
     sox_raw, sox_cal = provider.get_macro_raw("SOX")
-    sox_aligned = provider.get_macro_aligned("SOX", tech_close.index if not tech_close.empty else None)["value"]
+    tgt_idx = tech_close.index if not tech_close.empty else None
+    sox_aligned = provider.get_macro_aligned("SOX", tgt_idx)["value"]
+    ndx_aligned = provider.get_macro_aligned("NDX", tgt_idx)["value"]
     si_df = provider.get_futures("SI")
     if not tech_close.empty and not sox_raw.empty:
         matched_rets = align_cross_market_returns(tech_close, sox_raw, other_calendar=sox_cal)
@@ -348,27 +391,32 @@ def evaluate_tech_offense_module(
     else:
         sox_corr = 0.0
     sox_5d = 100.0 * (float(sox_aligned.dropna().iloc[-1]) / float(sox_aligned.dropna().iloc[-6]) - 1.0) if len(sox_aligned.dropna()) >= 6 else 0.0
+    ndx_5d = 100.0 * (float(ndx_aligned.dropna().iloc[-1]) / float(ndx_aligned.dropna().iloc[-6]) - 1.0) if len(ndx_aligned.dropna()) >= 6 else 0.0
     si_20d = 100.0 * (float(si_df["front_price"].iloc[-1]) / float(si_df["front_price"].iloc[-21]) - 1.0) if not si_df.empty and len(si_df) >= 21 else 0.0
     gl_sig = SignalState.BULLISH_ENTRY if sox_5d > 3.5 else SignalState.WARNING if sox_5d < -4.5 else SignalState.NEUTRAL_HOLD
     r_glob = build_indicator_reading(
         indicator_id="M3.23",
-        name="Global Semiconductor (US SOX) & GFEX Silicon Mapping",
+        name="Global Tech Chain (US SOX / NDX & GFEX Silicon)",
         module="tech_offense",
         series=sox_aligned,
         unit="pts",
         pct_window=win_pct,
         min_periods=min_p,
         signal=gl_sig,
-        interpretation=f"Causal US SOX 5D {sox_5d:+.1f}% (40D corr {sox_corr:+.2f}), GFEX Silicon 20D {si_20d:+.1f}%.",
-        extra={"sox_corr_40d": round(sox_corr, 2), "gfex_silicon_20d_pct": round(si_20d, 2)},
+        interpretation=f"Causal US SOX 5D {sox_5d:+.1f}% (NDX 5D {ndx_5d:+.1f}%, 40D corr {sox_corr:+.2f}), GFEX Silicon 20D {si_20d:+.1f}%.",
+        extra={"sox_corr_40d": round(sox_corr, 2), "ndx_5d_pct": round(ndx_5d, 2), "gfex_silicon_20d_pct": round(si_20d, 2)},
         sub_series=[
             {"key": "soxx", "label_zh": "美股SOXX", "label_en": "US SOXX", "unit": "pts", "color": "#38bdf8", "series": sox_aligned},
+            {"key": "ndx", "label_zh": "纳指QQQ", "label_en": "US QQQ/NDX", "unit": "idx", "color": "#a78bfa", "series": ndx_aligned, "min_span": 15.0},
             {"key": "si", "label_zh": "工业硅SI", "label_en": "GFEX Silicon", "unit": "yuan", "color": "#f59e0b", "series": si_df["front_price"] if not si_df.empty else pd.Series(dtype=float), "min_span": 600.0},
         ],
     )
 
-    # M3.24: Tech 20D Volume-Price Correlation (VPC) & Intra-Tech Return Dispersion
-    if not tech_close.empty and not sw_tbl.empty:
+    # M3.24: Broad Tech 20D Volume-Price Correlation (VPC) & 7-Track Return Dispersion
+    if not tech_close.empty and not official_tech_amt_s.empty and float(official_tech_amt_s.dropna().sum()) > 0.0:
+        matched_tech_amt = official_tech_amt_s.reindex(tech_close.index).ffill()
+        vpc_s = compute_volume_price_corr(tech_close, matched_tech_amt, window=20)
+    elif not tech_close.empty and not sw_tbl.empty:
         tmt_amt_s = (
             sw_tbl[sw_tbl["sector_name"].isin(tmt_names)]
             .groupby("trade_date")["amount"]
@@ -405,11 +453,16 @@ def evaluate_tech_offense_module(
         extra={"sub_sector_dispersion_20d_pct": round(sub_disp_20d, 2)},
     )
 
-    # M3.25: Hard Tech 3-Track Margin Crowding & "Price-Stall / Leverage-Surge" Divergence (T+1 Causal)
+    # M3.25: 60-Stock Tech Margin Crowding & "Price-Stall / Leverage-Surge" Divergence (T+1 Causal)
     all_tech_members: list[str] = []
+    mrg_track_rets: list[pd.Series] = []
     sub_mrg_pct: dict[str, float | None] = {}
     sub_mrg_net5: dict[str, float | None] = {}
     for sp in offense_specs:
+        if sp.members:
+            sb = provider.get_asset_bars(sp.symbol, price_mode="adj_bwd")
+            if not sb.empty:
+                mrg_track_rets.append(sb["close"].astype(float).pct_change())
         for m in sp.members:
             if m not in all_tech_members:
                 all_tech_members.append(m)
@@ -417,6 +470,11 @@ def evaluate_tech_offense_module(
         sub_mrg_pct[d["symbol"]] = d.get("margin_cap_ratio_pct")
         sub_mrg_net5[d["symbol"]] = d.get("margin_net_5d_yi")
 
+    mrg_basket_close = (
+        1000.0 * (1.0 + pd.concat(mrg_track_rets, axis=1).mean(axis=1).fillna(0.0)).cumprod()
+        if mrg_track_rets
+        else tech_close
+    )
     tech_mrg_df = provider.get_basket_margin_causal(all_tech_members, tech_close.index if not tech_close.empty else None)
     tech_mrg_s = tech_mrg_df["rzyezb_pct"] if not tech_mrg_df.empty else pd.Series(dtype=float)
     r_tmrg_tmp = build_indicator_reading(
@@ -428,10 +486,15 @@ def evaluate_tech_offense_module(
     tmrg_obs = str(tech_mrg_df["obs_date"].dropna().iloc[-1]) if not tech_mrg_df.empty and not tech_mrg_df["obs_date"].dropna().empty else None
     tmrg_pct = r_tmrg_tmp.percentile_3y
     tech_mrg_crowd_th = float(th.get("tech_margin_crowded_pct", 85.0))
-    tech_below_ma20 = (
+    broad_below_ma20 = (
         len(tech_close) >= 20
         and float(tech_close.iloc[-1]) < float(tech_close.rolling(20, min_periods=10).mean().iloc[-1])
     )
+    mrg_basket_below_ma20 = (
+        len(mrg_basket_close) >= 20
+        and float(mrg_basket_close.iloc[-1]) < float(mrg_basket_close.rolling(20, min_periods=10).mean().iloc[-1])
+    )
+    tech_below_ma20 = bool(broad_below_ma20 or mrg_basket_below_ma20)
     lev_divergence = bool(
         tmrg_pct is not None
         and tmrg_pct >= tech_mrg_crowd_th
@@ -516,16 +579,19 @@ def evaluate_tech_offense_module(
     meta = {
         "tmt_share_pct": round(cur_tmt, 2),
         "tmt_share_series": tmt_share_s,
+        "broad_tech_share_series": broad_tech_share_s,
         "tmt_overcrowded": tmt_overcrowded,
         "tmt_ice": tmt_ice,
         "tech_composite_close": tech_close,
+        "ashare_tech_close": ashare_tech_close,
+        "hk_tech_close": hk_tech_close,
         "sub_sector_diagnostics": sub_diags_sorted,
         "tech_turnover_profile": tech_turnover_profile,
     }
     return (
         ScoreCard(
             card_id="tech_offense",
-            title="Module 3: Hard Tech Offense Radar (AI / Computing / Semiconductors)",
+            title="Module 3: Broad Tech & 7-Track Growth Offense Radar",
             score=score,
             state=state,
             summary=summary,

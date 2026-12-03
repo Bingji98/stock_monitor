@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal, Sequence
 
 import numpy as np
 import pandas as pd
@@ -67,6 +67,12 @@ class MarketDataProvider:
             eq = self._clip_col(self.store.read_equity_bars([symbol]))
             if not eq.empty:
                 return self._format_equity_df(eq, price_mode=price_mode)
+
+        # 1b. ETF-backed sector basket without individual equity members (e.g. SECTOR:HK_TECH -> 513180.SH)
+        if spec is not None and spec.asset_class == AssetClass.SECTOR_BASKET and not spec.members and spec.etf_proxy:
+            etf_df = self._clip_col(self.store.read_index_bars([spec.etf_proxy]))
+            if not etf_df.empty:
+                return etf_df.set_index("trade_date").sort_index()
 
         # 2. Check index_bars (benchmarks, ETFs, or official indices; use Total-Return series in adj_bwd mode when available)
         idx_df = self._clip_col(self.store.read_index_bars([symbol]))
@@ -160,6 +166,26 @@ class MarketDataProvider:
         active_cnt = active_mask.sum(axis=1).replace(0, 1)
         fallback_eq = active_mask.astype(float).div(active_cnt, axis=0)
         weights = w_active.div(w_sum, axis=0).where(w_sum.notna(), fallback_eq)
+        if spec.weighting == "free_float_mv":
+            # Cap single-stock weight (15% for >=9-stock baskets, or 1.25/N) so mega-caps cannot hijack a sector track
+            raw_cnt = active_mask.sum(axis=1).to_numpy()
+            cap_vec = np.where(raw_cnt >= 6, np.maximum(0.15, 1.25 / np.maximum(raw_cnt, 1)), 1.0)
+            w_arr = weights.to_numpy(copy=True)
+            act_arr = active_mask.to_numpy()
+            for _ in range(5):
+                over = w_arr > (cap_vec[:, None] + 1e-9)
+                if not over.any():
+                    break
+                excess = np.where(over, w_arr - cap_vec[:, None], 0.0).sum(axis=1)
+                w_arr = np.where(over, cap_vec[:, None], w_arr)
+                room_mask = act_arr & (w_arr < (cap_vec[:, None] - 1e-9))
+                room_sum = np.where(room_mask, w_arr, 0.0).sum(axis=1)
+                can_redist = room_sum > 1e-9
+                scale = np.where(can_redist, 1.0 + excess / np.maximum(room_sum, 1e-9), 1.0)
+                w_arr = np.where(room_mask & can_redist[:, None], w_arr * scale[:, None], w_arr)
+            row_sums = w_arr.sum(axis=1, keepdims=True)
+            w_arr = np.where(row_sums > 1e-9, w_arr / np.maximum(row_sums, 1e-9), w_arr)
+            weights = pd.DataFrame(w_arr, index=weights.index, columns=weights.columns)
 
         rets = close_piv.pct_change().where(active_mask, 0.0).fillna(0.0)
         port_ret = (rets * weights).sum(axis=1)
@@ -209,6 +235,133 @@ class MarketDataProvider:
             if not bars.empty:
                 out[bucket_name] = bars["close"]
         return pd.DataFrame(out)
+
+    def get_broad_tech_benchmarks(self, fallback_specs: Sequence[AssetSpec] = ()) -> dict[str, Any]:
+        """Synthesize survivorship-bias-free Official Broad Tech Composite & A-share vs HK Tech legs.
+
+        Official Broad Tech Composite (`TECH_BROAD`):
+          - 45% `000993.CSI` (CSI All-Share InfoTech, ~700 stocks)
+          - 20% `000994.CSI` (CSI All-Share Comm Services, ~250 stocks)
+          - 20% `399808.SZ`  (CSI New Energy, 80 stocks)
+          - 15% `513180.SH`  (SSE Hang Seng Tech ETF, RMB-denominated 15:00 CST close)
+        Falls back to daily equal-weighted `fallback_specs` only when official tech index bars are absent.
+        """
+        broad_weights = (
+            ("000993.CSI", 0.45),
+            ("000994.CSI", 0.20),
+            ("399808.SZ", 0.20),
+            ("513180.SH", 0.15),
+        )
+        ashare_weights = (
+            ("000993.CSI", 0.45),
+            ("000994.CSI", 0.20),
+            ("399808.SZ", 0.20),
+        )
+        raw_idx = self._clip_col(self.store.read_index_bars([s for s, _ in broad_weights]))
+        has_official = (
+            not raw_idx.empty
+            and any(s in set(raw_idx["symbol"].unique()) for s, _ in ashare_weights)
+        )
+        if has_official:
+            c_piv = raw_idx.pivot(index="trade_date", columns="symbol", values="close").sort_index()
+            h_piv = raw_idx.pivot(index="trade_date", columns="symbol", values="high").reindex(c_piv.index)
+            l_piv = raw_idx.pivot(index="trade_date", columns="symbol", values="low").reindex(c_piv.index)
+            a_piv = raw_idx.pivot(index="trade_date", columns="symbol", values="amount").reindex(c_piv.index).fillna(0.0)
+
+            def _weighted_ohlc(pairs: Sequence[tuple[str, float]]) -> tuple[pd.Series, pd.Series, pd.Series]:
+                cols = [s for s, _ in pairs if s in c_piv.columns]
+                if not cols:
+                    empty = pd.Series(dtype=float)
+                    return empty, empty, empty
+                sub_c = c_piv[cols]
+                sub_h = h_piv[cols].fillna(sub_c)
+                sub_l = l_piv[cols].fillna(sub_c)
+                w_map = {s: w for s, w in pairs if s in cols}
+                w_base = pd.DataFrame({s: w_map[s] for s in cols}, index=sub_c.index)
+                act = sub_c.notna()
+                w_act = w_base.where(act, 0.0)
+                w_sum = w_act.sum(axis=1).replace(0.0, np.nan)
+                w_norm = w_act.div(w_sum, axis=0).fillna(0.0)
+                rets = sub_c.pct_change().where(act, 0.0).fillna(0.0)
+                idx_c = 1000.0 * (1.0 + (rets * w_norm).sum(axis=1)).cumprod()
+                rel_h = ((sub_h / sub_c.replace(0.0, np.nan)).where(act, 0.0) * w_norm).sum(axis=1)
+                rel_l = ((sub_l / sub_c.replace(0.0, np.nan)).where(act, 0.0) * w_norm).sum(axis=1)
+                has_any = act.any(axis=1)
+                rel_h = rel_h.where(has_any & (rel_h > 0.0), 1.0)
+                rel_l = rel_l.where(has_any & (rel_l > 0.0), 1.0)
+                return idx_c, idx_c * np.maximum(rel_h, 1.0), idx_c * np.minimum(rel_l, 1.0)
+
+            tech_c, tech_h, tech_l = _weighted_ohlc(broad_weights)
+            ashare_c, _, _ = _weighted_ohlc(ashare_weights)
+            hk_c = pd.Series(dtype=float)
+            if "513180.SH" in c_piv.columns and c_piv["513180.SH"].dropna().size > 0:
+                hk_raw = c_piv["513180.SH"].dropna()
+                hk_c = 1000.0 * (hk_raw / max(float(hk_raw.iloc[0]), 1e-6))
+            ne_amt = a_piv["399808.SZ"] if "399808.SZ" in a_piv.columns else pd.Series(dtype=float)
+            hk_amt = a_piv["513180.SH"] if "513180.SH" in a_piv.columns else pd.Series(dtype=float)
+            off_amt = a_piv[[s for s, _ in broad_weights if s in a_piv.columns]].sum(axis=1)
+            return {
+                "tech_close": tech_c,
+                "tech_high": tech_h,
+                "tech_low": tech_l,
+                "ashare_tech_close": ashare_c,
+                "hk_tech_close": hk_c,
+                "new_energy_amount": ne_amt,
+                "hk_tech_amount": hk_amt,
+                "official_tech_amount": off_amt,
+                "source_mode": "official_broad_index",
+            }
+
+        # Fallback for minimal unit-test fixtures without official tech index bars
+        c_dict: dict[str, pd.Series] = {}
+        h_dict: dict[str, pd.Series] = {}
+        l_dict: dict[str, pd.Series] = {}
+        a_dict: dict[str, pd.Series] = {}
+        for sp in fallback_specs:
+            b = self.get_asset_bars(sp.symbol)
+            if not b.empty:
+                c_dict[sp.symbol] = b["close"]
+                h_dict[sp.symbol] = b["high"]
+                l_dict[sp.symbol] = b["low"]
+                if "amount" in b.columns:
+                    a_dict[sp.symbol] = b["amount"]
+        if not c_dict:
+            empty = pd.Series(dtype=float)
+            return {
+                "tech_close": empty,
+                "tech_high": empty,
+                "tech_low": empty,
+                "ashare_tech_close": empty,
+                "hk_tech_close": empty,
+                "new_energy_amount": empty,
+                "hk_tech_amount": empty,
+                "official_tech_amount": empty,
+                "source_mode": "basket_fallback",
+            }
+        c_df = pd.DataFrame(c_dict).sort_index()
+        tech_ret = c_df.pct_change().mean(axis=1).fillna(0.0)
+        tech_c = 1000.0 * (1.0 + tech_ret).cumprod()
+        h_ratio = (pd.DataFrame(h_dict).reindex(c_df.index) / c_df).mean(axis=1).fillna(1.0)
+        l_ratio = (pd.DataFrame(l_dict).reindex(c_df.index) / c_df).mean(axis=1).fillna(1.0)
+        ashare_cols = [k for k in c_df.columns if "HK" not in k]
+        ashare_c = (
+            1000.0 * (1.0 + c_df[ashare_cols].pct_change().mean(axis=1).fillna(0.0)).cumprod()
+            if ashare_cols
+            else tech_c
+        )
+        hk_c = c_df["SECTOR:HK_TECH"] if "SECTOR:HK_TECH" in c_df.columns else pd.Series(dtype=float)
+        off_amt = pd.DataFrame(a_dict).reindex(c_df.index).fillna(0.0).sum(axis=1) if a_dict else pd.Series(dtype=float)
+        return {
+            "tech_close": tech_c,
+            "tech_high": tech_c * np.maximum(h_ratio, 1.0),
+            "tech_low": tech_c * np.minimum(l_ratio, 1.0),
+            "ashare_tech_close": ashare_c,
+            "hk_tech_close": hk_c,
+            "new_energy_amount": pd.Series(dtype=float),
+            "hk_tech_amount": pd.Series(dtype=float),
+            "official_tech_amount": off_amt,
+            "source_mode": "basket_fallback",
+        }
 
     def get_broad_internals(self) -> pd.DataFrame:
         return self._clip_index(self.store.read_market_breadth())

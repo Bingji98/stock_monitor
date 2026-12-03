@@ -147,8 +147,9 @@ def evaluate_sector_basket(
     sec_mrg_pct3y: float | None = None
     sec_mrg_net5d: float | None = None
     sec_mrg_obs: str | None = None
-    if spec.members:
-        m_bask = provider.get_basket_margin_causal(spec.members, close.index)
+    mrg_members = spec.members or ((spec.etf_proxy,) if spec.etf_proxy else ())
+    if mrg_members:
+        m_bask = provider.get_basket_margin_causal(mrg_members, close.index)
         if not m_bask.empty and not m_bask["rzyezb_pct"].dropna().empty:
             zb_s = m_bask["rzyezb_pct"]
             sec_mrg_ratio = round(float(zb_s.dropna().iloc[-1]), 2)

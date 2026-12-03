@@ -22,9 +22,17 @@ ASSET_NAMES_ZH: dict[str, str] = {
     "000852.SH": "中证1000",
     "000688.SH": "科创50",
     "511090.SH": "30年国债ETF",
+    "000993.CSI": "中证全指信息",
+    "000994.CSI": "中证全指通信",
+    "399808.SZ": "中证新能源",
+    "513180.SH": "恒生科技ETF",
     "SECTOR:COMPUTING": "算力基础设施",
     "SECTOR:CN_SUB": "国产替代（自主可控）",
     "SECTOR:SEMICONDUCTOR": "半导体景气周期",
+    "SECTOR:AI_SOFTWARE": "AI软件与信创计算机",
+    "SECTOR:ROBOTICS_EV": "具身智能机器人与智驾",
+    "SECTOR:NEW_ENERGY": "新能源硬科技（锂电/光伏/储能）",
+    "SECTOR:HK_TECH": "港股恒生科技（互联网平台）",
     "000922.CSI": "中证红利",
     "H00922.CSI": "中证红利全收益",
     "688981.SH": "中芯国际",
@@ -61,6 +69,8 @@ SUB_SECTOR_ZH: dict[str, str] = {
     "Computers": "计算机",
     "Communications": "通信",
     "Media": "传媒",
+    "NewEnergy": "新能源",
+    "HKTechETF": "恒科ETF",
 }
 
 OI_RESONANCE_ZH: dict[str, str] = {
@@ -74,7 +84,7 @@ OI_RESONANCE_ZH: dict[str, str] = {
 MODULE_TITLES_ZH: dict[str, str] = {
     "broad_market": "模块一：大盘总量内部结构与估值锚",
     "smart_money": "模块二：期权与期货聪明钱雷达（波动率曲面 / VRP / 期指基差）",
-    "tech_offense": "模块三：硬科技进攻雷达（算力基建 / 国产替代 / 半导体周期）",
+    "tech_offense": "模块三：泛科技与七大成长赛道进攻雷达（官方宽基 × 7赛道轮动）",
     "dividend_defense": "模块四：红利低波防守与入场/出场清单雷达",
     "barbell": "模块五：科技-红利剪刀差、波动率对比与总控状态",
 }
@@ -302,7 +312,7 @@ def _fmt_zh_context_note(r: dict[str, Any]) -> str:
             for k, v in subs.items()
             if isinstance(v, (int, float))
         )
-        return f"四行业占全A：{sub_txt}" if sub_txt else ""
+        return f"细分占全A：{sub_txt}" if sub_txt else ""
     if iid == "M3.21":
         ranked = ex.get("ranked_sub_sectors") or []
         if ranked and isinstance(ranked[0], dict):

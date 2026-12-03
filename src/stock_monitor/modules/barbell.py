@@ -34,16 +34,24 @@ def evaluate_barbell_module(
     th = cfg.thresholds["barbell"]
 
     tech_close: pd.Series = tech_meta.get("tech_composite_close", pd.Series(dtype=float))
+    ashare_tech_close: pd.Series = tech_meta.get("ashare_tech_close", pd.Series(dtype=float))
     div_close: pd.Series = div_meta.get("div_close", pd.Series(dtype=float))
 
-    # M5.31: Tech minus Dividend 20D & 60D Return Scissors
+    # M5.31: Broad Tech & Pure A-Share Tech minus Dividend 20D & 60D Return Scissors
     if not tech_close.empty and not div_close.empty:
         aligned_div = div_close.reindex(tech_close.index).ffill()
         ret20_diff = 100.0 * (tech_close.pct_change(20) - aligned_div.pct_change(20))
         ret60_diff = 100.0 * (tech_close.pct_change(60) - aligned_div.pct_change(60))
+        ashare_ret20_diff = (
+            100.0 * (ashare_tech_close.pct_change(20) - div_close.reindex(ashare_tech_close.index).ffill().pct_change(20))
+            if not ashare_tech_close.empty
+            else ret20_diff
+        )
         cur_60_diff = float(ret60_diff.dropna().iloc[-1]) if not ret60_diff.dropna().empty else 0.0
     else:
         ret20_diff = pd.Series(dtype=float)
+        ret60_diff = pd.Series(dtype=float)
+        ashare_ret20_diff = pd.Series(dtype=float)
         cur_60_diff = 0.0
 
     r_sc_tmp = build_indicator_reading(
@@ -52,16 +60,16 @@ def evaluate_barbell_module(
     sc_pct = 50.0 if r_sc_tmp.percentile_3y is None else float(r_sc_tmp.percentile_3y)
     if sc_pct >= th["scissors_extreme_percentile"]:
         sc_sig = SignalState.WARNING
-        sc_txt = f"Tech outpaced Dividend to {sc_pct:.0f}th pct extreme; elevated mean-reversion rotation odds toward Dividend."
+        sc_txt = f"Broad Tech outpaced Dividend to {sc_pct:.0f}th pct extreme; elevated mean-reversion rotation odds toward Dividend."
     elif sc_pct <= (100.0 - th["scissors_extreme_percentile"]):
         sc_sig = SignalState.BULLISH_ENTRY
-        sc_txt = f"Tech deeply lagged Dividend ({sc_pct:.0f}th pct); contrarian rebalance window toward Hard Tech."
+        sc_txt = f"Broad Tech deeply lagged Dividend ({sc_pct:.0f}th pct); contrarian rebalance window toward Tech."
     else:
         sc_sig = SignalState.NEUTRAL_HOLD
-        sc_txt = f"20D Tech-Dividend total-return scissors at {sc_pct:.0f}th pct (60D spread {cur_60_diff:+.1f}%)."
+        sc_txt = f"20D Broad Tech-Dividend total-return scissors at {sc_pct:.0f}th pct (60D spread {cur_60_diff:+.1f}%)."
     r_scissors = build_indicator_reading(
         indicator_id="M5.31",
-        name="Tech minus Dividend 20D / 60D Return Scissors",
+        name="Broad Tech / A-Share Tech minus Dividend Return Scissors",
         module="barbell",
         series=ret20_diff,
         unit="%",
@@ -71,19 +79,28 @@ def evaluate_barbell_module(
         interpretation=sc_txt,
         extra={"scissors_60d_pct": round(cur_60_diff, 2)},
         sub_series=[
-            {"key": "scissors_20d", "label_zh": "20日剪刀差", "label_en": "20D Scissors", "unit": "%", "color": "#f59e0b", "series": ret20_diff},
-            {"key": "scissors_60d", "label_zh": "60日剪刀差", "label_en": "60D Scissors", "unit": "%", "color": "#38bdf8", "series": ret60_diff if not tech_close.empty and not div_close.empty else pd.Series(dtype=float)},
+            {"key": "scissors_20d", "label_zh": "泛科技20D剪刀差", "label_en": "Broad 20D Scissors", "unit": "%", "color": "#f59e0b", "series": ret20_diff},
+            {"key": "scissors_60d", "label_zh": "泛科技60D剪刀差", "label_en": "Broad 60D Scissors", "unit": "%", "color": "#38bdf8", "series": ret60_diff},
+            {"key": "ashare_scissors_20d", "label_zh": "A股科技20D剪刀差", "label_en": "A-Tech 20D Scissors", "unit": "%", "color": "#10b981", "series": ashare_ret20_diff},
         ],
     )
 
-    # M5.32: TMT / Dividend Turnover Crowding Ratio
+    # M5.32: TMT / Dividend & Broad-Tech / Dividend Turnover Crowding Ratio
     tmt_s: pd.Series = tech_meta.get("tmt_share_series", pd.Series(dtype=float))
+    broad_t_s: pd.Series = tech_meta.get("broad_tech_share_series", pd.Series(dtype=float))
     div_s: pd.Series = div_meta.get("div_share_series", pd.Series(dtype=float))
     if not tmt_s.empty and not div_s.empty:
         crowd_ratio = tmt_s / safe_denom(div_s.reindex(tmt_s.index).ffill())
+        broad_crowd_ratio = (
+            broad_t_s / safe_denom(div_s.reindex(broad_t_s.index).ffill())
+            if not broad_t_s.empty
+            else crowd_ratio
+        )
     else:
         crowd_ratio = pd.Series(dtype=float)
+        broad_crowd_ratio = pd.Series(dtype=float)
     cur_cr = float(crowd_ratio.dropna().iloc[-1]) if not crowd_ratio.dropna().empty else 5.5
+    cur_bcr = float(broad_crowd_ratio.dropna().iloc[-1]) if not broad_crowd_ratio.dropna().empty else cur_cr
     cr_sig = (
         SignalState.BULLISH_ENTRY
         if cur_cr <= 2.8
@@ -93,14 +110,19 @@ def evaluate_barbell_module(
     )
     r_cr = build_indicator_reading(
         indicator_id="M5.32",
-        name="TMT / Dividend Turnover Crowding Ratio",
+        name="TMT & Broad-Tech / Dividend Turnover Crowding Ratio",
         module="barbell",
         series=crowd_ratio,
         unit="x",
         pct_window=win_pct,
         min_periods=min_p,
         signal=cr_sig,
-        interpretation=f"TMT trades {cur_cr:.2f}x the turnover of CSI Dividend.",
+        interpretation=f"TMT trades {cur_cr:.2f}x (Broad Tech {cur_bcr:.2f}x) the turnover of CSI Dividend.",
+        extra={"broad_tech_div_ratio": round(cur_bcr, 2)},
+        sub_series=[
+            {"key": "tmt_div", "label_zh": "TMT/红利成交比", "label_en": "TMT/Div Ratio", "unit": "x", "color": "#38bdf8", "series": crowd_ratio},
+            {"key": "broad_tech_div", "label_zh": "泛科技/红利成交比", "label_en": "BroadTech/Div Ratio", "unit": "x", "color": "#a78bfa", "series": broad_crowd_ratio},
+        ],
     )
 
     # M5.33: Derivatives Style & Duration Compass (IM/IH Price Ratio + IH-IM Basis + 30Y TL)

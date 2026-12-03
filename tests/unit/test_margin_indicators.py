@@ -107,9 +107,8 @@ def test_m1_11_and_m3_25_and_stock_margin_diagnostics(tmp_path: Path) -> None:
     # Build controlled margin_equity_daily for Hard Tech constituents + 300308.SZ:
     # Leverage surges to 98th percentile (+5D net buy > 0) while we force tech constituent prices below MA20!
     tech_syms: set[str] = {"300308.SZ"}
-    for sec_sym in ("SECTOR:COMPUTING", "SECTOR:CN_SUB", "SECTOR:SEMICONDUCTOR"):
-        sp = universe.get_asset(sec_sym)
-        if sp:
+    for sp in universe.list_assets():
+        if sp.include_in_barbell and sp.members:
             tech_syms.update(sp.members)
 
     eq_mrg_rows = []

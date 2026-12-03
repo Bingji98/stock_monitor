@@ -19,7 +19,7 @@ function enWinSpan(n) {
 export const I18N = {
   zh: {
     title: "A股实盘全景量化状态与科技-红利哑铃驾驶舱",
-    subtitle: "全A实时宽度 • 中金所期指/国债/期权聪明钱 • 硬科技进攻（算力基建/国产替代/半导体）• 红利低波进退雷达",
+    subtitle: "全A实时宽度 • 期权/期货聪明钱 • 双层泛科技进攻（官方宽基 × 算力/国产替代/半导体/AI软件/机器人智驾/新能源/港股恒科）• 红利低波进退雷达",
     syncBtn: "↻ 刷新实时行情",
     syncingBtn: "正在同步实时数据...",
     syncedPrefix: "实时已同步",
@@ -38,7 +38,7 @@ export const I18N = {
     },
     scoreBroad: "大盘内部宽度与赔率",
     scoreSmart: "期权与期货聪明钱",
-    scoreTech: "硬科技进攻端（算力/国产替代/半导体）",
+    scoreTech: "泛科技进攻端（官方宽基 × 7大赛道）",
     scoreDiv: "红利低波防守端",
     hdrAllALiq: "全A日总成交额 & 20日均量走势（叠内层科技TMT量柱）",
     subAllALiqFmt: (n) => `最近 ${zhWinSpan(n)} 全A量能与均量比`,
@@ -92,7 +92,7 @@ export const I18N = {
     modules: {
       broad_market: "1. 大盘总量与宽度 (12项)",
       smart_money: "2. 期权与期货聪明钱 (10项)",
-      tech_offense: "3. 硬科技进攻雷达 (9项)",
+      tech_offense: "3. 泛科技与7赛道进攻雷达 (9项)",
       dividend_defense: "4. 红利防守进退 (8项)",
       barbell: "5. 科技-红利剪刀差与状态 (5项)",
     },
@@ -174,8 +174,10 @@ export const I18N = {
     techShareFmt: (sh, dSh) => (dSh !== null ? `占全A ${sh}% (较昨占比 ${dSh}pct)` : `占全A ${sh}%`),
     techVolRatioFmt: (vr20, ma20, vr5) =>
       ma20 !== null ? `20日均量比 ${vr20}x (20D均 ${ma20}亿) · 5日 ${vr5}x` : `20日均量比 ${vr20}x · 5日 ${vr5}x`,
-    techSubFmt: (elAmt, cpAmt, cmAmt, starAmt) =>
-      `电子 ${elAmt}亿 · 计算机 ${cpAmt}亿 · 通信 ${cmAmt}亿` + (starAmt !== null ? ` ｜ 科创50 ${starAmt}亿` : ""),
+    techSubFmt: (elAmt, cpAmt, cmAmt, starAmt, neAmt = null) =>
+      `电子 ${elAmt}亿 · 计算机 ${cpAmt}亿 · 通信 ${cmAmt}亿`
+      + (neAmt !== null ? ` · 新能源 ${neAmt}亿` : "")
+      + (starAmt !== null ? ` ｜ 科创50 ${starAmt}亿` : ""),
     navGuide: "📖 指标解释",
     cardDocLink: "指标原理 ↗",
     seriesAll: "全部",
@@ -200,7 +202,7 @@ export const I18N = {
   },
   en: {
     title: "A-Share Live Quant Regime & Barbell Cockpit",
-    subtitle: "Live All-A Breadth • CFFEX/Option Smart Money • Hard Tech (Compute/Domestic Sub/Semi) • Dividend Defense",
+    subtitle: "Live All-A Breadth • Options/Futures Smart Money • Dual-Layer Broad Tech (Official Indices × 7 Tracks) • Dividend Defense",
     syncBtn: "↻ Refresh Live Data",
     syncingBtn: "Syncing Live...",
     syncedPrefix: "Live Synced",
@@ -219,7 +221,7 @@ export const I18N = {
     },
     scoreBroad: "Broad Market Odds",
     scoreSmart: "Options & Futures Smart Money",
-    scoreTech: "Hard Tech Offense (Comp/DomSub/Semi)",
+    scoreTech: "Broad Tech Offense (Official × 7 Tracks)",
     scoreDiv: "Dividend Low-Vol Defense",
     hdrAllALiq: "All-A Daily Turnover & 20D MA (with Tech TMT Slice)",
     subAllALiqFmt: (n) => `Last ${enWinSpan(n)} Volume & Ratio`,
@@ -273,7 +275,7 @@ export const I18N = {
     modules: {
       broad_market: "1. Broad Market (12)",
       smart_money: "2. Options & Futures (10)",
-      tech_offense: "3. Hard Tech Offense (9)",
+      tech_offense: "3. Broad Tech & 7 Tracks (9)",
       dividend_defense: "4. Dividend Defense (8)",
       barbell: "5. Scissors & Regime State (5)",
     },
@@ -355,8 +357,10 @@ export const I18N = {
     techShareFmt: (sh, dSh) => (dSh !== null ? `${sh}% of All-A (vs Prev ${dSh}pct)` : `${sh}% of All-A`),
     techVolRatioFmt: (vr20, ma20, vr5) =>
       ma20 !== null ? `20D Vol Ratio ${vr20}x (MA20 ${ma20}B) · 5D ${vr5}x` : `20D Vol Ratio ${vr20}x · 5D ${vr5}x`,
-    techSubFmt: (elAmt, cpAmt, cmAmt, starAmt) =>
-      `Elec ${elAmt}B · Comp ${cpAmt}B · Comm ${cmAmt}B` + (starAmt !== null ? ` | STAR50 ${starAmt}B` : ""),
+    techSubFmt: (elAmt, cpAmt, cmAmt, starAmt, neAmt = null) =>
+      `Elec ${elAmt}B · Comp ${cpAmt}B · Comm ${cmAmt}B`
+      + (neAmt !== null ? ` · NewEn ${neAmt}B` : "")
+      + (starAmt !== null ? ` | STAR50 ${starAmt}B` : ""),
     navGuide: "📖 Indicator Guide",
     cardDocLink: "Formula & Guide ↗",
     seriesAll: "All",
