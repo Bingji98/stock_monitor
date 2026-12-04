@@ -35,7 +35,7 @@ function fmtCurveMetric(val, unit = "") {
   const dec = absN >= 1000 ? 0 : 2;
   const numStr = fmtNum(num, dec);
   if (!unit) return numStr;
-  const tightUnits = new Set(["%", "pp", "x", "z", "万亿", "亿"]);
+  const tightUnits = new Set(["%", "pp", "x", "z", "σ", "倍", "分", "点", "万亿", "亿"]);
   return tightUnits.has(unit) ? `${numStr}${unit}` : `${numStr} ${unit}`;
 }
 
@@ -45,7 +45,7 @@ function fmtSignedCurveMetric(val, unit = "") {
   const dec = Math.abs(num) >= 1000 ? 0 : 2;
   const numStr = fmtSigned(num, dec);
   if (!unit) return numStr;
-  const tightUnits = new Set(["%", "pp", "x", "z", "万亿", "亿"]);
+  const tightUnits = new Set(["%", "pp", "x", "z", "σ", "倍", "分", "点", "万亿", "亿"]);
   return tightUnits.has(unit) ? `${numStr}${unit}` : `${numStr} ${unit}`;
 }
 

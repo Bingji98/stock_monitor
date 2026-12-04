@@ -106,7 +106,13 @@ def evaluate_trace_signal(
         return SignalState.NEUTRAL_HOLD
 
     if indicator_id == "M1.08":
-        if k == "margin_net":
+        if k in {"margin_net", "broad_etf_flow"}:
+            if k == "broad_etf_flow":
+                if v >= 50.0 or p >= 85.0:
+                    return SignalState.BULLISH_ENTRY
+                if v <= -50.0 or p <= 15.0:
+                    return SignalState.WARNING
+                return SignalState.NEUTRAL_HOLD
             if p >= 92.0:
                 return SignalState.WARNING
             if p <= 10.0:
@@ -187,12 +193,15 @@ def evaluate_trace_signal(
             return SignalState.BULLISH_ENTRY
         return SignalState.NEUTRAL_HOLD
 
-    if indicator_id == "M2.17" and k in {"hstech5d", "a50_5d"}:
-        if v >= 3.0:
-            return SignalState.BULLISH_ENTRY
-        if v <= -3.5:
-            return SignalState.WARNING
-        return SignalState.NEUTRAL_HOLD
+    if indicator_id == "M2.17":
+        if k in {"hstech5d", "a50_5d"}:
+            if v >= 3.0:
+                return SignalState.BULLISH_ENTRY
+            if v <= -3.5:
+                return SignalState.WARNING
+            return SignalState.NEUTRAL_HOLD
+        if k == "usdcnh":
+            return SignalState.WARNING if p >= 85.0 else (SignalState.BULLISH_ENTRY if p <= 20.0 else SignalState.NEUTRAL_HOLD)
 
     if indicator_id == "M2.18":
         if k == "cn10y":
@@ -252,6 +261,9 @@ def evaluate_trace_signal(
         if k == "si":
             return SignalState.BULLISH_ENTRY if p >= 70.0 else (SignalState.WARNING if p <= 20.0 else SignalState.NEUTRAL_HOLD)
 
+    if indicator_id == "M3.24" and k == "dispersion":
+        return SignalState.WARNING if p >= 88.0 else SignalState.NEUTRAL_HOLD
+
     # --- Module 4: Dividend Defense ---
     if indicator_id == "M4.24" and k in {"spread30", "dy"}:
         if p >= 75.0:
@@ -267,6 +279,9 @@ def evaluate_trace_signal(
             return SignalState.BULLISH_ENTRY
         return SignalState.NEUTRAL_HOLD
 
+    if indicator_id == "M4.27" and k == "stable_cyclical_spread":
+        return SignalState.WARNING if v >= 5.0 else (SignalState.BULLISH_ENTRY if v <= -4.0 else SignalState.NEUTRAL_HOLD)
+
     if indicator_id == "M4.28" and k in {"j", "sc"}:
         if p <= 15.0:
             return SignalState.BEARISH_EXIT
@@ -275,6 +290,9 @@ def evaluate_trace_signal(
         if p >= 65.0:
             return SignalState.BULLISH_ENTRY
         return SignalState.NEUTRAL_HOLD
+
+    if indicator_id == "M4.30" and k == "realized_div_60d":
+        return SignalState.BULLISH_ENTRY if v >= 1.2 else SignalState.NEUTRAL_HOLD
 
     if indicator_id == "M4.31" and k == "bond_beta":
         return SignalState.BULLISH_ENTRY if v >= 0.25 else SignalState.NEUTRAL_HOLD

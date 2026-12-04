@@ -7,6 +7,7 @@ from typing import Any
 
 from stock_monitor.catalog import get_indicator_names_zh
 from stock_monitor.domain.chart_spec import localize_axis_spec_dict
+from stock_monitor.domain.unit_registry import localize_unit
 
 SCENARIOS_ZH: dict[str, str] = {
     "balanced": "哑铃均衡震荡态（科技与红利双端均衡轮动）",
@@ -200,7 +201,7 @@ def _fmt_zh_reading(r: dict[str, Any]) -> str:
         return f"实现滚动股息率 {ex.get('dividend_yield_ttm_pct', '--')}%{dy_p_str}，减10Y国债利差 {val_str}（{pct_str}），减30Y国债利差 {ex.get('spread_vs_cn30y_pct', '--')}%（{hint}）。"
     if iid == "M4.27":
         sp_d = ex.get("stable_minus_cyclical_20d_pct")
-        return f"稳定红利减周期红利20日超额：{sp_d:+.1f}%" if isinstance(sp_d, (int, float)) else ""
+        return f"稳定红利减周期红利20日超额：{sp_d:+.1f}pp" if isinstance(sp_d, (int, float)) else ""
     if iid == "M4.28":
         brk = ex.get("broken_commodities") or []
         return f"⚠️ 破位品种：{', '.join(brk)}" if brk else "煤油趋势体检：0 品种破位（派息现金流稳健）"
@@ -338,7 +339,7 @@ def _fmt_zh_context_note(r: dict[str, Any]) -> str:
         return " · ".join(parts)
     if iid == "M4.27":
         sp_d = ex.get("stable_minus_cyclical_20d_pct")
-        return f"稳定红利减周期红利20日超额：{sp_d:+.1f}%" if isinstance(sp_d, (int, float)) else ""
+        return f"稳定红利减周期红利20日超额：{sp_d:+.1f}pp" if isinstance(sp_d, (int, float)) else ""
     if iid == "M4.28":
         brk = ex.get("broken_commodities") or []
         return f"⚠️ 破位品种：{', '.join(brk)}" if brk else "煤油趋势体检：0 品种破位（派息现金流稳健）"
@@ -357,18 +358,18 @@ def _fmt_zh_context_note(r: dict[str, Any]) -> str:
     return ""
 
 
-def _localize_trace_item_zh(tr: dict[str, Any]) -> None:
-    tr["label"] = tr.get("label_zh", tr.get("label", ""))
-    if tr.get("unit") == "Tn":
-        tr["unit"] = "万亿"
-    elif tr.get("unit") == "yi":
-        tr["unit"] = "亿"
-    sig_k = str(tr.get("signal", "neutral_hold"))
-    tr["signal_text"] = SIGNAL_HINT_ZH.get(sig_k, sig_k)
-    tr["signal_short"] = SIGNAL_SHORT_ZH.get(sig_k, sig_k)
+def _localize_trace_item(tr: dict[str, Any], lang: str) -> None:
+    if lang == "zh":
+        tr["label"] = tr.get("label_zh", tr.get("label", ""))
+        sig_k = str(tr.get("signal", "neutral_hold"))
+        tr["signal_text"] = SIGNAL_HINT_ZH.get(sig_k, sig_k)
+        tr["signal_short"] = SIGNAL_SHORT_ZH.get(sig_k, sig_k)
+    else:
+        tr["label"] = tr.get("label_en", tr.get("label", ""))
+    tr["unit"] = localize_unit(str(tr.get("unit") or ""), lang)
     if isinstance(tr.get("axis_spec"), dict):
-        tr["axis_spec"] = localize_axis_spec_dict(tr["axis_spec"], "zh")
-        if tr["unit"] in ("万亿", "亿"):
+        tr["axis_spec"] = localize_axis_spec_dict(tr["axis_spec"], lang)
+        if tr["unit"]:
             tr["axis_spec"]["unit"] = tr["unit"]
 
 
@@ -471,7 +472,7 @@ def _fmt_en_context_note(r: dict[str, Any]) -> str:
         return " · ".join(parts)
     if iid == "M4.27":
         sp_d = ex.get("stable_minus_cyclical_20d_pct")
-        return f"Stable minus Cyclical 20D spread: {sp_d:+.1f}%" if isinstance(sp_d, (int, float)) else ""
+        return f"Stable minus Cyclical 20D spread: {sp_d:+.1f}pp" if isinstance(sp_d, (int, float)) else ""
     if iid == "M4.28":
         brk = ex.get("broken_commodities") or []
         return f"⚠️ Broken commodities: {', '.join(brk)}" if brk else "Commodity trend guard: 0 broken"
@@ -493,8 +494,19 @@ def localize_snapshot(snapshot: dict[str, Any], lang: str = "en") -> dict[str, A
     if lang != "zh":
         for mod in (out.get("modules") or {}).values():
             for r in mod.get("readings") or []:
+                r["unit"] = localize_unit(str(r.get("unit") or ""), "en")
                 ex_r = r.get("extra")
                 if isinstance(ex_r, dict):
+                    if isinstance(ex_r.get("axis_spec"), dict):
+                        ex_r["axis_spec"] = localize_axis_spec_dict(ex_r["axis_spec"], "en")
+                    if isinstance(ex_r.get("series_list"), list):
+                        for tr in ex_r["series_list"]:
+                            if isinstance(tr, dict):
+                                _localize_trace_item(tr, "en")
+                    if isinstance(ex_r.get("curve_summaries"), list):
+                        for cs in ex_r["curve_summaries"]:
+                            if isinstance(cs, dict):
+                                _localize_trace_item(cs, "en")
                     ex_r["context_note"] = _fmt_en_context_note(r)
         return out
     reg = str(out.get("recommended_regime", "balanced_barbell"))
@@ -512,24 +524,21 @@ def localize_snapshot(snapshot: dict[str, Any], lang: str = "en") -> dict[str, A
         )
         for r in mod.get("readings") or []:
             iid = r.get("indicator_id", "")
-            if iid == "M1.12":
-                r["unit"] = "万亿"
+            r["unit"] = localize_unit(str(r.get("unit") or ""), "zh")
             r["name"] = INDICATOR_NAMES_ZH.get(iid, r.get("name", ""))
             r["interpretation"] = _fmt_zh_reading(r)
             ex_r = r.get("extra")
             if isinstance(ex_r, dict):
                 if isinstance(ex_r.get("axis_spec"), dict):
                     ex_r["axis_spec"] = localize_axis_spec_dict(ex_r["axis_spec"], "zh")
-                    if iid == "M1.12":
-                        ex_r["axis_spec"]["unit"] = "万亿"
                 if isinstance(ex_r.get("series_list"), list):
                     for tr in ex_r["series_list"]:
                         if isinstance(tr, dict):
-                            _localize_trace_item_zh(tr)
+                            _localize_trace_item(tr, "zh")
                 if isinstance(ex_r.get("curve_summaries"), list):
                     for cs in ex_r["curve_summaries"]:
                         if isinstance(cs, dict):
-                            _localize_trace_item_zh(cs)
+                            _localize_trace_item(cs, "zh")
                 ex_r["context_note"] = _fmt_zh_context_note(r)
 
         for chk in mod.get("checklist") or []:

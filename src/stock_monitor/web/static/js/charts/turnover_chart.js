@@ -1,16 +1,29 @@
 /**
- * Modular Chart 4: Synchronized All-A & Tech (TMT) Interactive Liquidity Charts (`turnover_chart.js`)
- * ===================================================================================================
- * Renders two window-synced (`lookbackWin`: 7D / 30D / 90D / 180D / 1Y / 3Y) SVG panels via `chart_engine.js`:
- *   1. `renderAllATurnoverChart`: All-A daily turnover bars (`万亿` / `Tn RMB`) + overlaid Tech (TMT)
- *      inner slice on the exact same scale + All-A 20D moving-average line + 1.0/1.5/2.0T guides.
- *   2. `renderTechTurnoverChart`: Two-pane synchronized SVG — (Top) TMT Share of All-A (%) with
- *      38.5% red crowding alert & 18.0% green ice-bottom lines; (Bottom) TMT daily turnover bars
- *      (`亿元` / `B RMB`) + 20D moving-average line.
+ * Modular Chart 4: Synchronized All-A & Tech (TMT / Broad Tech) Interactive Liquidity Charts (`turnover_chart.js`)
+ * ================================================================================================================
+ * Absorbs promoted cards `M1.12` and `M3.17` with full multi-horizon moving averages (`5D / 20D / 60D`) and
+ * `Broad Tech Share (%)` interactive curve toggles so top big charts and bottom matrix have zero duplication.
  */
 
 import { mountInteractiveChart, nearestIndexOnX } from "../chart_engine.js";
 import { el, fmtNum, fmtSigned, resolveSessionDate, svgEl } from "../dom.js";
+
+const allALegendHidden = new Set();
+const techLegendHidden = new Set();
+
+function sliceSeriesOrFallback(arr, fallbackArr, cut) {
+  const src = arr && arr.length ? arr : fallbackArr || [];
+  return src.slice(cut);
+}
+
+function computeRollingMeanFallback(vals, winLen) {
+  return vals.map((_, idx) => {
+    const start = Math.max(0, idx - winLen + 1);
+    const sub = vals.slice(start, idx + 1).filter((v) => Number.isFinite(Number(v)));
+    if (!sub.length) return 0;
+    return sub.reduce((a, b) => a + Number(b), 0) / sub.length;
+  });
+}
 
 function sliceLiquidityWindow(turnoverSummary, lookbackWin) {
   const hist = (turnoverSummary && turnoverSummary.history) || {};
@@ -18,15 +31,35 @@ function sliceLiquidityWindow(turnoverSummary, lookbackWin) {
   if (dates.length < 2) return null;
   const n = Math.min(dates.length, Math.max(2, Number(lookbackWin) || 30));
   const cut = dates.length - n;
+
+  const fullAllA = hist.all_a_turnover_tn || [];
+  const fullMa20 = hist.all_a_ma20_tn && hist.all_a_ma20_tn.length ? hist.all_a_ma20_tn : computeRollingMeanFallback(fullAllA, 20);
+  const fullMa5 = hist.all_a_ma5_tn && hist.all_a_ma5_tn.length ? hist.all_a_ma5_tn : computeRollingMeanFallback(fullAllA, 5);
+  const fullMa60 = hist.all_a_ma60_tn && hist.all_a_ma60_tn.length ? hist.all_a_ma60_tn : computeRollingMeanFallback(fullAllA, 60);
+
+  const fullTechYi = hist.tech_turnover_yi || [];
+  const fullTechMa20 = hist.tech_ma20_yi && hist.tech_ma20_yi.length ? hist.tech_ma20_yi : computeRollingMeanFallback(fullTechYi, 20);
+  const fullTechMa60 = hist.tech_ma60_yi && hist.tech_ma60_yi.length ? hist.tech_ma60_yi : computeRollingMeanFallback(fullTechYi, 60);
+
+  const fullShare = hist.tmt_share_pct || [];
+  const fullShareMa20 = hist.tmt_share_ma20_pct && hist.tmt_share_ma20_pct.length ? hist.tmt_share_ma20_pct : computeRollingMeanFallback(fullShare, 20);
+  const fullShareMa60 = hist.tmt_share_ma60_pct && hist.tmt_share_ma60_pct.length ? hist.tmt_share_ma60_pct : computeRollingMeanFallback(fullShare, 60);
+
   return {
     n,
     isIntradayProjected: Boolean(turnoverSummary && turnoverSummary.is_intraday_projected),
     dates: dates.slice(cut),
-    allATn: (hist.all_a_turnover_tn || []).slice(cut),
-    allAMa20Tn: (hist.all_a_ma20_tn || []).slice(cut),
-    techYi: (hist.tech_turnover_yi || []).slice(cut),
-    techMa20Yi: (hist.tech_ma20_yi || []).slice(cut),
-    tmtSharePct: (hist.tmt_share_pct || []).slice(cut),
+    allATn: fullAllA.slice(cut),
+    allAMa5Tn: sliceSeriesOrFallback(fullMa5, fullMa20, cut),
+    allAMa20Tn: fullMa20.slice(cut),
+    allAMa60Tn: sliceSeriesOrFallback(fullMa60, fullMa20, cut),
+    techYi: fullTechYi.slice(cut),
+    techMa20Yi: fullTechMa20.slice(cut),
+    techMa60Yi: sliceSeriesOrFallback(fullTechMa60, fullTechMa20, cut),
+    tmtSharePct: fullShare.slice(cut),
+    tmtShareMa20Pct: sliceSeriesOrFallback(fullShareMa20, fullShare, cut),
+    tmtShareMa60Pct: sliceSeriesOrFallback(fullShareMa60, fullShare, cut),
+    broadTechSharePct: sliceSeriesOrFallback(hist.broad_tech_share_pct, fullShare, cut),
     star50Yi: (hist.star50_turnover_yi || []).slice(cut),
     redLinePct: Number(hist.tmt_red_line_pct || 38.5),
     iceLinePct: Number(hist.tmt_ice_line_pct || 18.0),
@@ -38,12 +71,22 @@ function resolveDateAt(idx, n, winDates, availableDates, selectedAsOf) {
   return resolveSessionDate(idx, n, availableDates, selectedAsOf);
 }
 
-function buildStaticLegend(items) {
-  const legend = el("div", "rrg-legend chart-legend-static");
-  items.forEach(([swatchBg, text]) => {
-    const chip = el("span", "rrg-legend-item chart-legend-chip");
+function buildInteractiveLegend(items, hiddenSet, onToggle) {
+  const legend = el("div", "rrg-legend");
+  items.forEach(({ key, color, text, toggleable }) => {
+    const isOff = toggleable && hiddenSet.has(key);
+    const chip = el(toggleable ? "button" : "span", isOff ? "rrg-legend-item muted" : "rrg-legend-item active");
+    if (toggleable) {
+      chip.type = "button";
+      chip.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        if (hiddenSet.has(key)) hiddenSet.delete(key);
+        else hiddenSet.add(key);
+        onToggle();
+      });
+    }
     const dot = el("span", "rrg-dot");
-    dot.style.background = swatchBg;
+    dot.style.background = color;
     chip.appendChild(dot);
     chip.appendChild(el("span", "", text));
     legend.appendChild(chip);
@@ -86,17 +129,23 @@ export function renderAllATurnoverChart(host, turnoverSummary, ctx, opts = {}) {
   const n = win.n;
   const unitTn = isEn ? "T" : "万亿";
 
-  const maxVal = Math.max(1.2, ...win.allATn, ...win.allAMa20Tn) * 1.1;
+  const maxVal = Math.max(1.2, ...win.allATn, ...win.allAMa5Tn, ...win.allAMa20Tn, ...win.allAMa60Tn) * 1.1;
   const sx = (i) => (n === 1 ? padL + plotW / 2 : padL + (i / (n - 1)) * plotW);
   const sy = (v) => padT + (1 - Math.max(0, v) / maxVal) * plotH;
   const stepX = n > 1 ? plotW / (n - 1) : plotW;
   const barW = Math.max(1.15, Math.min(18, stepX * 0.68));
 
-  const legend = buildStaticLegend([
-    ["#38bdf8", L.liqLegAllA],
-    ["#a78bfa", L.liqLegTechSlice],
-    ["#f59e0b", L.liqLegMa20],
-  ]);
+  const legend = buildInteractiveLegend(
+    [
+      { key: "bars", color: "#38bdf8", text: L.liqLegAllA, toggleable: false },
+      { key: "tmt", color: "#a78bfa", text: L.liqLegTechSlice, toggleable: false },
+      { key: "ma5", color: "#10b981", text: L.liqLegMa5 || (isEn ? "5D MA" : "5日均量"), toggleable: true },
+      { key: "ma20", color: "#f59e0b", text: L.liqLegMa20, toggleable: true },
+      { key: "ma60", color: "#fb7185", text: L.liqLegMa60 || (isEn ? "60D MA" : "60日均量"), toggleable: true },
+    ],
+    allALegendHidden,
+    () => renderAllATurnoverChart(host, turnoverSummary, ctx, opts)
+  );
   const hintNode = el("div", "rrg-guide-note", L.liqAllAHint);
 
   mountInteractiveChart(host, {
@@ -175,8 +224,19 @@ export function renderAllATurnoverChart(host, turnoverSummary, ctx, opts = {}) {
         }
       }
 
-      const maPts = win.allAMa20Tn.map((v, i) => `${sx(i).toFixed(1)},${sy(v).toFixed(1)}`).join(" ");
-      dataLayer.appendChild(svgEl("polyline", { points: maPts, fill: "none", stroke: "#f59e0b", "stroke-width": "2.0" }));
+      if (!allALegendHidden.has("ma60") && win.allAMa60Tn.length === n) {
+        const ma60Pts = win.allAMa60Tn.map((v, i) => `${sx(i).toFixed(1)},${sy(v).toFixed(1)}`).join(" ");
+        dataLayer.appendChild(svgEl("polyline", { points: ma60Pts, fill: "none", stroke: "#fb7185", "stroke-width": "1.6", "stroke-dasharray": "5,3" }));
+      }
+      if (!allALegendHidden.has("ma20") && win.allAMa20Tn.length === n) {
+        const ma20Pts = win.allAMa20Tn.map((v, i) => `${sx(i).toFixed(1)},${sy(v).toFixed(1)}`).join(" ");
+        dataLayer.appendChild(svgEl("polyline", { points: ma20Pts, fill: "none", stroke: "#f59e0b", "stroke-width": "2.1" }));
+      }
+      if (!allALegendHidden.has("ma5") && win.allAMa5Tn.length === n) {
+        const ma5Pts = win.allAMa5Tn.map((v, i) => `${sx(i).toFixed(1)},${sy(v).toFixed(1)}`).join(" ");
+        dataLayer.appendChild(svgEl("polyline", { points: ma5Pts, fill: "none", stroke: "#10b981", "stroke-width": "1.6", "stroke-dasharray": "3,2" }));
+      }
+
       dataLayer.appendChild(
         svgEl("circle", { cx: sx(n - 1).toFixed(1), cy: sy(win.allATn[n - 1]).toFixed(1), r: "4.6", fill: "#38bdf8", stroke: "#0b1120", "stroke-width": "1.6" })
       );
@@ -204,13 +264,16 @@ export function renderAllATurnoverChart(host, turnoverSummary, ctx, opts = {}) {
       const i = hit.idx;
       const dt = resolveDateAt(i, n, win.dates, availableDates, selectedAsOf);
       const vAll = win.allATn[i];
-      const vMa = win.allAMa20Tn[i] || 1;
-      const vr20 = vMa > 0 ? vAll / vMa : 1;
+      const vMa5 = win.allAMa5Tn[i] || vAll || 1;
+      const vMa20 = win.allAMa20Tn[i] || 1;
+      const vMa60 = win.allAMa60Tn[i] || vMa20;
+      const vr5 = vMa5 > 0 ? vAll / vMa5 : 1;
+      const vr20 = vMa20 > 0 ? vAll / vMa20 : 1;
       const dPrevYi = i > 0 ? (vAll - win.allATn[i - 1]) * 10000.0 : null;
       const projTag = i === n - 1 && win.isIntradayProjected ? ` [${L.liqIntraEstTag}]` : "";
       const posTag = i === n - 1 ? ` (${L.tipLatest})` : i === 0 ? ` (${L.tipStart})` : "";
       return {
-        color: vAll >= vMa ? "#38bdf8" : "#94a3b8",
+        color: vAll >= vMa20 ? "#38bdf8" : "#94a3b8",
         title: `${L.liqTipAllATitle}${projTag}`,
         rows: [
           [L.tipDate, `${dt}${posTag}`],
@@ -218,7 +281,8 @@ export function renderAllATurnoverChart(host, turnoverSummary, ctx, opts = {}) {
             L.liqTipAllAAmt,
             `${fmtNum(vAll, 2)}${unitTn}` + (dPrevYi !== null ? ` (${fmtSignedYiDisp(dPrevYi, isEn)})` : ""),
           ],
-          [L.liqTipMa20Ratio, `${fmtNum(vMa, 2)}${unitTn} · ${fmtNum(vr20, 2)}x`],
+          [L.liqTipMa5_60 || (isEn ? "5D / 60D MA" : "5日 / 60日均量"), `${fmtNum(vMa5, 2)}${unitTn} (${fmtNum(vr5, 2)}x) · ${fmtNum(vMa60, 2)}${unitTn}`],
+          [L.liqTipMa20Ratio, `${fmtNum(vMa20, 2)}${unitTn} · ${fmtNum(vr20, 2)}x`],
           [L.liqTipTechSlice, `${fmtYiDisp(win.techYi[i], isEn)} (${fmtNum(win.tmtSharePct[i], 1)}%)`],
         ],
         badgeText: vr20 >= 1.15 ? L.liqVerdictExpand : vr20 <= 0.72 ? L.liqVerdictShrink : L.liqVerdictNormal,
@@ -255,10 +319,16 @@ export function renderTechTurnoverChart(host, turnoverSummary, ctx, opts = {}) {
   const plotW = W - padL - padR;
   const n = win.n;
 
-  const shMin = Math.min(14.0, ...win.tmtSharePct, win.iceLinePct - 2.0);
-  const shMax = Math.max(42.0, ...win.tmtSharePct, win.redLinePct + 2.5);
+  const shPool = [
+    ...win.tmtSharePct,
+    ...(techLegendHidden.has("broad") ? [] : win.broadTechSharePct),
+    win.iceLinePct - 2.0,
+    win.redLinePct + 2.5,
+  ];
+  const shMin = Math.min(14.0, ...shPool);
+  const shMax = Math.max(42.0, ...shPool);
   const shSpan = Math.max(5.0, shMax - shMin);
-  const maxTechYi = Math.max(1500.0, ...win.techYi, ...win.techMa20Yi) * 1.12;
+  const maxTechYi = Math.max(1500.0, ...win.techYi, ...win.techMa20Yi, ...win.techMa60Yi) * 1.12;
 
   const sx = (i) => (n === 1 ? padL + plotW / 2 : padL + (i / (n - 1)) * plotW);
   const syShare = (v) => topY0 + (1 - (v - shMin) / shSpan) * (topY1 - topY0);
@@ -266,11 +336,17 @@ export function renderTechTurnoverChart(host, turnoverSummary, ctx, opts = {}) {
   const stepX = n > 1 ? plotW / (n - 1) : plotW;
   const barW = Math.max(1.15, Math.min(18, stepX * 0.68));
 
-  const legend = buildStaticLegend([
-    ["#a78bfa", L.liqLegTmtShare],
-    ["#ef4444", `${L.liqLegRedLine} (${win.redLinePct}%)`],
-    ["#f59e0b", L.liqLegTechAmtMa20],
-  ]);
+  const legend = buildInteractiveLegend(
+    [
+      { key: "tmt_sh", color: "#a78bfa", text: L.liqLegTmtShare, toggleable: true },
+      { key: "broad", color: "#38bdf8", text: L.liqLegBroadShare || (isEn ? "Broad Tech %" : "泛科技占比(%)"), toggleable: true },
+      { key: "sh_ma20", color: "#f59e0b", text: L.liqLegShareMa20 || (isEn ? "20D Mean" : "20D均值"), toggleable: true },
+      { key: "sh_ma60", color: "#fb7185", text: L.liqLegShareMa60 || (isEn ? "60D Mean" : "60D均值"), toggleable: true },
+      { key: "red", color: "#ef4444", text: `${L.liqLegRedLine} (${win.redLinePct}%)`, toggleable: false },
+    ],
+    techLegendHidden,
+    () => renderTechTurnoverChart(host, turnoverSummary, ctx, opts)
+  );
   const hintNode = el("div", "rrg-guide-note", L.liqTechHint);
 
   mountInteractiveChart(host, {
@@ -322,13 +398,27 @@ export function renderTechTurnoverChart(host, turnoverSummary, ctx, opts = {}) {
         bgLayer.appendChild(lbl);
       });
 
-      const shPolyPts = win.tmtSharePct.map((v, i) => `${sx(i).toFixed(1)},${syShare(v).toFixed(1)}`).join(" ");
-      const shAreaPts = `${sx(0).toFixed(1)},${topY1} ${shPolyPts} ${sx(n - 1).toFixed(1)},${topY1}`;
-      dataLayer.appendChild(svgEl("polygon", { points: shAreaPts, fill: "rgba(167, 139, 250, 0.14)" }));
-      dataLayer.appendChild(svgEl("polyline", { points: shPolyPts, fill: "none", stroke: "#a78bfa", "stroke-width": "2.2" }));
-      dataLayer.appendChild(
-        svgEl("circle", { cx: sx(n - 1).toFixed(1), cy: syShare(win.tmtSharePct[n - 1]).toFixed(1), r: "4.6", fill: "#a78bfa", stroke: "#0b1120", "stroke-width": "1.6" })
-      );
+      if (!techLegendHidden.has("broad") && win.broadTechSharePct.length === n) {
+        const bPts = win.broadTechSharePct.map((v, i) => `${sx(i).toFixed(1)},${syShare(v).toFixed(1)}`).join(" ");
+        dataLayer.appendChild(svgEl("polyline", { points: bPts, fill: "none", stroke: "#38bdf8", "stroke-width": "1.8" }));
+      }
+      if (!techLegendHidden.has("sh_ma60") && win.tmtShareMa60Pct.length === n) {
+        const m60Pts = win.tmtShareMa60Pct.map((v, i) => `${sx(i).toFixed(1)},${syShare(v).toFixed(1)}`).join(" ");
+        dataLayer.appendChild(svgEl("polyline", { points: m60Pts, fill: "none", stroke: "#fb7185", "stroke-width": "1.4", "stroke-dasharray": "5,3" }));
+      }
+      if (!techLegendHidden.has("sh_ma20") && win.tmtShareMa20Pct.length === n) {
+        const m20Pts = win.tmtShareMa20Pct.map((v, i) => `${sx(i).toFixed(1)},${syShare(v).toFixed(1)}`).join(" ");
+        dataLayer.appendChild(svgEl("polyline", { points: m20Pts, fill: "none", stroke: "#f59e0b", "stroke-width": "1.6", "stroke-dasharray": "3,2" }));
+      }
+      if (!techLegendHidden.has("tmt_sh")) {
+        const shPolyPts = win.tmtSharePct.map((v, i) => `${sx(i).toFixed(1)},${syShare(v).toFixed(1)}`).join(" ");
+        const shAreaPts = `${sx(0).toFixed(1)},${topY1} ${shPolyPts} ${sx(n - 1).toFixed(1)},${topY1}`;
+        dataLayer.appendChild(svgEl("polygon", { points: shAreaPts, fill: "rgba(167, 139, 250, 0.14)" }));
+        dataLayer.appendChild(svgEl("polyline", { points: shPolyPts, fill: "none", stroke: "#a78bfa", "stroke-width": "2.2" }));
+        dataLayer.appendChild(
+          svgEl("circle", { cx: sx(n - 1).toFixed(1), cy: syShare(win.tmtSharePct[n - 1]).toFixed(1), r: "4.6", fill: "#a78bfa", stroke: "#0b1120", "stroke-width": "1.6" })
+        );
+      }
 
       for (let i = 0; i < n; i += 1) {
         const cx = sx(i);
@@ -346,6 +436,10 @@ export function renderTechTurnoverChart(host, turnoverSummary, ctx, opts = {}) {
         );
       }
 
+      if (win.techMa60Yi.length === n) {
+        const techMa60Pts = win.techMa60Yi.map((v, i) => `${sx(i).toFixed(1)},${syAmt(v).toFixed(1)}`).join(" ");
+        dataLayer.appendChild(svgEl("polyline", { points: techMa60Pts, fill: "none", stroke: "#fb7185", "stroke-width": "1.4", "stroke-dasharray": "5,3" }));
+      }
       const techMaPts = win.techMa20Yi.map((v, i) => `${sx(i).toFixed(1)},${syAmt(v).toFixed(1)}`).join(" ");
       dataLayer.appendChild(svgEl("polyline", { points: techMaPts, fill: "none", stroke: "#f59e0b", "stroke-width": "1.8" }));
 
@@ -372,6 +466,9 @@ export function renderTechTurnoverChart(host, turnoverSummary, ctx, opts = {}) {
       const i = hit.idx;
       const dt = resolveDateAt(i, n, win.dates, availableDates, selectedAsOf);
       const sh = win.tmtSharePct[i];
+      const bSh = win.broadTechSharePct[i];
+      const shMa20 = win.tmtShareMa20Pct[i];
+      const shMa60 = win.tmtShareMa60Pct[i];
       const vYi = win.techYi[i];
       const vMaYi = win.techMa20Yi[i] || 1;
       const vr20 = vMaYi > 0 ? vYi / vMaYi : 1;
@@ -381,19 +478,22 @@ export function renderTechTurnoverChart(host, turnoverSummary, ctx, opts = {}) {
       const projTag = i === n - 1 && win.isIntradayProjected ? ` [${L.liqIntraEstTag}]` : "";
       const posTag = i === n - 1 ? ` (${L.tipLatest})` : i === 0 ? ` (${L.tipStart})` : "";
 
+      const rows = [
+        [L.tipDate, `${dt}${posTag}`],
+        [L.liqTipTechShare, `${fmtNum(sh, 2)}% (20D ${fmtNum(shMa20, 1)}% / 60D ${fmtNum(shMa60, 1)}%)`],
+        [L.liqTipBroadShare || (isEn ? "Broad Tech Share" : "泛科技占全A比重"), `${fmtNum(bSh, 2)}% (${L.liqLegRedLine} ${win.redLinePct}%)`],
+        [
+          L.liqTipTechAmt,
+          `${fmtYiDisp(vYi, isEn)}` + (dPrevYi !== null ? ` (${fmtSignedYiDisp(dPrevYi, isEn)})` : ""),
+        ],
+        [L.liqTipMa20Ratio, `${fmtYiDisp(vMaYi, isEn)} · ${fmtNum(vr20, 2)}x`],
+        [L.liqTipStar50, fmtYiDisp(win.star50Yi[i], isEn)],
+      ];
+
       return {
         color: hot ? "#ef4444" : ice ? "#10b981" : "#a78bfa",
         title: `${L.liqTipTechTitle}${projTag}`,
-        rows: [
-          [L.tipDate, `${dt}${posTag}`],
-          [L.liqTipTechShare, `${fmtNum(sh, 2)}% (${L.liqLegRedLine} ${win.redLinePct}%)`],
-          [
-            L.liqTipTechAmt,
-            `${fmtYiDisp(vYi, isEn)}` + (dPrevYi !== null ? ` (${fmtSignedYiDisp(dPrevYi, isEn)})` : ""),
-          ],
-          [L.liqTipMa20Ratio, `${fmtYiDisp(vMaYi, isEn)} · ${fmtNum(vr20, 2)}x`],
-          [L.liqTipStar50, fmtYiDisp(win.star50Yi[i], isEn)],
-        ],
+        rows,
         badgeText: hot ? L.liqVerdictCrowded : ice ? L.liqVerdictIce : L.liqVerdictSafe,
         badgeColor: hot ? "#ef4444" : ice ? "#10b981" : "#a78bfa",
         pinText: isPinned ? L.pinnedNote : L.clickToPin,

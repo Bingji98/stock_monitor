@@ -342,6 +342,9 @@ export function renderRRGChart(host, sectors, ctx, opts = {}) {
       if (dtStr) rows.push([L.tipDate, `${dtStr}${posTag}`]);
       rows.push([L.rrgTipRs, `${fmtNum(rx, 2)} · ${rx >= 100 ? L.rrgTipBeat : L.rrgTipLag}`]);
       rows.push([L.rrgTipMom, `${fmtNum(ry, 2)} · ${ry >= 100 ? L.rrgTipUp : L.rrgTipDn}`]);
+      if (entry.sec.sharpe_20d !== undefined && entry.sec.sharpe_20d !== null) {
+        rows.push([L.rrgTipSharpe || "20D Sharpe", fmtSigned(entry.sec.sharpe_20d, 2)]);
+      }
       rows.push([`${L.retFmt(lookbackWin)} / ${L.rrgTipScore}`, `${fmtSigned(winRet, 2)}%  |  ${fmtNum(entry.sec.score, 1)}`]);
 
       return {

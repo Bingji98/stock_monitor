@@ -7,6 +7,7 @@ import re
 from typing import Any, Literal
 
 from stock_monitor.config import AppConfig
+from stock_monitor.domain.unit_registry import localize_unit
 
 _PARAM_TOKEN_RE = re.compile(r"\{([a-z][a-z0-9_]*)\}")
 
@@ -99,7 +100,7 @@ class IndicatorDocSpec:
             "module_id": self.module_id,
             "category": self.category,
             "polarity": self.polarity,
-            "unit": self.unit,
+            "unit": localize_unit(self.unit, lang),
             "name": self.name.render(lang, params),
             "tagline": self.tagline.render(lang, params),
             "data_source": self.data_source.render(lang, params),

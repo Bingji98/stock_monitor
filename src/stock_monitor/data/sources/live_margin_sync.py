@@ -19,28 +19,15 @@ from stock_monitor.data.sources.live_breadth_backfill import (
 )
 from stock_monitor.data.sources.live_calendar_policy import _CST, _ticker_to_qq_code
 from stock_monitor.data.sqlite_store import SQLiteStore
+from stock_monitor.domain.constituent_panels import (
+    DUAL_LISTED_AH_PAIRS,
+    TMT_SECTOR_BREADTH_PANEL,
+)
 from stock_monitor.operators.breadth import compute_nh_nl_pct, compute_pct_above_ma
 from stock_monitor.operators.microstructure import compute_mean_pairwise_corr
 
-_TMT_SECTOR_SAMPLE_MAP: dict[str, tuple[str, ...]] = {
-    "Electronics": ("688981.SH", "688012.SH", "688008.SH", "603501.SH", "002371.SZ", "002475.SZ", "002415.SZ"),
-    "Computers": ("688041.SH", "688111.SH", "688256.SH", "603019.SH", "600588.SH", "002230.SZ", "000977.SZ"),
-    "Communications": ("300308.SZ", "300502.SZ", "601138.SH", "000063.SZ", "600941.SH", "601728.SH"),
-    "Media": ("300418.SZ", "300059.SZ", "002027.SZ", "603444.SH", "002555.SZ"),
-}
-
-_DUAL_LISTED_AH_PAIRS: tuple[tuple[str, str], ...] = (
-    ("601398.SH", "hk01398"),  # ICBC
-    ("601939.SH", "hk00939"),  # CCB
-    ("601288.SH", "hk01288"),  # ABC
-    ("601988.SH", "hk03988"),  # BOC
-    ("601857.SH", "hk00857"),  # PetroChina
-    ("601088.SH", "hk01088"),  # China Shenhua
-    ("601318.SH", "hk02318"),  # Ping An
-    ("600036.SH", "hk03968"),  # CMB
-    ("601899.SH", "hk02899"),  # Zijin Mining
-    ("688981.SH", "hk00981"),  # SMIC
-)
+_TMT_SECTOR_SAMPLE_MAP: dict[str, tuple[str, ...]] = TMT_SECTOR_BREADTH_PANEL
+_DUAL_LISTED_AH_PAIRS: tuple[tuple[str, str], ...] = DUAL_LISTED_AH_PAIRS
 
 
 class LiveMarginSyncMixin:
@@ -278,6 +265,21 @@ class LiveMarginSyncMixin:
                     built_ah = True
 
         if not built_ah:
+            ah_k = self._fetch_qq_kline(client, "hkHSAHP", lmt=lmt, market="hk")
+            if not ah_k.empty and (ah_k["close"] > 50.0).any():
+                frames.append(
+                    pd.DataFrame(
+                        {
+                            "series_id": "HSAHP",
+                            "calendar": "HKEX",
+                            "trade_date": ah_k["trade_date"],
+                            "value": ah_k["close"],
+                        }
+                    )
+                )
+                built_ah = True
+
+        if not built_ah:
             try:
                 ah_txt = self._get_with_retry(client, "https://hq.sinajs.cn/list=rt_hkHSAHP").text
                 if '="' in ah_txt:
@@ -321,9 +323,17 @@ class LiveMarginSyncMixin:
         is_incremental = lmt < self.lookback_bars and not tot_amt_s.empty
         target_dates = pd.Index(sorted(set(tot_amt_s.index))) if is_incremental else close_piv.index
 
-        div_cols = [c for c in _DIVIDEND_SAMPLE_TICKERS if c in close_piv.columns]
-        div_ma20_s = compute_pct_above_ma(close_piv[div_cols], 20).ffill().fillna(55.0) if div_cols else ma20_s
-        div_ma60_s = compute_pct_above_ma(close_piv[div_cols], 60).ffill().fillna(55.0) if div_cols else ma60_s
+        eq_div = store.read_equity_bars(list(_DIVIDEND_SAMPLE_TICKERS))
+        if not eq_div.empty:
+            eq_div["adj_close"] = eq_div["close"] * eq_div["adj_factor"]
+            eq_div["trade_date_str"] = eq_div["trade_date"].dt.strftime("%Y-%m-%d")
+            div_piv = eq_div.pivot(index="trade_date_str", columns="symbol", values="adj_close").sort_index()
+            div_ma20_s = compute_pct_above_ma(div_piv, 20).ffill().fillna(55.0)
+            div_ma60_s = compute_pct_above_ma(div_piv, 60).ffill().fillna(55.0)
+        else:
+            div_cols = [c for c in _DIVIDEND_SAMPLE_TICKERS if c in close_piv.columns]
+            div_ma20_s = compute_pct_above_ma(close_piv[div_cols], 20).ffill().fillna(55.0) if div_cols else ma20_s
+            div_ma60_s = compute_pct_above_ma(close_piv[div_cols], 60).ffill().fillna(55.0) if div_cols else ma60_s
         idx_stored = store.read_index_bars(["000922.CSI", "H00922.CSI", "000985.CSI", "000300.SH"])
         if not idx_stored.empty:
             idx_upd = idx_stored.copy()
@@ -447,6 +457,7 @@ class LiveMarginSyncMixin:
         sample_ma200 = ma200_s.copy()
         sample_nh60 = nh60_s.copy()
         sample_nh250 = nh250_s.copy()
+        sample_pcorr = pcorr_s.copy()
         existing_mb = store.read_market_breadth()
         if not existing_mb.empty:
             ex_idx = existing_mb.index.strftime("%Y-%m-%d")
@@ -559,7 +570,14 @@ class LiveMarginSyncMixin:
                         nh60_s.loc[latest_date] = float(np.clip(float(prior_full.loc[prev_dt, "nh60_nl60_pct"]) + d_nh60, -100.0, 100.0))
                         nh250_s.loc[latest_date] = float(np.clip(float(prior_full.loc[prev_dt, "nh250_nl250_pct"]) + d_nh250, -100.0, 100.0))
                         if "pairwise_corr" in prior_full.columns and pd.notna(prior_full.loc[prev_dt, "pairwise_corr"]):
-                            pcorr_s.loc[latest_date] = float(prior_full.loc[prev_dt, "pairwise_corr"])
+                            d_pcorr = (
+                                float(sample_pcorr.loc[latest_date] - sample_pcorr.loc[prev_dt])
+                                if (prev_dt in sample_pcorr.index and latest_date in sample_pcorr.index)
+                                else 0.0
+                            )
+                            pcorr_s.loc[latest_date] = float(
+                                np.clip(float(prior_full.loc[prev_dt, "pairwise_corr"]) + d_pcorr, -1.0, 1.0)
+                            )
                 src_s.loc[latest_date] = "live_all_a"
 
         log_trin_s = np.log(trin_s)

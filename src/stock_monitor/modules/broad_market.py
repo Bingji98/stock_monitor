@@ -259,7 +259,7 @@ def evaluate_broad_market_module(
         extra={"amihud_illiq_percentile": round(illiq_pct, 1)},
         sub_series=[
             {"key": "turnover", "label_zh": "换手率", "label_en": "Turnover", "unit": "%", "color": "#38bdf8", "series": turn_s},
-            {"key": "illiq", "label_zh": "非流动性", "label_en": "Amihud ILLIQ", "unit": "idx", "color": "#f43f5e", "series": illiq_s * 100.0 if not illiq_s.empty else pd.Series(dtype=float), "min_span": 1.5, "hard_min": 0.0},
+            {"key": "illiq", "label_zh": "非流动性冲击", "label_en": "Amihud ILLIQ", "unit": "%/100M", "color": "#f43f5e", "series": illiq_s * 100.0 if not illiq_s.empty else pd.Series(dtype=float), "min_span": 1.5, "hard_min": 0.0},
         ],
     )
 
@@ -337,7 +337,7 @@ def evaluate_broad_market_module(
         },
         sub_series=[
             {"key": "margin_buy", "label_zh": "融资买入占比", "label_en": "Margin Buy %", "unit": "%", "color": "#38bdf8", "series": mrg_s},
-            {"key": "margin_net", "label_zh": "单日融资净买", "label_en": "Margin Net", "unit": "yi", "color": "#f59e0b", "series": mrg_net_col, "axis_mode": "zero_centered", "min_span": 40.0},
+            {"key": "broad_etf_flow", "label_zh": "宽基ETF净流向", "label_en": "Broad ETF Flow", "unit": "yi", "color": "#10b981", "series": etf_col, "axis_mode": "zero_centered", "min_span": 25.0},
             {"key": "broken_rate", "label_zh": "涨停炸板率", "label_en": "Broken Limit %", "unit": "%", "color": "#f43f5e", "series": brk_col},
         ],
     )

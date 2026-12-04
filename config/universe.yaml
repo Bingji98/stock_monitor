@@ -249,8 +249,40 @@ assets:
     etf_proxy: "515080.SH"
     weighting: "free_float_mv"
     sub_bucket_map:
-      stable: ["600900.SH", "601398.SH"]
-      cyclical: ["601088.SH", "601857.SH"]
+      stable:
+        - "600900.SH"
+        - "600025.SH"
+        - "600886.SH"
+        - "601985.SH"
+        - "601398.SH"
+        - "601288.SH"
+        - "601939.SH"
+        - "601988.SH"
+        - "601328.SH"
+        - "601658.SH"
+        - "600036.SH"
+        - "601166.SH"
+        - "600941.SH"
+        - "601728.SH"
+        - "601006.SH"
+        - "600377.SH"
+      cyclical:
+        - "601088.SH"
+        - "601225.SH"
+        - "600188.SH"
+        - "601898.SH"
+        - "601699.SH"
+        - "600985.SH"
+        - "601857.SH"
+        - "600028.SH"
+        - "600938.SH"
+        - "601899.SH"
+        - "601600.SH"
+        - "600019.SH"
+        - "600585.SH"
+        - "600309.SH"
+        - "601919.SH"
+        - "601668.SH"
     proxy_futures: ["JM", "J", "SC"]
 
   # --- Sample Individual Watchlist Stocks (Extensible without affecting Barbell Core) ---

@@ -58,6 +58,7 @@ from stock_monitor.data.sources.live_margin_sync import (
 )
 from stock_monitor.data.sources.live_options_backfill import LiveOptionsBackfillMixin
 from stock_monitor.data.sqlite_store import SQLiteStore
+from stock_monitor.domain.constituent_panels import HK_TECH_BREADTH_CODES, collect_all_panel_equities
 from stock_monitor.domain.enums import AssetClass, ExchangeCalendar
 from stock_monitor.domain.universe import AssetSpec
 from stock_monitor.operators.breadth import compute_pct_above_ma
@@ -75,10 +76,7 @@ _INDEX_QQ_CODES: dict[str, str] = {
     "513180.SH": "sh513180",
 }
 
-_HK_TECH_BREADTH_CODES: tuple[str, ...] = (
-    "hk00700", "hk09988", "hk03690", "hk01810", "hk00981",
-    "hk09868", "hk02015", "hk01024", "hk09999", "hk00992",
-)
+_HK_TECH_BREADTH_CODES: tuple[str, ...] = HK_TECH_BREADTH_CODES
 
 
 class LiveMarketSource(LiveBreadthBackfillMixin, LiveMarginSyncMixin, LiveDerivativesSyncMixin, LiveOptionsBackfillMixin):
@@ -402,8 +400,9 @@ class LiveMarketSource(LiveBreadthBackfillMixin, LiveMarginSyncMixin, LiveDeriva
             if idx_frames:
                 store.upsert_index_bars(pd.concat(idx_frames, ignore_index=True))
 
-            # 3. Concurrently fetch all Universe equities + Breadth/TMT/AH Sample (raw + hfq)
-            needed_equities: set[str] = set(_BREADTH_SAMPLE_TICKERS)
+            # 3. Concurrently fetch all Universe equities + Stratified Breadth/Dividend/TMT/AH Panels (raw + hfq)
+            needed_equities: set[str] = collect_all_panel_equities()
+            needed_equities.update(_BREADTH_SAMPLE_TICKERS)
             for tmt_grp in _TMT_SECTOR_SAMPLE_MAP.values():
                 needed_equities.update(tmt_grp)
             for a_sym, _ in _DUAL_LISTED_AH_PAIRS:

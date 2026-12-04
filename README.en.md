@@ -18,8 +18,9 @@
    - **Physical Scenario Isolation**: Offline stress-test scenarios write exclusively to isolated `stock_monitor_demo_<scenario>.db` files, never mutating live `stock_monitor.db` tables.
    - **Strict Incremental Slice Writes**: Incremental sync reads warmup history for rolling windows while writing strictly within fetched `target_dates` and preserving previously recorded live cross-sectional observations.
    - **Intraday Anti-Burst TTL (`30s`) & Off-Hours Instant Load**: Serves cached snapshots in `< 30ms` within 30s intraday or post-close, with manual **`↻ Sync Live Data`** override (`POST /api/v1/sync`).
-4. **Unified Modular Chart Engine, Additive Multi-Curve Overlay & Fullscreen Zoom**
-   - All **48 interactive charts** (**All-A Turnover**, **Tech TMT Two-Pane Crowding**, **JdK RRG 4-Quadrant Graph**, **Barbell 20D Scissors**, and **all 44 Semantic-Axis Indicator Charts**) support **additive/subtractive multi-curve toggling**, **2D curve-snapping hover tooltips showing each curve's own name & color**, **aligned per-curve readout tables below each chart**, and **one-click `⛶ Zoom` + `⤢ Fullscreen (F)`**.
+4. **Unified Modular Chart Engine, Hero/Matrix Deduplication & Canonical Unit Registry**
+   - The **4 Top Hero Charts** (**All-A Turnover & 5D/20D/60D MAs**, **Tech TMT & Broad Tech Share Corridor + 20D/60D MAs**, **JdK RRG 4-Quadrant Graph + 20D Sharpe**, and **Multi-Horizon 20D/60D/A-Tech Scissors**) absorb all multi-horizon curves from overlapping small cards, leaving **40 orthogonal detail indicator cards** in the bottom matrix (while keeping all 44 core indicators active in backend scoring and `/guide`). Every chart supports **additive/subtractive multi-curve toggling**, **2D curve-snapping hover tooltips**, and **one-click `⛶ Zoom` + `⤢ Fullscreen (F)`**.
+   - `domain/unit_registry.py` enforces exact bilingual physical units (`USD / 美元`, `RMB/t / 元/吨`, `RMB/bbl / 元/桶`, `RMB / 元`, `x / 倍`, `pp`, `%/100M / %/亿`), while `domain/constituent_panels.py` provides stratified statistically significant constituent panels (120-stock All-A breadth, 4×16=64 TMT breadth, 16+16=32 Dividend Stable/Cyclical breadth, 20-stock HK Tech breadth, 20-pair A+H `HSAHP`, 8 Broad ETFs).
    - Full **`中文 | EN`** switcher, historical trading-date replay selector, and **`7D / 30D / 90D / 180D / 1Y / 3Y`** lookback window selector.
 
 ---

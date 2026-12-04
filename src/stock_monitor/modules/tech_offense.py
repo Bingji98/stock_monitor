@@ -127,6 +127,7 @@ def evaluate_tech_offense_module(
         "share_delta_prev_pct": sh_delta_prev,
         "crowding_red_line_pct": float(th["tmt_crowding_red_pct"]),
         "sub_turnover_yi": sub_turnover_yi,
+        "sub_sector_shares_pct": sub_shares,
         "star50_turnover_yi": _tn_to_yi(t_star_prof["effective_turnover_tn"]),
         "star50_actual_yi": _tn_to_yi(t_star_prof["actual_turnover_tn"]),
         "star50_delta_prev_pct": t_star_prof["delta_prev_pct"],
@@ -207,8 +208,8 @@ def evaluate_tech_offense_module(
         interpretation=br_txt,
         extra={"divergent_sectors": div_sectors},
         sub_series=[
-            {"key": "ma20", "label_zh": "TMT全市场MA20", "label_en": "TMT MA20", "unit": "%", "color": "#38bdf8", "series": tech_ma20_s},
-            {"key": "ma60", "label_zh": "TMT全市场MA60", "label_en": "TMT MA60", "unit": "%", "color": "#f59e0b", "series": tech_ma60_s},
+            {"key": "ma20", "label_zh": "TMT广谱MA20", "label_en": "TMT MA20", "unit": "%", "color": "#38bdf8", "series": tech_ma20_s},
+            {"key": "ma60", "label_zh": "TMT广谱MA60", "label_en": "TMT MA60", "unit": "%", "color": "#f59e0b", "series": tech_ma60_s},
             {"key": "tracks_ma20", "label_zh": "7赛道龙头MA20", "label_en": "7-Track MA20", "unit": "%", "color": "#10b981", "series": tracks_ma20_s},
         ],
     )
@@ -375,7 +376,7 @@ def evaluate_tech_offense_module(
         sub_series=[
             {"key": "ivix", "label_zh": "科创隐波iVIX", "label_en": "STAR iVIX", "unit": "%", "color": "#38bdf8", "series": star_iv},
             {"key": "pcr", "label_zh": "成交PCR", "label_en": "Vol PCR", "unit": "x", "color": "#f59e0b", "series": star_pcr_s, "axis_mode": "pivot_anchored", "pivot": 1.0, "min_span": 0.4},
-            {"key": "skew", "label_zh": "25D看涨偏度", "label_en": "25D Skew", "unit": "%", "color": "#a78bfa", "series": star_skew_s, "axis_mode": "zero_centered", "min_span": 8.0},
+            {"key": "skew", "label_zh": "25D看涨偏度", "label_en": "25D Skew", "unit": "pp", "color": "#a78bfa", "series": star_skew_s, "axis_mode": "zero_centered", "min_span": 8.0},
         ],
     )
 
@@ -396,19 +397,19 @@ def evaluate_tech_offense_module(
     gl_sig = SignalState.BULLISH_ENTRY if sox_5d > 3.5 else SignalState.WARNING if sox_5d < -4.5 else SignalState.NEUTRAL_HOLD
     r_glob = build_indicator_reading(
         indicator_id="M3.23",
-        name="Global Tech Chain (US SOX / NDX & GFEX Silicon)",
+        name="Global Tech Chain (US SOXX / QQQ & GFEX Silicon)",
         module="tech_offense",
         series=sox_aligned,
-        unit="pts",
+        unit="USD",
         pct_window=win_pct,
         min_periods=min_p,
         signal=gl_sig,
-        interpretation=f"Causal US SOX 5D {sox_5d:+.1f}% (NDX 5D {ndx_5d:+.1f}%, 40D corr {sox_corr:+.2f}), GFEX Silicon 20D {si_20d:+.1f}%.",
+        interpretation=f"Causal US SOXX 5D {sox_5d:+.1f}% (QQQ 5D {ndx_5d:+.1f}%, 40D corr {sox_corr:+.2f}), GFEX Silicon 20D {si_20d:+.1f}%.",
         extra={"sox_corr_40d": round(sox_corr, 2), "ndx_5d_pct": round(ndx_5d, 2), "gfex_silicon_20d_pct": round(si_20d, 2)},
         sub_series=[
-            {"key": "soxx", "label_zh": "美股SOXX", "label_en": "US SOXX", "unit": "pts", "color": "#38bdf8", "series": sox_aligned},
-            {"key": "ndx", "label_zh": "纳指QQQ", "label_en": "US QQQ/NDX", "unit": "idx", "color": "#a78bfa", "series": ndx_aligned, "min_span": 15.0},
-            {"key": "si", "label_zh": "工业硅SI", "label_en": "GFEX Silicon", "unit": "yuan", "color": "#f59e0b", "series": si_df["front_price"] if not si_df.empty else pd.Series(dtype=float), "min_span": 600.0},
+            {"key": "soxx", "label_zh": "美股SOXX", "label_en": "US SOXX", "unit": "USD", "color": "#38bdf8", "series": sox_aligned},
+            {"key": "ndx", "label_zh": "纳指QQQ", "label_en": "US QQQ", "unit": "USD", "color": "#a78bfa", "series": ndx_aligned, "min_span": 15.0},
+            {"key": "si", "label_zh": "工业硅SI", "label_en": "GFEX Silicon", "unit": "RMB/t", "color": "#f59e0b", "series": si_df["front_price"] if not si_df.empty else pd.Series(dtype=float), "min_span": 600.0},
         ],
     )
 
@@ -428,8 +429,22 @@ def evaluate_tech_offense_module(
     else:
         vpc_s = pd.Series(dtype=float)
     cur_vpc = float(vpc_s.dropna().iloc[-1]) if not vpc_s.dropna().empty else 0.0
+    track_ret20_cols: list[pd.Series] = []
+    for sp in offense_specs:
+        tb = provider.get_asset_bars(sp.symbol, price_mode="adj_bwd")
+        if not tb.empty and "close" in tb.columns and len(tb) >= 21:
+            track_ret20_cols.append(100.0 * tb["close"].astype(float).pct_change(20))
+    if len(track_ret20_cols) >= 2:
+        ret_mat = pd.concat(track_ret20_cols, axis=1).sort_index()
+        disp_20d_s = ret_mat.std(axis=1, ddof=0).where(ret_mat.notna().sum(axis=1) >= 2).dropna()
+    else:
+        disp_20d_s = pd.Series(dtype=float)
     sub_rets_20d = [0.0 if d.get("ret_20d_pct") is None else float(d["ret_20d_pct"]) for d in sub_diags]
-    sub_disp_20d = float(np.std(sub_rets_20d)) if len(sub_rets_20d) >= 2 else 0.0
+    sub_disp_20d = (
+        float(disp_20d_s.iloc[-1])
+        if not disp_20d_s.empty
+        else (float(np.std(sub_rets_20d)) if len(sub_rets_20d) >= 2 else 0.0)
+    )
     tech_up_20d = len(tech_close) >= 21 and float(tech_close.iloc[-1]) > float(tech_close.iloc[-21])
     if cur_vpc >= 0.35 and tech_up_20d:
         vpc_sig = SignalState.BULLISH_ENTRY
@@ -451,6 +466,10 @@ def evaluate_tech_offense_module(
         signal=vpc_sig,
         interpretation=vpc_txt,
         extra={"sub_sector_dispersion_20d_pct": round(sub_disp_20d, 2)},
+        sub_series=[
+            {"key": "vpc", "label_zh": "20日量价相关性", "label_en": "20D Vol-Price Corr", "unit": "corr", "color": "#38bdf8", "series": vpc_s},
+            {"key": "dispersion", "label_zh": "7赛道20D离散度", "label_en": "7-Track Dispersion", "unit": "%", "color": "#f59e0b", "series": disp_20d_s, "min_span": 4.0, "hard_min": 0.0},
+        ],
     )
 
     # M3.25: 60-Stock Tech Margin Crowding & "Price-Stall / Leverage-Surge" Divergence (T+1 Causal)

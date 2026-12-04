@@ -15,7 +15,12 @@ export function formatAxisTick(val, unit = "") {
   else if (abs >= 100) numStr = Number.isInteger(n) ? String(n) : n.toFixed(1);
   else if (abs >= 10) numStr = n.toFixed(1);
   else numStr = n.toFixed(2);
-  const u = unit && !["pts", "idx", "ratio", "corr", "sharpe", "flag", "z"].includes(unit) ? unit : "";
+  const NON_TICK_UNITS = new Set([
+    "pts", "idx", "ratio", "corr", "sharpe", "flag", "beta", "z", "100M",
+    "USD", "RMB", "RMB/t", "RMB/bbl", "CNH", "%/100M", "RRG", "bool",
+    "点", "分", "ρ", "夏普", "β", "档", "σ", "美元", "元", "元/吨", "元/桶", "汇率", "%/亿", "四象限", "布尔",
+  ]);
+  const u = unit && !NON_TICK_UNITS.has(unit) ? unit : "";
   return `${numStr}${u}`;
 }
 

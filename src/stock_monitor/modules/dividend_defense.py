@@ -172,10 +172,10 @@ def evaluate_dividend_defense_module(
     cur_d_ma20 = float(ma20_s.dropna().iloc[-1]) if not ma20_s.dropna().empty else 55.0
     buckets = provider.get_sub_bucket_closes(div_sym)
     if {"stable", "cyclical"} <= set(buckets.columns) and len(buckets) >= 21:
-        st_20 = 100.0 * (float(buckets["stable"].iloc[-1]) / float(buckets["stable"].iloc[-21]) - 1.0)
-        cy_20 = 100.0 * (float(buckets["cyclical"].iloc[-1]) / float(buckets["cyclical"].iloc[-21]) - 1.0)
-        split_diff = st_20 - cy_20
+        split_diff_s = 100.0 * (buckets["stable"].astype(float).pct_change(20) - buckets["cyclical"].astype(float).pct_change(20))
+        split_diff = float(split_diff_s.dropna().iloc[-1]) if not split_diff_s.dropna().empty else 0.0
     else:
+        split_diff_s = pd.Series(dtype=float)
         split_diff = 0.0
     shrinkage_warn = cur_d_ma20 < th["internal_ma20_shrinkage_floor"] and split_diff > 4.0
     sh_sig = SignalState.WARNING if shrinkage_warn else SignalState.NEUTRAL_HOLD
@@ -198,6 +198,7 @@ def evaluate_dividend_defense_module(
         sub_series=[
             {"key": "ma20", "label_zh": "红利MA20", "label_en": "Div MA20", "unit": "%", "color": "#38bdf8", "series": ma20_s},
             {"key": "ma60", "label_zh": "红利MA60", "label_en": "Div MA60", "unit": "%", "color": "#f59e0b", "series": ma60_d_s},
+            {"key": "stable_cyclical_spread", "label_zh": "稳定-周期20D差", "label_en": "Stable-Cyclical 20D", "unit": "pp", "color": "#a78bfa", "series": split_diff_s, "axis_mode": "zero_centered", "min_span": 8.0},
         ],
     )
 
@@ -226,16 +227,16 @@ def evaluate_dividend_defense_module(
         name="Cyclical Dividend Commodity Trap Guard (JM / J / SC)",
         module="dividend_defense",
         series=jm_s,
-        unit="pts",
+        unit="RMB/t",
         pct_window=win_pct,
         min_periods=min_p,
         signal=cm_sig,
         interpretation=cm_txt,
         extra={"broken_commodities": broken_comms},
         sub_series=[
-            {"key": "jm", "label_zh": "焦煤JM", "label_en": "Coking Coal JM", "unit": "pts", "color": "#38bdf8", "series": jm_s},
-            {"key": "j", "label_zh": "焦炭J", "label_en": "Coke J", "unit": "pts", "color": "#f59e0b", "series": comm_series.get("J", pd.Series(dtype=float)), "min_span": 150.0},
-            {"key": "sc", "label_zh": "原油SC", "label_en": "Crude SC", "unit": "yuan", "color": "#10b981", "series": comm_series.get("SC", pd.Series(dtype=float)), "min_span": 40.0},
+            {"key": "jm", "label_zh": "焦煤JM", "label_en": "Coking Coal JM", "unit": "RMB/t", "color": "#38bdf8", "series": jm_s},
+            {"key": "j", "label_zh": "焦炭J", "label_en": "Coke J", "unit": "RMB/t", "color": "#f59e0b", "series": comm_series.get("J", pd.Series(dtype=float)), "min_span": 150.0},
+            {"key": "sc", "label_zh": "原油SC", "label_en": "Crude SC", "unit": "RMB/bbl", "color": "#10b981", "series": comm_series.get("SC", pd.Series(dtype=float)), "min_span": 40.0},
         ],
     )
 
@@ -280,6 +281,17 @@ def evaluate_dividend_defense_module(
         index=div_bars.index,
     ) if not div_bars.empty else pd.Series(dtype=float)
 
+    div_raw_bars = provider.get_asset_bars(div_sym, price_mode="raw")
+    realized_div_60d_s = pd.Series(dtype=float)
+    if not div_bars.empty and not div_raw_bars.empty and len(div_bars) >= 61:
+        tr_c = div_bars["close"].astype(float)
+        px_c = div_raw_bars["close"].astype(float).reindex(tr_c.index).ffill()
+        tr_diff_60 = 100.0 * ((tr_c / safe_denom(tr_c.shift(60))) - (px_c / safe_denom(px_c.shift(60)))).clip(lower=0.0)
+        if float(tr_diff_60.dropna().max() if not tr_diff_60.dropna().empty else 0.0) > 0.02:
+            realized_div_60d_s = tr_diff_60
+    if realized_div_60d_s.empty and not div_bars.empty and "div_yield_ttm" in div_bars.columns:
+        realized_div_60d_s = (div_bars["div_yield_ttm"].astype(float) * (60.0 / 252.0)).clip(lower=0.0)
+
     r_season = build_indicator_reading(
         indicator_id="M4.30",
         name="Dividend Seasonal Calendar Window",
@@ -291,6 +303,10 @@ def evaluate_dividend_defense_module(
         signal=SignalState.BULLISH_ENTRY if in_accum_season else SignalState.WARNING if in_exdiv_season else SignalState.NEUTRAL_HOLD,
         interpretation=f"Calendar month {mo}: {season_label}.",
         extra={"season_label": season_label},
+        sub_series=[
+            {"key": "season_flag", "label_zh": "分红日历窗口", "label_en": "Dividend Season", "unit": "flag", "color": "#38bdf8", "series": season_s},
+            {"key": "realized_div_60d", "label_zh": "60日实现分红率", "label_en": "60D Realized Div %", "unit": "%", "color": "#10b981", "series": realized_div_60d_s, "min_span": 1.2, "hard_min": 0.0},
+        ],
     )
 
     # M4.31: Dividend 250D Drawdown ("Golden Pit" Dip Gauge) & 60D Bond Beta to 30Y TL

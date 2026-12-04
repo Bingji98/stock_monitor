@@ -45,6 +45,14 @@ export function signalColor(signal) {
 }
 
 /**
+ * Filter out readings promoted to top-level Hero/Overview big charts so the bottom
+ * indicator matrix never duplicates charts already displayed above.
+ */
+export function filterMatrixReadings(readings) {
+  return (readings || []).filter((r) => !(r && r.extra && r.extra.promoted_to_panel));
+}
+
+/**
  * Resolve exact calendar trading date for point `ptIndex` out of `totalPts`
  * ending at `selectedAsOf` inside newest-first `availableDates`.
  */

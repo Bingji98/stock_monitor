@@ -8,7 +8,7 @@ import { renderInteractiveSparkline } from "./charts/sparkline_chart.js";
 import { renderScissorsChart } from "./charts/time_series_chart.js";
 import { renderAllATurnoverChart, renderTechTurnoverChart } from "./charts/turnover_chart.js";
 import { ensureChartModal, openChartModal } from "./chart_modal.js";
-import { el, fmtNum, fmtSigned, scoreColor } from "./dom.js";
+import { el, filterMatrixReadings, fmtNum, fmtSigned, scoreColor } from "./dom.js";
 import { renderHeroPanel } from "./hero_panel.js";
 import { I18N, WINDOW_VALUES } from "./i18n.js";
 import { applyDocumentLang, bindLangSwitcher, getLang } from "./lang.js";
@@ -222,6 +222,7 @@ function renderSectors(sectors) {
     tr.appendChild(tdMrg);
     tr.appendChild(el("td", "", `${fmtNum(s.ma20_breadth_pct, 1)}%`));
     tr.appendChild(el("td", "", fmtNum(s.right_skewed_rsrs, 2)));
+    tr.appendChild(el("td", "", s.sharpe_20d !== undefined && s.sharpe_20d !== null ? fmtSigned(s.sharpe_20d, 2) : "—"));
     tr.appendChild(el("td", "", fmtNum(s.score, 1)));
     const tdSig = el("td");
     tdSig.appendChild(el("span", `pill pill-${s.signal}`, sigText(s.signal)));
@@ -301,7 +302,7 @@ function renderModuleIndicators(mod) {
   host.replaceChildren();
   if (!mod) return;
   const chartCtx = buildChartContext();
-  (mod.readings || []).forEach((r) => {
+  filterMatrixReadings(mod.readings || []).forEach((r) => {
     const card = el("div", "ind-card");
     const head = el("div", "ind-head");
     head.appendChild(el("span", "ind-title", `[${r.indicator_id}] ${r.name}`));

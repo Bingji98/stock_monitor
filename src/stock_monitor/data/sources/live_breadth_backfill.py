@@ -14,6 +14,11 @@ import pandas as pd
 
 from stock_monitor.data.sources.live_calendar_policy import _CST
 from stock_monitor.data.sqlite_store import SQLiteStore
+from stock_monitor.domain.constituent_panels import (
+    BREADTH_STRATIFIED_PANEL,
+    BROAD_ETF_SHARE_CODES,
+    DIVIDEND_CONSTITUENT_PANEL,
+)
 from stock_monitor.operators.breadth import compute_nh_nl_pct, compute_pct_above_ma
 from stock_monitor.operators.microstructure import compute_mean_pairwise_corr
 
@@ -25,37 +30,9 @@ _HEADERS = {
     "Referer": "https://finance.sina.com.cn/",
 }
 
-_DIVIDEND_SAMPLE_TICKERS: tuple[str, ...] = (
-    "600900.SH", "601398.SH", "601088.SH", "601857.SH", "600036.SH", "601899.SH",
-    "600941.SH", "601728.SH", "601288.SH", "601988.SH", "601006.SH", "600028.SH",
-)
-
-_BROAD_ETF_SHARE_CODES: tuple[tuple[str, str], ...] = (
-    ("510300.SH", "sh510300"),
-    ("510500.SH", "sh510500"),
-    ("512100.SH", "sh512100"),
-    ("588000.SH", "sh588000"),
-    ("159915.SZ", "sz159915"),
-)
-
-# Stratified 72-stock multi-cap panel (Large CSI300 + Mid CSI500 + Small CSI1000/2000 across diverse sectors)
-_BREADTH_SAMPLE_TICKERS: tuple[str, ...] = (
-    # Large-Cap Core (24)
-    "600519.SH", "601318.SH", "600036.SH", "600900.SH", "601899.SH", "601398.SH",
-    "601088.SH", "601857.SH", "600276.SH", "600030.SH", "603259.SH", "601012.SH",
-    "688981.SH", "688041.SH", "600941.SH", "601288.SH", "000858.SZ", "300750.SZ",
-    "002594.SZ", "000333.SZ", "300059.SZ", "300760.SZ", "002415.SZ", "300124.SZ",
-    # Mid-Cap CSI 500 Industrials / Consumer / Healthcare / Materials (24)
-    "600438.SH", "600150.SH", "600406.SH", "600887.SH", "601601.SH", "601111.SH",
-    "600309.SH", "600019.SH", "601668.SH", "600585.SH", "600690.SH", "603288.SH",
-    "002050.SZ", "002371.SZ", "002475.SZ", "000063.SZ", "300274.SZ", "002241.SZ",
-    "000425.SZ", "002027.SZ", "002352.SZ", "000725.SZ", "002142.SZ", "300015.SZ",
-    # Small-Cap CSI 1000 / 2000 Representative Breadth Tail (24)
-    "603605.SH", "603345.SH", "603882.SH", "603129.SH", "600487.SH", "600522.SH",
-    "603728.SH", "603993.SH", "688008.SH", "688111.SH", "688396.SH", "688599.SH",
-    "002156.SZ", "002271.SZ", "002463.SZ", "002837.SZ", "002916.SZ", "002179.SZ",
-    "300014.SZ", "300316.SZ", "300450.SZ", "300661.SZ", "300782.SZ", "300496.SZ",
-)
+_DIVIDEND_SAMPLE_TICKERS: tuple[str, ...] = DIVIDEND_CONSTITUENT_PANEL
+_BROAD_ETF_SHARE_CODES: tuple[tuple[str, str], ...] = BROAD_ETF_SHARE_CODES
+_BREADTH_SAMPLE_TICKERS: tuple[str, ...] = BREADTH_STRATIFIED_PANEL
 
 
 def _build_all_a_candidate_qq_codes() -> list[str]:
@@ -223,7 +200,7 @@ class LiveBreadthBackfillMixin:
             agg_pe = 16.5
         mv_map = dict(zip(snap_a["code"].astype(str), snap_a["free_float_mv"].astype(float)))
 
-        div_codes = {"600900", "601398", "601088", "601857", "601288", "601988"}
+        div_codes = {s.split(".")[0] for s in _DIVIDEND_SAMPLE_TICKERS}
         div_pes = pe[snap_a["code"].isin(div_codes) & (pe > 0)]
         div_dy = float(np.clip(32.0 / max(float(div_pes.mean()), 4.5), 3.6, 6.8)) if not div_pes.empty else 4.45
 
@@ -491,6 +468,11 @@ class LiveBreadthBackfillMixin:
                 return ex_indexed[col_name].reindex(final_dates).to_numpy()
             return np.full(len(final_dates), default_val)
 
+        pcorr_full = compute_mean_pairwise_corr(pd.DataFrame(ret_mat), window=40).to_numpy()[f_idx]
+        ex_pcorr = _ex_col("pairwise_corr", np.nan)
+        pcorr_merged = np.where(np.isfinite(pcorr_full), np.round(pcorr_full, 4), ex_pcorr)
+        pcorr_arr = pd.Series(pcorr_merged).ffill().fillna(0.30).to_numpy()
+
         out_df = pd.DataFrame(
             {
                 "trade_date": final_dates,
@@ -508,7 +490,7 @@ class LiveBreadthBackfillMixin:
                 "free_float_turnover_pct": _ex_col("free_float_turnover_pct", 2.5),
                 "amihud_illiq": pd.Series(illiq_arr[f_idx]).ffill().bfill().fillna(0.04).to_numpy(),
                 "top5_conc_pct": top5_arr[f_idx],
-                "pairwise_corr": _ex_col("pairwise_corr", 0.30),
+                "pairwise_corr": pcorr_arr,
                 "margin_buy_ratio_pct": _ex_col("margin_buy_ratio_pct", 8.5),
                 "margin_net_buy_yi": _ex_col("margin_net_buy_yi", np.nan),
                 "broad_etf_net_flow_yi": _ex_col("broad_etf_net_flow_yi", np.nan),

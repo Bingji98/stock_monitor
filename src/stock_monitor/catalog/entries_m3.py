@@ -368,10 +368,10 @@ ENTRIES_M3: tuple[IndicatorDocSpec, ...] = (
         module_id="tech_offense",
         category="core_indicator",
         polarity="momentum_up",
-        unit="pts",
+        unit="USD",
         name=BiText(
             zh="全球科技产业链映射（因果对齐美股SOXX / 纳指QQQ & 广期所工业硅）",
-            en="Global Tech Chain Mapping (UTC-Causal US SOXX, US QQQ/NDX & GFEX Silicon)",
+            en="Global Tech Chain Mapping (UTC-Causal US SOXX, US QQQ & GFEX Silicon)",
         ),
         tagline=BiText(
             zh="同图覆盖「美股半导体 SOXX（算力芯片锚）+ 纳指 QQQ（AI软件与港股互联网锚）+ 广期所工业硅 SI（新能源光伏上游锚）」三大外部坐标。",
@@ -395,11 +395,11 @@ ENTRIES_M3: tuple[IndicatorDocSpec, ...] = (
         ),
         formula=BiText(
             zh=(
-                "Traces: SOXX_Causal (pts),  QQQ_NDX_Causal (idx),  GFEX_SI_Front (yuan/ton)\n"
+                "Traces: SOXX_Causal (USD/美元),  QQQ_Causal (USD/美元),  GFEX_SI_Front (RMB/t, 元/吨)\n"
                 "SOX_5D_Ret (%),  NDX_5D_Ret (%),  Corr_40D = Corr(Ret_TechBroad, Ret_SOXX),  SI_20D (%)"
             ),
             en=(
-                "Traces: SOXX_Causal (pts),  QQQ_NDX_Causal (idx),  GFEX_SI_Front (yuan/ton)\n"
+                "Traces: SOXX_Causal (USD),  QQQ_Causal (USD),  GFEX_SI_Front (RMB/t)\n"
                 "SOX_5D_Ret (%),  NDX_5D_Ret (%),  Corr_40D = Corr(Ret_TechBroad, Ret_SOXX),  SI_20D (%)"
             ),
         ),

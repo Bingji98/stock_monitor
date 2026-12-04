@@ -9,7 +9,11 @@ import numpy as np
 import pandas as pd
 
 from stock_monitor.catalog import INDICATORS_BY_ID
-from stock_monitor.domain.chart_spec import get_indicator_axis_spec, make_trace_axis_spec
+from stock_monitor.domain.chart_spec import (
+    PROMOTED_HERO_PANELS,
+    get_indicator_axis_spec,
+    make_trace_axis_spec,
+)
 from stock_monitor.domain.enums import SignalState
 from stock_monitor.domain.signals import IndicatorReading, ScoreCard
 from stock_monitor.domain.trace_spec import evaluate_trace_signal, get_single_curve_labels
@@ -133,6 +137,8 @@ def build_indicator_reading(
     if series.empty:
         lbl_zh_0, lbl_en_0 = get_single_curve_labels(indicator_id, name)
         ex_empty = dict(extra or {})
+        if indicator_id in PROMOTED_HERO_PANELS:
+            ex_empty["promoted_to_panel"] = PROMOTED_HERO_PANELS[indicator_id]
         ex_empty["axis_spec"] = primary_axis_dict
         ex_empty["curve_summaries"] = [
             {
@@ -198,6 +204,8 @@ def build_indicator_reading(
     hist_vals = [round(float(v), 4) for v in tail_s.to_numpy()]
 
     extra_payload = dict(extra or {})
+    if indicator_id in PROMOTED_HERO_PANELS:
+        extra_payload["promoted_to_panel"] = PROMOTED_HERO_PANELS[indicator_id]
     extra_payload["obs_count"] = int(len(clean_s))
     extra_payload["delta_7d"] = d7
     extra_payload["delta_30d"] = d30

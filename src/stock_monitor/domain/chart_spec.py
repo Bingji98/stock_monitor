@@ -9,6 +9,16 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Literal
 
+from stock_monitor.domain.unit_registry import localize_unit
+
+# Indicators promoted to top-level interactive Hero/Overview big charts (hidden from bottom duplicate matrix)
+PROMOTED_HERO_PANELS: dict[str, str] = {
+    "M1.12": "all-a-turnover-chart",
+    "M3.17": "tech-turnover-chart",
+    "M3.21": "rrg-chart",
+    "M5.31": "scissors-chart",
+}
+
 AxisMode = Literal[
     "zero_centered",   # Always includes & highlights y = 0 (oscillators, net flows, spreads, slopes)
     "bounded_pct",     # Clamped within [hard_min, hard_max] (default [0, 100]%) with min_span guard
@@ -83,10 +93,12 @@ def make_trace_axis_spec(
 
 
 def localize_axis_spec_dict(raw: dict[str, Any] | None, lang: str) -> dict[str, Any] | None:
-    """Translate `ref_lines[].label` inside an already-serialized AxisSpec dict."""
+    """Translate `unit` and `ref_lines[].label` inside an already-serialized AxisSpec dict."""
     if not isinstance(raw, dict):
         return raw
     out = dict(raw)
+    if out.get("unit"):
+        out["unit"] = localize_unit(str(out["unit"]), lang)
     refs = []
     for item in raw.get("ref_lines") or []:
         if isinstance(item, dict):
@@ -129,7 +141,7 @@ INDICATOR_AXIS_SPECS: dict[str, AxisSpec] = {
     "M3.20": AxisSpec("zero_centered", "z", 1.6, pivot=0.0, ref_lines=(RefLineSpec(0.0, "0轴", "Zero", "neutral"), RefLineSpec(0.7, "+0.7突破", "+0.7 Bull", "bull"), RefLineSpec(-0.7, "-0.7破位", "-0.7 Bear", "bear"))),
     "M3.21": AxisSpec("zero_centered", "sharpe", 2.0, pivot=0.0, ref_lines=(RefLineSpec(0.0, "0夏普", "0 Sharpe", "neutral"), RefLineSpec(1.5, "1.5强势", "1.5 Strong", "bull"))),
     "M3.22": AxisSpec("level_band", "%", 10.0, hard_min=10.0, ref_lines=(RefLineSpec(28.0, "28%常态", "28% Norm", "neutral"), RefLineSpec(50.0, "50%狂热", "50% Mania", "bear"))),
-    "M3.23": AxisSpec("level_band", "pts", 15.0, hard_min=0.0),
+    "M3.23": AxisSpec("level_band", "USD", 15.0, hard_min=0.0),
     "M3.24": AxisSpec("zero_centered", "corr", 0.7, pivot=0.0, hard_min=-1.0, hard_max=1.0, ref_lines=(RefLineSpec(0.0, "0量价无关", "0 Corr", "neutral"), RefLineSpec(0.35, "+0.35量价齐升", "+0.35 Bull", "bull"))),
     "M3.25": AxisSpec("level_band", "%", 0.6, hard_min=0.0),
     # --- Module 4: Dividend Defense ---
@@ -137,15 +149,15 @@ INDICATOR_AXIS_SPECS: dict[str, AxisSpec] = {
     "M4.25": AxisSpec("level_band", "%", 2.5, hard_min=0.0, ref_lines=(RefLineSpec(3.5, "3.5%冷清", "3.5% Cold", "bull"), RefLineSpec(7.8, "7.8%抱团拥挤", "7.8% Crowded", "bear"))),
     "M4.26": AxisSpec("level_band", "%", 6.0, hard_min=0.0, ref_lines=(RefLineSpec(20.0, "20%高波警戒", "20% Vol Warn", "warn"),)),
     "M4.27": AxisSpec("bounded_pct", "%", 30.0, pivot=50.0, hard_min=0.0, hard_max=100.0, ref_lines=(RefLineSpec(40.0, "40%缩圈警戒", "40% Shrink", "warn"), RefLineSpec(50.0, "50%中轴", "50% Mid", "neutral"))),
-    "M4.28": AxisSpec("level_band", "pts", 150.0, hard_min=0.0),
+    "M4.28": AxisSpec("level_band", "RMB/t", 150.0, hard_min=0.0),
     "M4.29": AxisSpec("pivot_anchored", "idx", 12.0, pivot=135.0, ref_lines=(RefLineSpec(130.0, "130利好A股", "130 Favor A", "bull"), RefLineSpec(145.0, "145利好港股", "145 Favor HK", "warn"))),
     "M4.30": AxisSpec("zero_centered", "flag", 2.0, pivot=0.0, hard_min=-1.2, hard_max=1.2, ref_lines=(RefLineSpec(0.0, "中性窗口", "Neutral", "neutral"),)),
     "M4.31": AxisSpec("zero_centered", "%", 10.0, pivot=0.0, hard_max=0.5, ref_lines=(RefLineSpec(0.0, "0%前高", "0% Peak", "neutral"), RefLineSpec(-7.0, "-7%黄金坑上沿", "-7% Dip", "bull"), RefLineSpec(-14.0, "-14%黄金坑下沿", "-14% Floor", "warn"))),
     # --- Module 5: Barbell Synthesis ---
     "M5.31": AxisSpec("zero_centered", "%", 16.0, pivot=0.0, ref_lines=(RefLineSpec(0.0, "0%均衡轴", "0% Parity", "neutral"),)),
     "M5.32": AxisSpec("level_band", "x", 3.5, hard_min=0.0, ref_lines=(RefLineSpec(2.8, "2.8x科技冷清", "2.8x Cold", "bull"), RefLineSpec(10.5, "10.5x科技拥挤", "10.5x Crowded", "bear"))),
-    "M5.33": AxisSpec("level_band", "ratio", 0.25, hard_min=0.0),
-    "M5.34": AxisSpec("pivot_anchored", "pts", 26.0, pivot=50.0, hard_min=0.0, hard_max=100.0, ref_lines=(RefLineSpec(38.0, "38风控线", "38 Risk", "bear"), RefLineSpec(50.0, "50均衡", "50 Neutral", "neutral"), RefLineSpec(62.0, "62进攻线", "62 Bull", "bull"))),
+    "M5.33": AxisSpec("level_band", "x", 0.25, hard_min=0.0),
+    "M5.34": AxisSpec("pivot_anchored", "score", 26.0, pivot=50.0, hard_min=0.0, hard_max=100.0, ref_lines=(RefLineSpec(38.0, "38风控线", "38 Risk", "bear"), RefLineSpec(50.0, "50均衡", "50 Neutral", "neutral"), RefLineSpec(62.0, "62进攻线", "62 Bull", "bull"))),
     "M5.35": AxisSpec("bounded_pct", "%", 25.0, pivot=50.0, hard_min=0.0, hard_max=100.0, ref_lines=(RefLineSpec(30.0, "30%等波常态", "30% Norm", "neutral"),)),
 }
 

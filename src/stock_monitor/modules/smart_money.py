@@ -575,6 +575,7 @@ def evaluate_smart_money_module(
             {"key": "comp", "label_zh": "外盘5日合成", "label_en": "Offshore 5D", "unit": "%", "color": "#38bdf8", "series": off_comp_s},
             {"key": "hstech5d", "label_zh": "恒科5日%", "label_en": "HSTECH 5D", "unit": "%", "color": "#f59e0b", "series": hstech_5d_s},
             {"key": "a50_5d", "label_zh": "A50 5日%", "label_en": "A50 5D", "unit": "%", "color": "#10b981", "series": a50_5d_s},
+            {"key": "usdcnh", "label_zh": "离岸人民币", "label_en": "USD/CNH", "unit": "CNH", "color": "#a78bfa", "series": cnh_s, "min_span": 0.12},
         ],
     )
 

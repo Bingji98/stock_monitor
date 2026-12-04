@@ -15,9 +15,9 @@
 
 ```mermaid
 flowchart TD
-    UI["Web Terminal (Starlette + Modular SVG ES SPA) & Click CLI"] --> Engine["Engine Runner (Sync -> Compute -> Snapshot v6)"]
+    UI["Web Terminal (4 Hero Panels + 40 Orthogonal Matrix Cards) & Click CLI"] --> Engine["Engine Runner (Sync -> Compute -> Snapshot v12)"]
     Engine --> Modules["Decision Modules 1-6 (Broad, SmartMoney, Tech, Dividend, Scissors/Regime, Watchlist)"]
-    Engine --> LiqPipe["LiquidityPipeline (All-A & Tech TMT 750D Causal Series)"]
+    Engine --> LiqPipe["LiquidityPipeline (All-A 5D/20D/60D & Tech/BroadTech Share 750D Causal Series)"]
     Modules --> Factors["Capability-Driven Pipelines (BasketPipeline, EquityPipeline, Scoring)"]
     LiqPipe --> Ops["Vectorized Operators (Trend, Regression, Breadth, Microstructure, Derivatives, Norm)"]
     Factors --> Ops
@@ -25,7 +25,8 @@ flowchart TD
     LiqPipe --> Prov
     Prov --> Store["Canonical Storage (SQLite WAL Store — Live/Demo Physically Isolated)"]
     Ingest["LiveMarketSource Facade (CalendarPolicy + BreadthBackfill + MarginSync + DerivativesSync)"] --> Store
-    Ops --> Domain["Immutable Domain Schemas, MarketRegime & Contract Validator"]
+    Ops --> Domain["Domain Schemas, UnitRegistry, ConstituentPanels, PromotedHeroPanels & Contract Validator"]
+    Ingest --> Domain
     Prov --> Domain
 ```
 

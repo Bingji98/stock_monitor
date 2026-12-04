@@ -539,7 +539,8 @@ class DemoScenarioSource:
         hsahp = 141.0 + 7.0 * np.sin(np.linspace(0, 4, n))
         if self.scenario == "dividend_crowded_trap":
             hsahp[-20:] = 151.0  # A-share dividend expensive vs HK dividend
-        sox = 4600.0 * np.cumprod(1.0 + tech_ret_boost * 0.75 + rng.normal(0.0004, 0.011, n))
+        sox = 215.0 * np.cumprod(1.0 + tech_ret_boost * 0.75 + rng.normal(0.0004, 0.011, n))
+        ndx = 510.0 * np.cumprod(1.0 + tech_ret_boost * 0.65 + rng.normal(0.0003, 0.009, n))
         hstech = 3800.0 * np.cumprod(1.0 + broad_ret * 0.6 + tech_ret_boost * 0.65)
         a50 = 12500.0 * np.cumprod(1.0 + broad_ret * 0.85)
         usdcnh = 7.18 - 0.06 * np.sin(np.linspace(0, 5, n))
@@ -559,7 +560,7 @@ class DemoScenarioSource:
             ("A50", "SSE", a50),
             ("USDCNH", "FX24", usdcnh),
             ("SOX", "US", sox),
-            ("NDX", "US", sox * 4.1),
+            ("NDX", "US", ndx),
         ]
         macro_frames = [
             pd.DataFrame(
