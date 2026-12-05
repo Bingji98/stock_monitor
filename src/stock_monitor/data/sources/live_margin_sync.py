@@ -444,7 +444,8 @@ class LiveMarginSyncMixin:
         illiq_hist = sample_illiq.ffill().fillna(0.04)
 
         # Unobserved historical cross-sectional concentration & limit-up metrics stay NaN (NULL), NEVER fake formulas! (Audit B2/B3)
-        top5_s = pd.Series(np.nan, index=idx_dates, dtype=float)
+        pareto_cols = ("top1_conc_pct", "top5_conc_pct", "top10_conc_pct", "bottom50_conc_pct")
+        pareto_map = {col: pd.Series(np.nan, index=idx_dates, dtype=float) for col in pareto_cols}
         zt_hist = pd.Series(np.nan, index=idx_dates, dtype=float)
         dt_hist = pd.Series(np.nan, index=idx_dates, dtype=float)
         broken_hist = pd.Series(np.nan, index=idx_dates, dtype=float)
@@ -470,7 +471,9 @@ class LiveMarginSyncMixin:
                 tot_cnt_s.loc[overlap] = ex_df.loc[overlap, "total_count"].astype(int)
                 trin_s.loc[overlap] = ex_df.loc[overlap, "trin"].astype(float)
                 illiq_hist.loc[overlap] = ex_df.loc[overlap, "amihud_illiq"].astype(float)
-                top5_s.loc[overlap] = ex_df.loc[overlap, "top5_conc_pct"]
+                for col in pareto_cols:
+                    if col in ex_df.columns:
+                        pareto_map[col].loc[overlap] = ex_df.loc[overlap, col]
                 zt_hist.loc[overlap] = ex_df.loc[overlap, "limit_up_count"]
                 dt_hist.loc[overlap] = ex_df.loc[overlap, "limit_down_count"]
                 broken_hist.loc[overlap] = ex_df.loc[overlap, "broken_limit_rate_pct"]
@@ -507,8 +510,9 @@ class LiveMarginSyncMixin:
 
         if latest_date in trin_s.index and live_metrics:
             if not existing_mb.empty and latest_date in ex_df.index:
-                if pd.notna(ex_df.loc[latest_date, "top5_conc_pct"]):
-                    top5_s.loc[latest_date] = float(ex_df.loc[latest_date, "top5_conc_pct"])
+                for col in pareto_cols:
+                    if col in ex_df.columns and pd.notna(ex_df.loc[latest_date, col]):
+                        pareto_map[col].loc[latest_date] = float(ex_df.loc[latest_date, col])
                 if pd.notna(ex_df.loc[latest_date, "limit_up_count"]):
                     zt_hist.loc[latest_date] = float(ex_df.loc[latest_date, "limit_up_count"])
                 if pd.notna(ex_df.loc[latest_date, "limit_down_count"]):
@@ -527,8 +531,9 @@ class LiveMarginSyncMixin:
             ff_turn_s.loc[latest_date] = float(live_metrics.get("turnover_pct", ff_turn_s.loc[latest_date]))
             if live_metrics.get("amihud_illiq") is not None:
                 illiq_hist.loc[latest_date] = float(live_metrics["amihud_illiq"])
-            if live_metrics.get("top5_conc_pct") is not None:
-                top5_s.loc[latest_date] = float(live_metrics["top5_conc_pct"])
+            for col in pareto_cols:
+                if live_metrics.get(col) is not None:
+                    pareto_map[col].loc[latest_date] = float(live_metrics[col])
             if live_metrics.get("limit_up_count") is not None:
                 zt_hist.loc[latest_date] = float(live_metrics["limit_up_count"])
             if live_metrics.get("limit_down_count") is not None:
@@ -599,7 +604,10 @@ class LiveMarginSyncMixin:
                 "trin_ma10": trin_ma10_s.to_numpy(),
                 "free_float_turnover_pct": ff_turn_s.to_numpy(),
                 "amihud_illiq": illiq_hist.to_numpy(),
-                "top5_conc_pct": top5_s.to_numpy(),
+                "top1_conc_pct": pareto_map["top1_conc_pct"].to_numpy(),
+                "top5_conc_pct": pareto_map["top5_conc_pct"].to_numpy(),
+                "top10_conc_pct": pareto_map["top10_conc_pct"].to_numpy(),
+                "bottom50_conc_pct": pareto_map["bottom50_conc_pct"].to_numpy(),
                 "pairwise_corr": pcorr_s.to_numpy(),
                 "margin_buy_ratio_pct": margin_pct_s.to_numpy(),
                 "margin_net_buy_yi": margin_net_s.to_numpy(),

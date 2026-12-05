@@ -97,7 +97,7 @@ class ScoreCard:
         }
 
 
-SNAPSHOT_SCHEMA_VERSION = 12
+SNAPSHOT_SCHEMA_VERSION = 13
 
 
 @dataclass(frozen=True)
@@ -150,7 +150,15 @@ def validate_snapshot_contract(
     hist = ts.get("history")
     if not isinstance(hist, dict) or not hist.get("dates"):
         return False
-    for req_h in ("all_a_ma5_tn", "all_a_ma60_tn", "broad_tech_share_pct", "tmt_share_ma20_pct"):
+    for req_h in (
+        "all_a_ma5_tn",
+        "all_a_ma60_tn",
+        "broad_tech_share_pct",
+        "tmt_share_ma20_pct",
+        "top5_conc_pct",
+        "csi300_share_pct",
+        "micro_cap_share_pct",
+    ):
         if req_h not in hist:
             return False
 

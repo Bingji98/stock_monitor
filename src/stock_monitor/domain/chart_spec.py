@@ -13,6 +13,7 @@ from stock_monitor.domain.unit_registry import localize_unit
 
 # Indicators promoted to top-level interactive Hero/Overview big charts (hidden from bottom duplicate matrix)
 PROMOTED_HERO_PANELS: dict[str, str] = {
+    "M1.07": "pareto-conc-chart",
     "M1.12": "all-a-turnover-chart",
     "M3.17": "tech-turnover-chart",
     "M3.21": "rrg-chart",

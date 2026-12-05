@@ -3,6 +3,7 @@
  * Orchestrates API sync, state, i18n, and delegates all visual graphics to `js/charts/*`.
  */
 
+import { renderParetoConcentrationChart, renderIndexTierShareChart } from "./charts/concentration_chart.js";
 import { renderRRGChart } from "./charts/rrg_chart.js";
 import { renderInteractiveSparkline } from "./charts/sparkline_chart.js";
 import { renderScissorsChart } from "./charts/time_series_chart.js";
@@ -99,6 +100,14 @@ function applyStaticLabels() {
   document.getElementById("sub-all-a-liq").textContent = L.subAllALiqFmt(lookbackWin);
   document.getElementById("hdr-tech-liq").textContent = L.hdrTechLiq;
   document.getElementById("sub-tech-liq").textContent = L.subTechLiqFmt(lookbackWin);
+  const hdrPareto = document.getElementById("hdr-pareto-conc");
+  if (hdrPareto) hdrPareto.textContent = L.hdrParetoConc;
+  const subPareto = document.getElementById("sub-pareto-conc");
+  if (subPareto) subPareto.textContent = L.subParetoConcFmt(lookbackWin);
+  const hdrTier = document.getElementById("hdr-index-tier");
+  if (hdrTier) hdrTier.textContent = L.hdrIndexTier;
+  const subTier = document.getElementById("sub-index-tier");
+  if (subTier) subTier.textContent = L.subIndexTierFmt(lookbackWin);
   document.getElementById("hdr-rrg").textContent = L.hdrRrg;
   document.getElementById("sub-rrg").textContent = L.subRrgFmt(lookbackWin);
   document.getElementById("hdr-scissors").textContent = L.hdrScissors;
@@ -331,6 +340,10 @@ function renderAll() {
   renderHeroPanel(snap, t(), currentLang, sigText);
   renderAllATurnoverChart(document.getElementById("all-a-turnover-chart"), snap.turnover_summary, chartCtx);
   renderTechTurnoverChart(document.getElementById("tech-turnover-chart"), snap.turnover_summary, chartCtx);
+  const paretoHost = document.getElementById("pareto-conc-chart");
+  if (paretoHost) renderParetoConcentrationChart(paretoHost, snap.turnover_summary, chartCtx);
+  const tierHost = document.getElementById("index-tier-chart");
+  if (tierHost) renderIndexTierShareChart(tierHost, snap.turnover_summary, chartCtx);
   renderScoreGrid(snap);
   renderRRGChart(document.getElementById("rrg-chart"), snap.sector_rankings || [], chartCtx);
   renderScissorsChart(document.getElementById("scissors-chart"), snap.modules.barbell, chartCtx);
@@ -402,6 +415,22 @@ function bindTopChartZoomHandlers() {
       getTitle: (L) => L.hdrTechLiq,
       getSub: (L, w) => L.subTechLiqFmt(w),
       render: (stage, snap, ctx, modalDims) => renderTechTurnoverChart(stage, snap.turnover_summary, ctx, { expanded: true, modalDims }),
+    },
+    {
+      btnId: "zoom-pareto-btn",
+      hostId: "pareto-conc-chart",
+      docHref: "/guide#M1.07",
+      getTitle: (L) => L.hdrParetoConc,
+      getSub: (L, w) => L.subParetoConcFmt(w),
+      render: (stage, snap, ctx, modalDims) => renderParetoConcentrationChart(stage, snap.turnover_summary, ctx, { expanded: true, modalDims }),
+    },
+    {
+      btnId: "zoom-tier-btn",
+      hostId: "index-tier-chart",
+      docHref: "/guide#M1.12",
+      getTitle: (L) => L.hdrIndexTier,
+      getSub: (L, w) => L.subIndexTierFmt(w),
+      render: (stage, snap, ctx, modalDims) => renderIndexTierShareChart(stage, snap.turnover_summary, ctx, { expanded: true, modalDims }),
     },
     {
       btnId: "zoom-rrg-btn",

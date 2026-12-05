@@ -82,6 +82,32 @@
       </div>
     </section>
 
+    <!-- Row 2 of Liquidity Observatory: Pareto Top-X% Siphon & Index Cap/Board Destination (Plan A) -->
+    <section id="concentration-charts-grid" class="charts-grid">
+      <div class="panel">
+        <div class="panel-head">
+          <h3 id="hdr-pareto-conc">全A头部虹吸度：前 1% / 5% / 10% 股票贡献成交占比 &amp; 后50%长尾（%）</h3>
+          <div class="head-meta-group">
+            <span id="sub-pareto-conc" class="muted-meta">最近 30天 帕累托集中度与相关性</span>
+            <button id="zoom-pareto-btn" type="button" class="btn-chart-zoom" data-zoom-btn>⛶ 放大</button>
+            <a href="/guide#M1.07" class="ind-doc-link" data-doc-link>指标原理 ↗</a>
+          </div>
+        </div>
+        <div id="pareto-conc-chart" class="svg-chart-host"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-head">
+          <h3 id="hdr-index-tier">全A市值与板块成交去向：沪深300(含50) / 500 / 1000 / 微盘 &amp; 双创北证占比（%）</h3>
+          <div class="head-meta-group">
+            <span id="sub-index-tier" class="muted-meta">最近 30天 大小盘阶梯与弹性占比</span>
+            <button id="zoom-tier-btn" type="button" class="btn-chart-zoom" data-zoom-btn>⛶ 放大</button>
+            <a href="/guide#M1.12" class="ind-doc-link" data-doc-link>指标原理 ↗</a>
+          </div>
+        </div>
+        <div id="index-tier-chart" class="svg-chart-host"></div>
+      </div>
+    </section>
+
     <!-- 4 Core Score Gauges -->
     <section class="score-grid" id="score-grid"></section>
 

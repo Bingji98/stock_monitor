@@ -352,34 +352,36 @@ ENTRIES_M1: tuple[IndicatorDocSpec, ...] = (
         polarity="inverse_risk",
         unit="%",
         name=BiText(
-            zh="全A前5%成交额集中度 & 个股平均相关性",
-            en="Top 5% Turnover Concentration & Mean Pairwise Correlation",
+            zh="全A帕累托成交集中度（前1%/5%/10% & 后50%）& 个股相关性",
+            en="All-A Pareto Turnover Concentration (Top 1%/5%/10% & Bottom 50%) & Pairwise Corr",
         ),
         tagline=BiText(
-            zh="监测市场是否陷入“极致抱团虹吸”或“全场同涨同跌的系统性踩踏”。",
-            en="Detects extreme liquidity crowding in top 5% stocks and macro-driven lockstep correlation spikes.",
+            zh="监测市场是否陷入“前1%/5%龙头极致虹吸、后50%流动性枯竭”或“全场同涨同跌踩踏”。",
+            en="Detects extreme liquidity siphon in Top 1%/5%/10% leaders, Bottom 50% drought, and lockstep correlation spikes.",
         ),
         data_source=BiText(
-            zh="全A实时成交额排序前5%股票合计占比 + 核心跨市值样本股 {corr_window} 日收益率相关系数矩阵均值",
-            en="Top 5% A-shares share of total daily turnover + {corr_window}D rolling mean pairwise return correlation",
+            zh="全A每日5,200+只股票成交额排序前1%/5%/10%与后50%合计占比 + 全市场 {corr_window} 日收益率相关系数均值",
+            en="Daily sorted 5,200+ A-share Top 1%/5%/10% & Bottom 50% turnover shares + {corr_window}D mean pairwise return correlation",
         ),
         meaning=BiText(
             zh=(
-                "**前5%成交集中度**衡量全市场资金是否过度拥挤在极少数人气龙头里：当全A不到 5%（约260只）的股票吸走了近一半成交额时，其余 95% 股票必然失血阴跌，且抱团股一旦瓦解极易引发多杀多。"
+                "**帕累托前1%/5%/10%集中度**动态衡量全市场热度虹吸：前1%（约52只成交王）突破 23%、前5%（约260只）突破 48%、或后50%（约2,600只）萎缩至 <7.5% 时，说明少数人气票严重抽干长尾流动性，抱团瓦解极易引发多杀多。"
                 "**个股平均相关性**衡量分散化是否有效：正常结构市相关性在 0.25~0.45；若飙升至 >0.60，说明宏观恐慌主导全场无差别抛售，选股 Alpha 暂时失效。"
             ),
             en=(
-                "Top 5% Turnover Concentration tracks whether ~260popular names are starving the remaining 95% of liquidity. "
+                "Multi-tier Pareto Concentration (Top 1%/5%/10% vs Bottom 50%) measures cross-market liquidity siphon regardless of sector or cap tier. "
                 "Mean Pairwise Correlation gauges systemic lockstep behavior: spikes above 0.60 indicate macro panic where stock-picking alpha vanishes."
             ),
         ),
         formula=BiText(
             zh=(
-                "Top5Pct_Conc_t (%) = 100 × Sum_{i ∈ Top 5%}(Amount_{i,t}) / Total_Amount_t\n"
+                "TopK_Conc_t (%) = 100 × Sum_{i ∈ Top K%}(Amount_{i,t}) / Total_Amount_t  (K ∈ {1, 5, 10})\n"
+                "Bottom50_Share_t (%) = 100 × Sum_{i ∈ Bottom 50%}(Amount_{i,t}) / Total_Amount_t\n"
                 "PairwiseCorr_t = Mean_{i < j}( Corr_{corr_window}(Ret_i, Ret_j) )"
             ),
             en=(
-                "Top5Pct_Conc_t (%) = 100 × Sum_{i ∈ Top 5%}(Amount_{i,t}) / Total_Amount_t\n"
+                "TopK_Conc_t (%) = 100 × Sum_{i ∈ Top K%}(Amount_{i,t}) / Total_Amount_t  (K ∈ {1, 5, 10})\n"
+                "Bottom50_Share_t (%) = 100 × Sum_{i ∈ Bottom 50%}(Amount_{i,t}) / Total_Amount_t\n"
                 "PairwiseCorr_t = Mean_{i < j}( Corr_{corr_window}(Ret_i, Ret_j) )"
             ),
         ),

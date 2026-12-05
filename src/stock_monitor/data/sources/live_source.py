@@ -65,9 +65,13 @@ from stock_monitor.operators.breadth import compute_pct_above_ma
 
 _INDEX_QQ_CODES: dict[str, str] = {
     "000985.CSI": "sh000985",
+    "000016.SH": "sh000016",
     "000300.SH": "sh000300",
+    "000905.SH": "sh000905",
     "000852.SH": "sh000852",
+    "399006.SZ": "sz399006",
     "000688.SH": "sh000688",
+    "899050.BJ": "bj899050",
     "000922.CSI": "sh000922",
     "511090.SH": "sh511090",
     "000993.CSI": "sh000993",
@@ -323,6 +327,12 @@ class LiveMarketSource(LiveBreadthBackfillMixin, LiveMarginSyncMixin, LiveDeriva
                     if sym == "000985.CSI" and not all_a_k.empty and sym_idx_lmt == lmt
                     else self._fetch_qq_kline(client, qq_code, fqt="", lmt=sym_idx_lmt)
                 )
+                if (kdf.empty or float(kdf["amount"].fillna(0.0).max()) <= 0.0) and sym in {"000016.SH", "000905.SH", "899050.BJ"}:
+                    end_d = date.fromisoformat(latest_date[:10])
+                    start_s = (end_d - timedelta(days=int(sym_idx_lmt * 1.65) + 20)).strftime("%Y%m%d")
+                    csi_fb = self._fetch_csindex_perf(client, sym.split(".")[0], start_s, end_d.strftime("%Y%m%d"))
+                    if not csi_fb.empty:
+                        kdf = csi_fb
                 if kdf.empty:
                     continue
                 last_c = max(float(kdf["close"].iloc[-1]), 1e-6)

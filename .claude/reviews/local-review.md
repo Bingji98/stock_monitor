@@ -1,31 +1,25 @@
-# ECC Local Code Review Report (`ecc:code-review`)
+# ECC Local Code Review Report (`ecc:code-review` — Plan A Schema v13)
 
-- **Date**: 2026-12-04
-- **Reviewer**: `code-reviewer` subagent + Lead Agent Remediation Pass
-- **Scope**: All 35 modified/added files across `src/stock_monitor/`, `config/universe.yaml`, `tests/unit/test_full_indicator_units_dedup_and_panels.py`, and docs.
+- **Date**: 2026-12-05
+- **Reviewer**: `code-reviewer` subagent (`aa3b6250-cab3-41e8-8fde-d43885ee7ff1`) + Lead Agent Remediation Pass
+- **Scope**: All 22 modified/added files for **Plan A: Dual Top Liquidity Concentration Hero Charts (`#pareto-conc-chart` & `#index-tier-chart`)**.
 
-## 1. Security & Architecture Invariants
+## 1. Security, Quant & Repository Invariants
 
-- **XSS / DOM Safety**: PASS — Zero `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write`, or `eval` across all `.js` and `.html` files; all DOM construction uses `el()` / `svgEl()` + `textContent`.
-- **SQL Injection & Secrets**: PASS — Parameterized bindings exclusively; zero hardcoded credentials or tokens.
-- **File Modularity (`< 800` lines)**: PASS — Maximum file length in `src/` is `728` lines (`live_margin_sync.py`); maximum JS file is `719` lines (`indicator_chart.js`).
-- **Python Comment Discipline**: PASS — Zero emojis in Python source comments.
+- **Security**: PASS — Zero `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write`, or `eval`; parameterized SQL bindings and literal DDL migrations (`top1_conc_pct`, `top10_conc_pct`, `bottom50_conc_pct`).
+- **Quant & Causal Math**: PASS — Exact single-pass ascending `np.sort` Pareto slicing (`Top 1% / 5% / 10%` & `Bottom 50%`); unobserved historical dates remain `NULL` (`None`); `micro_cap_share_pct` emits `None` whenever any constituent cap-tier index (`000300.SH`, `000905.SH`, `000852.SH`) is missing or zero.
+- **File Modularity (`< 800` lines)**: PASS — Maximum file in `src/` is `736` lines (`live_margin_sync.py`); `concentration_chart.js` is `501` lines.
+- **Bilingual EN/ZH Parity & Pandas 3.0+ CoW**: PASS — 100% key parity across `I18N.zh` / `I18N.en`, zero chained assignments, zero Python comment emojis.
 
 ## 2. Findings Identified & Remediated
 
 | Severity | Location | Finding | Resolution |
 | :--- | :--- | :--- | :--- |
-| **HIGH** | `src/stock_monitor/data/sources/live_breadth_backfill.py:474` | `.bfill()` on newly added 40D rolling `pairwise_corr` backfilled post-warmup correlation onto warmup days `0..38`. | Removed `.bfill()` (`pd.Series(pcorr_merged).ffill().fillna(0.30).to_numpy()`) and added warmup `iloc[0] == 0.30` regression assertion. |
-| **MEDIUM** | `unit_registry.py:32-33`, `indicator_chart.js:38,48`, `axis_scale.js:19` | English `"100M"` treated as tight/tick suffix produced fused strings like `"50.00100M"` and `"50.0100M"`. | Set `tight_suffix=False, show_on_axis_tick=False` for `"yi"`/`"100M"`, removed `"100M"` from `tightUnits`, and added `"100M"` to `NON_TICK_UNITS` (tested in Node ESM). |
-| **MEDIUM** | `time_series_chart.js:215-236,385` | Multi-curve `renderScissorsChart` lacked empty `values` guard, mis-sliced `allDates` when `allDates.length > totalLen`, and checked `!== null` instead of `Number.isFinite(...)`. | Added `if (totalLen === 0)` guard, right-aligned shorter trace arrays, sliced `allDates.slice(-effN)`, and guarded `Number.isFinite(focusTc.yAtIdx[idx])`. |
-| **MEDIUM** | `src/stock_monitor/modules/tech_offense.py:437-441` | `std(axis=1, ddof=0)` emitted synthetic `0.0` dispersion on historical dates with only 1 active track. | Masked rows with `.where(ret_mat.notna().sum(axis=1) >= 2)` before `.dropna()`. |
-| **LOW** | `src/stock_monitor/modules/dividend_defense.py:289` | `tr_c / tr_c.shift(60)` lacked `safe_denom(...)` zero-denominator protection. | Wrapped shifted denominators with `safe_denom(...)`. |
-| **LOW** | `turnover_chart.js:36-46,66` & `i18n.py:204,342,475` | Empty array `[]` truthiness on MA fallbacks, unused `subShares` property, and `%` instead of `pp` in `M4.27` spread text. | Checked `.length` explicitly, removed unused `subShares`, and updated `M4.27` spread text to `pp`. |
+| **LOW** | `src/stock_monitor/web/static/js/charts/concentration_chart.js:298,468` | `describeHit` defaulted tooltip verdict badge to "Balanced" when hovering an unobserved historical `null` session. | Added `hasParetoObs` / `hasTierObs` guards to display `L.signals.warmup` (`#94a3b8`) when all verdict metrics at `idx` are `null`. |
 
-## 3. Final Verdict
+## 3. Final Validation & Verdict
 
-- **CRITICAL**: `0`
-- **HIGH (Unresolved)**: `0` (1 fixed & regression-tested)
-- **MEDIUM (Unresolved)**: `0` (3 fixed & regression-tested)
-- **LOW (Unresolved)**: `0` (2 fixed)
+- **Pytest & Coverage Gate (`scripts/check_coverage.py`)**: `108 passed, 0 failed`, coverage `92.4% >= 85.0%`.
+- **JS Syntax (`node --check`)**: `15/15` modules passed.
+- **CRITICAL / HIGH / MEDIUM / LOW (Unresolved)**: `0 / 0 / 0 / 0`
 - **Verdict**: **APPROVE**

@@ -15,9 +15,9 @@
 
 ```mermaid
 flowchart TD
-    UI["Web Terminal (4 Hero Panels + 40 Orthogonal Matrix Cards) & Click CLI"] --> Engine["Engine Runner (Sync -> Compute -> Snapshot v12)"]
+    UI["Web Terminal (6 Hero Panels + 39 Orthogonal Matrix Cards) & Click CLI"] --> Engine["Engine Runner (Sync -> Compute -> Snapshot v13)"]
     Engine --> Modules["Decision Modules 1-6 (Broad, SmartMoney, Tech, Dividend, Scissors/Regime, Watchlist)"]
-    Engine --> LiqPipe["LiquidityPipeline (All-A 5D/20D/60D & Tech/BroadTech Share 750D Causal Series)"]
+    Engine --> LiqPipe["LiquidityPipeline (All-A, Tech, Pareto Top1/5/10/Bot50 & Cap/Board Tiers 750D Series)"]
     Modules --> Factors["Capability-Driven Pipelines (BasketPipeline, EquityPipeline, Scoring)"]
     LiqPipe --> Ops["Vectorized Operators (Trend, Regression, Breadth, Microstructure, Derivatives, Norm)"]
     Factors --> Ops

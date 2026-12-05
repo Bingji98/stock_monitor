@@ -134,6 +134,7 @@ def test_big_chart_curve_migration_and_matrix_deduplication(tmp_path: Path) -> N
     from stock_monitor.domain.chart_spec import PROMOTED_HERO_PANELS
 
     assert PROMOTED_HERO_PANELS == {
+        "M1.07": "pareto-conc-chart",
         "M1.12": "all-a-turnover-chart",
         "M3.17": "tech-turnover-chart",
         "M3.21": "rrg-chart",
@@ -246,12 +247,12 @@ if (scBtns.length < 3) throw new Error(`Expected multi-curve switcher pills on #
 let visibleCount = 0;
 for (const mod of Object.values(snap.modules)) {{
   const kept = filterMatrixReadings(mod.readings);
-  if (kept.some((r) => ["M1.12", "M3.17", "M3.21", "M5.31"].includes(r.indicator_id))) {{
+  if (kept.some((r) => ["M1.07", "M1.12", "M3.17", "M3.21", "M5.31"].includes(r.indicator_id))) {{
     throw new Error("Promoted duplicate indicator leaked into bottom matrix!");
   }}
   visibleCount += kept.length;
 }}
-if (visibleCount !== 40) throw new Error(`Expected exactly 40 matrix cards after promoting 4 big charts, got ${{visibleCount}}`);
+if (visibleCount !== 39) throw new Error(`Expected exactly 39 matrix cards after promoting 5 big charts, got ${{visibleCount}}`);
 if (!I18N.zh.secHeadersFmt(30).includes("20D夏普") || !I18N.en.secHeadersFmt(30).includes("20D Sharpe")) {{
   throw new Error("Expected 20D Sharpe column in sector table headers after M3.21 promotion");
 }}

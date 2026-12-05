@@ -98,12 +98,31 @@ def evaluate_trace_signal(
             return SignalState.WARNING
         return SignalState.NEUTRAL_HOLD
 
-    if indicator_id == "M1.07" and k.startswith("corr"):
-        if v >= 0.45 or p >= 90.0:
-            return SignalState.WARNING
-        if p <= 20.0:
-            return SignalState.BULLISH_ENTRY
-        return SignalState.NEUTRAL_HOLD
+    if indicator_id == "M1.07":
+        if k.startswith("corr"):
+            if v >= 0.45 or p >= 90.0:
+                return SignalState.WARNING
+            if p <= 20.0:
+                return SignalState.BULLISH_ENTRY
+            return SignalState.NEUTRAL_HOLD
+        if k == "top1":
+            if v >= 23.0 or p >= 90.0:
+                return SignalState.WARNING
+            if v <= 15.0 or p <= 20.0:
+                return SignalState.BULLISH_ENTRY
+            return SignalState.NEUTRAL_HOLD
+        if k == "top10":
+            if v >= 67.0 or p >= 90.0:
+                return SignalState.WARNING
+            if v <= 54.0 or p <= 20.0:
+                return SignalState.BULLISH_ENTRY
+            return SignalState.NEUTRAL_HOLD
+        if k == "bottom50":
+            if v <= 7.5 or p <= 10.0:
+                return SignalState.WARNING
+            if v >= 13.0 or p >= 80.0:
+                return SignalState.BULLISH_ENTRY
+            return SignalState.NEUTRAL_HOLD
 
     if indicator_id == "M1.08":
         if k in {"margin_net", "broad_etf_flow"}:

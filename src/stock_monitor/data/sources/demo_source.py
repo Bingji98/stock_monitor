@@ -113,11 +113,25 @@ class DemoScenarioSource:
                 + (0.65 * tail if self.scenario == "tech_boom_crowded" else -0.30 * tail if self.scenario == "tech_ice_bottom" else 0.0)
             )
         )
+        sse50_close = 2650.0 * np.cumprod(1.0 + broad_ret * 0.88 + div_ret_boost * 0.25)
+        csi500_close = 5400.0 * np.cumprod(1.0 + broad_ret * 1.12 + tech_ret_boost * 0.22)
+        chinext_close = 2150.0 * np.cumprod(1.0 + broad_ret * 1.15 + tech_ret_boost * 0.65)
+        bse50_close = 1050.0 * np.cumprod(1.0 + broad_ret * 1.35 + tech_ret_boost * 0.55)
+        csi300_sh = 0.26 + 0.02 * np.sin(np.linspace(0, 5, n)) + (0.04 * tail if self.scenario == "dividend_crowded_trap" else -0.02 * tail if self.scenario == "tech_boom_crowded" else 0.0)
+        sse50_sh = csi300_sh * 0.34
+        csi500_sh = 0.16 + 0.012 * np.cos(np.linspace(0, 5, n))
+        csi1000_sh = 0.21 + 0.018 * np.sin(np.linspace(1, 6, n)) + (0.03 * tail if self.scenario == "tech_boom_crowded" else 0.0)
+        chinext_sh = 0.085 + 0.015 * np.sin(np.linspace(0, 6, n)) + (0.035 * tail if self.scenario == "tech_boom_crowded" else -0.02 * tail if self.scenario == "tech_ice_bottom" else 0.0)
+        bse50_sh = 0.014 + 0.004 * np.sin(np.linspace(0, 7, n)) + (0.016 * tail if self.scenario == "tech_boom_crowded" else -0.005 * tail if self.scenario == "tech_ice_bottom" else 0.0)
         idx_map = {
             "000985.CSI": (all_a_close, total_mkt_amt, pe_all_a, 2.1),
-            "000300.SH": (csi300_close, total_mkt_amt * 0.26, pe_all_a * 0.78, 3.0),
-            "000852.SH": (csi1000_close, total_mkt_amt * 0.21, pe_all_a * 1.8, 1.2),
+            "000016.SH": (sse50_close, total_mkt_amt * sse50_sh, pe_all_a * 0.65, 3.8),
+            "000300.SH": (csi300_close, total_mkt_amt * csi300_sh, pe_all_a * 0.78, 3.0),
+            "000905.SH": (csi500_close, total_mkt_amt * csi500_sh, pe_all_a * 1.35, 1.8),
+            "000852.SH": (csi1000_close, total_mkt_amt * csi1000_sh, pe_all_a * 1.8, 1.2),
+            "399006.SZ": (chinext_close, total_mkt_amt * chinext_sh, pe_all_a * 2.1, 1.0),
             "000688.SH": (star50_close, total_mkt_amt * 0.09, pe_all_a * 2.4, 0.8),
+            "899050.BJ": (bse50_close, total_mkt_amt * bse50_sh, pe_all_a * 2.6, 0.6),
             "511090.SH": (tl_close, 8.0e9 * np.ones(n), np.nan, 2.3),
             "000922.CSI": (div_close, div_amt_arr, 7.2 * np.ones(n), div_yield),
             "H00922.CSI": (div_tr_close, div_amt_arr, 7.2 * np.ones(n), div_yield),
@@ -371,7 +385,10 @@ class DemoScenarioSource:
                 "trin_ma10": np.exp(pd.Series(log_trin_arr).rolling(10, min_periods=1).mean().to_numpy()),
                 "free_float_turnover_pct": turnover_pct,
                 "amihud_illiq": illiq,
+                "top1_conc_pct": np.clip(top5 * 0.42, 10.0, 32.0),
                 "top5_conc_pct": top5,
+                "top10_conc_pct": np.clip(top5 * 1.44, 48.0, 76.0),
+                "bottom50_conc_pct": np.clip(100.0 - top5 * 1.92, 5.5, 22.0),
                 "pairwise_corr": np.clip(0.32 + (0.35 * tail if self.scenario in {"double_kill_crisis", "tech_ice_bottom"} else 0.05 * np.sin(np.arange(n) * 0.1)), 0.08, 0.85),
                 "margin_buy_ratio_pct": margin_pct,
                 "broad_etf_net_flow_yi": np.where(self.scenario == "tech_ice_bottom", 85.0 * tail + 5.0, rng.normal(2.0, 18.0, n)),

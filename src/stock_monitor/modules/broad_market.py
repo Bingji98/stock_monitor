@@ -263,10 +263,16 @@ def evaluate_broad_market_module(
         ],
     )
 
-    # M1.07: Top 5% Turnover Concentration & Mean Pairwise Correlation
+    # M1.07: Multi-Tier Pareto Turnover Concentration (Top 1% / 5% / 10% & Bottom 50%) & Mean Pairwise Correlation
+    top1_s = mb["top1_conc_pct"] if not mb.empty and "top1_conc_pct" in mb.columns else pd.Series(dtype=float)
     conc_s = mb["top5_conc_pct"] if not mb.empty and "top5_conc_pct" in mb.columns else pd.Series(dtype=float)
+    top10_s = mb["top10_conc_pct"] if not mb.empty and "top10_conc_pct" in mb.columns else pd.Series(dtype=float)
+    bot50_s = mb["bottom50_conc_pct"] if not mb.empty and "bottom50_conc_pct" in mb.columns else pd.Series(dtype=float)
     pcorr_col = mb["pairwise_corr"] if not mb.empty and "pairwise_corr" in mb.columns else pd.Series(dtype=float)
+    cur_top1 = float(top1_s.dropna().iloc[-1]) if not top1_s.dropna().empty else None
     cur_conc = float(conc_s.dropna().iloc[-1]) if not conc_s.dropna().empty else None
+    cur_top10 = float(top10_s.dropna().iloc[-1]) if not top10_s.dropna().empty else None
+    cur_bot50 = float(bot50_s.dropna().iloc[-1]) if not bot50_s.dropna().empty else None
     cur_corr = float(pcorr_col.dropna().iloc[-1]) if not pcorr_col.dropna().empty else 0.3
     if cur_conc is not None and cur_conc >= th["top5_conc_crowded"]:
         c_sig = SignalState.WARNING
@@ -279,7 +285,7 @@ def evaluate_broad_market_module(
         c_txt = "Top 5% turnover concentration awaiting live cross-sectional observations."
     r_conc = build_indicator_reading(
         indicator_id="M1.07",
-        name="Top 5% Turnover Concentration & Pairwise Corr",
+        name="All-A Pareto Turnover Concentration (Top 1%/5%/10%) & Pairwise Corr",
         module="broad_market",
         series=conc_s,
         unit="%",
@@ -287,10 +293,18 @@ def evaluate_broad_market_module(
         min_periods=min_p,
         signal=c_sig,
         interpretation=c_txt,
-        extra={"pairwise_corr": round(cur_corr, 3)},
+        extra={
+            "top1_conc_pct": round(cur_top1, 2) if cur_top1 is not None else None,
+            "top10_conc_pct": round(cur_top10, 2) if cur_top10 is not None else None,
+            "bottom50_conc_pct": round(cur_bot50, 2) if cur_bot50 is not None else None,
+            "pairwise_corr": round(cur_corr, 3),
+        },
         allow_static_signal=True,
         sub_series=[
             {"key": "top5", "label_zh": "前5%集中度", "label_en": "Top 5% Conc", "unit": "%", "color": "#38bdf8", "series": conc_s},
+            {"key": "top1", "label_zh": "前1%龙头占比", "label_en": "Top 1% Conc", "unit": "%", "color": "#f43f5e", "series": top1_s},
+            {"key": "top10", "label_zh": "前10%占比", "label_en": "Top 10% Conc", "unit": "%", "color": "#a78bfa", "series": top10_s},
+            {"key": "bottom50", "label_zh": "后50%长尾占比", "label_en": "Bottom 50% Share", "unit": "%", "color": "#10b981", "series": bot50_s},
             {"key": "corr", "label_zh": "个股相关性", "label_en": "Pairwise Corr", "unit": "corr", "color": "#f59e0b", "series": pcorr_col, "min_span": 0.25, "hard_min": 0.0, "hard_max": 1.0},
         ],
     )

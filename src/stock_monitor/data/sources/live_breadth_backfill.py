@@ -160,11 +160,13 @@ class LiveBreadthBackfillMixin:
 
         # Exact exchange-published limit-up (zt_px) and limit-down (dt_px) prices from qt.gtimg.cn!
         is_st = snap_a["name"].str.upper().str.contains("ST", na=False)
-        has_limits = (snap_a["zt_px"] > 0) & (snap_a["dt_px"] > 0)
+        zt_col = snap_a["zt_px"] if "zt_px" in snap_a.columns else pd.Series(0.0, index=snap_a.index)
+        dt_col = snap_a["dt_px"] if "dt_px" in snap_a.columns else pd.Series(0.0, index=snap_a.index)
+        has_limits = (zt_col > 0) & (dt_col > 0)
         eps = 0.004
-        is_zt = has_limits & (snap_a["close"] >= snap_a["zt_px"] - eps)
-        is_dt = has_limits & (snap_a["close"] <= snap_a["dt_px"] + eps)
-        touched_zt = has_limits & (snap_a["high"] >= snap_a["zt_px"] - eps)
+        is_zt = has_limits & (snap_a["close"] >= zt_col - eps)
+        is_dt = has_limits & (snap_a["close"] <= dt_col + eps)
+        touched_zt = has_limits & (snap_a["high"] >= zt_col - eps)
         broken_zt = touched_zt & (~is_zt)
         one_word = (is_zt | is_dt) & ((snap_a["high"] - snap_a["low"]).abs() <= eps)
 
@@ -184,8 +186,16 @@ class LiveBreadthBackfillMixin:
         tot_mv = float(snap_a["free_float_mv"].sum())
         turnover_pct = 100.0 * tot_amt / max(tot_mv, 1.0)
 
-        k5 = max(1, int(round(n_tot * 0.05)))
-        top5_pct = 100.0 * float(np.sort(amt.to_numpy())[-k5:].sum()) / max(tot_amt, 1.0)
+        sorted_amts = np.sort(amt.to_numpy(dtype=float))
+        denom_amt = max(tot_amt, 1.0)
+        k1 = max(1, int(math.ceil(n_tot * 0.01)))
+        k5 = max(1, int(math.ceil(n_tot * 0.05)))
+        k10 = max(1, int(math.ceil(n_tot * 0.10)))
+        kb50 = max(1, n_tot // 2)
+        top1_pct = 100.0 * float(sorted_amts[-k1:].sum()) / denom_amt
+        top5_pct = 100.0 * float(sorted_amts[-k5:].sum()) / denom_amt
+        top10_pct = 100.0 * float(sorted_amts[-k10:].sum()) / denom_amt
+        bot50_pct = 100.0 * float(sorted_amts[:kb50].sum()) / denom_amt
 
         illiq_vals = (chg.abs() / 100.0) / (amt / 1e8).replace(0.0, np.nan)
         illiq = float(illiq_vals.clip(upper=2.0).median())
@@ -211,7 +221,10 @@ class LiveBreadthBackfillMixin:
             "dec_count": n_dn,
             "trin": float(np.clip(trin, 0.25, 4.5)),
             "turnover_pct": round(turnover_pct, 3),
+            "top1_conc_pct": round(top1_pct, 2),
             "top5_conc_pct": round(top5_pct, 2),
+            "top10_conc_pct": round(top10_pct, 2),
+            "bottom50_conc_pct": round(bot50_pct, 2),
             "amihud_illiq": round(illiq, 6),
             "limit_up_count": zt_cnt,
             "limit_down_count": dt_cnt,
@@ -409,8 +422,11 @@ class LiveBreadthBackfillMixin:
             / denom_cnt
         )
 
-        # Exact Top-5% Turnover Concentration, Median Amihud ILLIQ, and Limit-Up Ecosystem per session
+        # Exact Top-1% / 5% / 10% & Bottom-50% Turnover Concentration, Median Amihud ILLIQ, and Limit-Up Ecosystem per session
+        top1_arr = np.full(n_t, np.nan, dtype=np.float64)
         top5_arr = np.full(n_t, np.nan, dtype=np.float64)
+        top10_arr = np.full(n_t, np.nan, dtype=np.float64)
+        bot50_arr = np.full(n_t, np.nan, dtype=np.float64)
         illiq_arr = np.full(n_t, np.nan, dtype=np.float64)
         zt_mask = active & (ret_mat >= lim_vec[None, :])
         dt_mask = active & (ret_mat <= -lim_vec[None, :])
@@ -432,9 +448,15 @@ class LiveBreadthBackfillMixin:
             row_amts = amt_mat[r_i, act_row]
             s_tot = float(row_amts.sum())
             if s_tot > 0.0:
-                k_top = max(1, int(math.ceil(0.05 * n_act)))
-                top5_sum = float(np.partition(row_amts, -k_top)[-k_top:].sum())
-                top5_arr[r_i] = round(100.0 * top5_sum / s_tot, 4)
+                s_row = np.sort(row_amts)
+                k1 = max(1, int(math.ceil(0.01 * n_act)))
+                k5 = max(1, int(math.ceil(0.05 * n_act)))
+                k10 = max(1, int(math.ceil(0.10 * n_act)))
+                kb50 = max(1, n_act // 2)
+                top1_arr[r_i] = round(100.0 * float(s_row[-k1:].sum()) / s_tot, 4)
+                top5_arr[r_i] = round(100.0 * float(s_row[-k5:].sum()) / s_tot, 4)
+                top10_arr[r_i] = round(100.0 * float(s_row[-k10:].sum()) / s_tot, 4)
+                bot50_arr[r_i] = round(100.0 * float(s_row[:kb50].sum()) / s_tot, 4)
 
             row_rets = ret_mat[r_i, act_row]
             valid_il = np.isfinite(row_rets) & (row_amts >= 1e6)
@@ -489,7 +511,10 @@ class LiveBreadthBackfillMixin:
                 "trin_ma10": np.round(trin_ma10_s.to_numpy(), 4),
                 "free_float_turnover_pct": _ex_col("free_float_turnover_pct", 2.5),
                 "amihud_illiq": pd.Series(illiq_arr[f_idx]).ffill().bfill().fillna(0.04).to_numpy(),
+                "top1_conc_pct": top1_arr[f_idx],
                 "top5_conc_pct": top5_arr[f_idx],
+                "top10_conc_pct": top10_arr[f_idx],
+                "bottom50_conc_pct": bot50_arr[f_idx],
                 "pairwise_corr": pcorr_arr,
                 "margin_buy_ratio_pct": _ex_col("margin_buy_ratio_pct", 8.5),
                 "margin_net_buy_yi": _ex_col("margin_net_buy_yi", np.nan),
