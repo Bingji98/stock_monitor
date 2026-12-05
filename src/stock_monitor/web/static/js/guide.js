@@ -5,7 +5,7 @@
  */
 
 import { el, fmtNum } from "./dom.js";
-import { GUIDE_I18N } from "./i18n.js";
+import { GUIDE_I18N } from "./guide_i18n.js";
 import { applyDocumentLang, bindLangSwitcher, getLang } from "./lang.js";
 
 let currentLang = getLang();

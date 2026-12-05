@@ -2,8 +2,10 @@
 
 Composes focused mixins:
   - `LiveBreadthBackfillMixin` (`live_breadth_backfill.py`): 5,200+ A-share cross-section & hfq breadth backfill
-  - `LiveMarginSyncMixin` (`live_margin_sync.py`): Macro, TMT sectors, breadth & T+1 margin tables
+  - `LiveMarginSyncMixin` (`live_margin_sync.py`): Stratified daily breadth & T+1 market/equity margin tables
+  - `LiveMacroSectorSyncMixin` (`live_macro_sector_sync.py`): Broad ETF shares, TMT 4x16 sectors & macro/offshore
   - `LiveDerivativesSyncMixin` (`live_derivatives_sync.py`): CFFEX CSV/XML, Sina futures & SSE ETF options
+  - `LiveOptionsBackfillMixin` (`live_options_backfill.py`): Historical CFFEX/SSE option surface backfill
   - `live_calendar_policy.py`: Exchange roll calendars, incremental window sizing & live cache policy
 """
 
@@ -18,27 +20,18 @@ import httpx
 import numpy as np
 import pandas as pd
 
-from stock_monitor.data.calendar import align_series_causal, is_cn_trading_day
+from stock_monitor.data.calendar import align_series_causal
 from stock_monitor.data.sources.live_breadth_backfill import (
     LiveBreadthBackfillMixin,
     _BREADTH_SAMPLE_TICKERS,
-    _BROAD_ETF_SHARE_CODES,
-    _DIVIDEND_SAMPLE_TICKERS,
     _HEADERS,
-    _build_all_a_candidate_qq_codes,
     _parse_qq_kline_payload,
 )
 from stock_monitor.data.sources.live_calendar_policy import (
     _CST,
-    _INDEX_ANN_DIV_YIELD,
     _active_cffex_contracts,
-    _active_commodity_contracts,
-    _active_option_yymm,
     _cffex_expiry_date,
-    _fourth_wednesday,
     _seasonal_expected_div_pts,
-    _sse_option_expiry_date,
-    _third_friday,
     _ticker_to_qq_code,
     compute_incremental_lmt,
     evaluate_live_cache_policy,
@@ -47,15 +40,14 @@ from stock_monitor.data.sources.live_calendar_policy import (
 )
 from stock_monitor.data.sources.live_derivatives_sync import (
     LiveDerivativesSyncMixin,
-    _CFFEX_INDEX_SPECS,
-    _SINA_COMMODITIES,
     _parse_sina_futures_jsonp,
 )
-from stock_monitor.data.sources.live_margin_sync import (
-    LiveMarginSyncMixin,
+from stock_monitor.data.sources.live_macro_sector_sync import (
+    LiveMacroSectorSyncMixin,
     _DUAL_LISTED_AH_PAIRS,
     _TMT_SECTOR_SAMPLE_MAP,
 )
+from stock_monitor.data.sources.live_margin_sync import LiveMarginSyncMixin
 from stock_monitor.data.sources.live_options_backfill import LiveOptionsBackfillMixin
 from stock_monitor.data.sqlite_store import SQLiteStore
 from stock_monitor.domain.constituent_panels import HK_TECH_BREADTH_CODES, collect_all_panel_equities
@@ -83,7 +75,13 @@ _INDEX_QQ_CODES: dict[str, str] = {
 _HK_TECH_BREADTH_CODES: tuple[str, ...] = HK_TECH_BREADTH_CODES
 
 
-class LiveMarketSource(LiveBreadthBackfillMixin, LiveMarginSyncMixin, LiveDerivativesSyncMixin, LiveOptionsBackfillMixin):
+class LiveMarketSource(
+    LiveBreadthBackfillMixin,
+    LiveMacroSectorSyncMixin,
+    LiveMarginSyncMixin,
+    LiveDerivativesSyncMixin,
+    LiveOptionsBackfillMixin,
+):
     """High-concurrency live China A-share, futures, options & macro ingestion adapter."""
 
     def __init__(self, lookback_bars: int = 850, timeout: float = 8.0) -> None:

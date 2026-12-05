@@ -22,14 +22,10 @@ from stock_monitor.data.sqlite_store import SQLiteStore, sanitize_for_json
 from stock_monitor.data.universe_store import UniverseStore
 from stock_monitor.domain.enums import AssetClass, BarbellRole, ExchangeCalendar
 from stock_monitor.domain.market_data import infer_board_type
-from stock_monitor.domain.signals import SNAPSHOT_SCHEMA_VERSION, validate_snapshot_contract
+from stock_monitor.domain.signals import validate_snapshot_contract
 from stock_monitor.domain.universe import AssetSpec
 from stock_monitor.engine.runner import DashboardEngine
 from stock_monitor.i18n import localize_scenarios, localize_snapshot
-from stock_monitor.web.charts import (
-    build_barbell_scissors_spec,
-    build_rrg_quadrant_spec,
-)
 
 _SYMBOL_RE = re.compile(r"^[A-Z0-9_:.-]{2,32}$")
 _SAFE_NAME_RE = re.compile(r"^[A-Za-z0-9\u4e00-\u9fff _&/().,+-]{1,80}$")
@@ -259,10 +255,6 @@ def create_app(
         sse_dates = [d.strftime("%Y-%m-%d") for d in reversed(engine.provider.get_sse_dates())]
         active_as_of = snap_dict.get("as_of_date") or (sse_dates[0] if sse_dates else "")
         localized_snap = localize_snapshot(snap_dict, lang=lang)
-        charts = {
-            "rrg": build_rrg_quadrant_spec(localized_snap["sector_rankings"]),
-            "scissors": build_barbell_scissors_spec(localized_snap["modules"]["barbell"]),
-        }
         return SafeJSONResponse(
             {
                 "scenario": "live",
@@ -273,7 +265,6 @@ def create_app(
                 "active_as_of": active_as_of,
                 "available_dates": sse_dates,
                 "snapshot": localized_snap,
-                "charts": charts,
             }
         )
 
@@ -313,11 +304,6 @@ def create_app(
         sse_dates = [d.strftime("%Y-%m-%d") for d in reversed(act_eng.provider.get_sse_dates())]
         active_as_of = snap_dict.get("as_of_date") or (sse_dates[0] if sse_dates else "")
         localized_snap = localize_snapshot(snap_dict, lang=lang)
-
-        charts = {
-            "rrg": build_rrg_quadrant_spec(localized_snap["sector_rankings"]),
-            "scissors": build_barbell_scissors_spec(localized_snap["modules"]["barbell"]),
-        }
         return SafeJSONResponse(
             {
                 "scenario": scen,
@@ -328,7 +314,6 @@ def create_app(
                 "active_as_of": active_as_of,
                 "available_dates": sse_dates,
                 "snapshot": localized_snap,
-                "charts": charts,
             }
         )
 

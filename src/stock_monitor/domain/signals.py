@@ -97,7 +97,7 @@ class ScoreCard:
         }
 
 
-SNAPSHOT_SCHEMA_VERSION = 13
+SNAPSHOT_SCHEMA_VERSION = 14
 
 
 @dataclass(frozen=True)

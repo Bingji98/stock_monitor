@@ -4,15 +4,14 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "stock_monitor"
-version = "1.0.0"
-description = "Extensible China A-Share Quantitative Market Regime, Tech Offense, Dividend Defense & Barbell Rotation Dashboard"
+version = "2.0.0"
+description = "Extensible China A-Share Quantitative Market Regime, Tech Offense, Dividend Defense & Barbell Rotation Cockpit"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
     "numpy>=1.26.0",
     "pandas>=2.2.0",
     "pyyaml>=6.0",
-    "plotly>=5.18.0",
     "starlette>=0.36.0",
     "uvicorn>=0.27.0",
     "click>=8.1.0",
@@ -20,10 +19,6 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-live = [
-    "akshare>=1.14.0",
-    "duckdb>=1.0.0",
-]
 dev = [
     "pytest>=8.0.0",
 ]
@@ -36,7 +31,7 @@ stock-monitor = "stock_monitor.cli:cli"
 where = ["src"]
 
 [tool.setuptools.package-data]
-stock_monitor = ["web/static/*"]
+stock_monitor = ["web/static/**/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

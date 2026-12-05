@@ -265,18 +265,17 @@ if (tierPolys.length < 6) {{
   throw new Error(`Expected >=6 cap/board share polylines on #index-tier-chart, got ${{tierPolys.length}}`);
 }}
 
-// Stale v11 server fallback: Pareto extracts M1.07 top5 & corr; IndexTier shows clear staleServerNote instead of blank box
-const staleTs = {{ history: {{ dates: snap.turnover_summary.history.dates, all_a_turnover_tn: snap.turnover_summary.history.all_a_turnover_tn }} }};
-const m107 = snap.modules.broad_market.readings.find((r) => r.indicator_id === "M1.07");
-const hostFallbackP = new FakeNode("div");
-renderParetoConcentrationChart(hostFallbackP, staleTs, ctx, {{ m107Reading: m107, schemaVersion: 11 }});
-if (hostFallbackP.queryAll((n) => n.tagName === "polyline").length < 2) {{
-  throw new Error("Expected legacy v11 fallback to extract M1.07 top5 + corr polylines");
+// Empty history series degrade cleanly to WARMUP text without rendering broken SVGs
+const emptyTs = {{ history: {{ dates: snap.turnover_summary.history.dates, all_a_turnover_tn: snap.turnover_summary.history.all_a_turnover_tn }} }};
+const hostEmptyP = new FakeNode("div");
+renderParetoConcentrationChart(hostEmptyP, emptyTs, ctx);
+if (hostEmptyP.queryAll((n) => n.tagName === "svg").length !== 0 || !hostEmptyP.allText().includes(I18N.zh.signals.warmup)) {{
+  throw new Error("Expected empty Pareto history to render WARMUP note cleanly");
 }}
-const hostFallbackT = new FakeNode("div");
-renderIndexTierShareChart(hostFallbackT, staleTs, ctx, {{ schemaVersion: 11 }});
-if (!hostFallbackT.allText().includes("stock_monitor serve")) {{
-  throw new Error("Expected stale v11 Index-Tier host to display actionable server restart note");
+const hostEmptyT = new FakeNode("div");
+renderIndexTierShareChart(hostEmptyT, emptyTs, ctx);
+if (hostEmptyT.queryAll((n) => n.tagName === "svg").length !== 0 || !hostEmptyT.allText().includes(I18N.zh.signals.warmup)) {{
+  throw new Error("Expected empty Index-Tier history to render WARMUP note cleanly");
 }}
 
 // Verify hovering #tech-turnover-chart does NOT repeat static '(拥挤红灯线 38.5%)' text in tooltip rows

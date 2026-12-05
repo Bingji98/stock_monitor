@@ -5,7 +5,7 @@ from stock_monitor.domain.enums import (
     BarbellRole,
     BoardType,
     ExchangeCalendar,
-    RegimeAllocation,
+    MarketRegime,
     SignalState,
 )
 from stock_monitor.domain.market_data import (
@@ -31,8 +31,8 @@ __all__ = [
     "ChecklistRuleResult",
     "ExchangeCalendar",
     "IndicatorReading",
+    "MarketRegime",
     "PriceLimitFlags",
-    "RegimeAllocation",
     "ScoreCard",
     "SignalState",
     "board_limit_pct",

@@ -44,41 +44,50 @@
 stock_monitor/
 ├── config/
 │   ├── settings.yaml              # Lookback windows, thresholds & default live source config
-│   └── universe.yaml              # Core benchmarks, offense/defense baskets & initial watchlist
+│   ├── indicators.yaml            # Indicator metadata & parameter registry
+│   └── universe.yaml              # Core benchmarks, 7 tech tracks / dividend baskets & initial watchlist
 ├── src/stock_monitor/
-│   ├── domain/                    # Domain entities, enums, board limit rules & signal models
-│   ├── operators/                 # Pure vectorized math operators (breadth, derivatives, RSRS, LLT, RRG)
+│   ├── domain/                    # Domain DTOs, MarketRegime enum, unit_registry, constituent_panels & contract validator
+│   ├── operators/                 # Pure vectorized math operators (breadth, derivatives, RSRS, LLT, RRG, causal pct)
+│   ├── factors/                   # Basket, Equity, Liquidity pipelines & composite scoring
 │   ├── data/
-│   │   ├── sqlite_store.py        # SQLite WAL persistence, snapshot metadata & breakpoint queries
+│   │   ├── sqlite_store.py        # Clean V2 SQLite WAL persistence (physically isolated live vs demo DBs)
 │   │   ├── provider.py            # Canonical MarketDataProvider, BasketSynthesizer & UTC causal alignment
 │   │   └── sources/
-│   │       ├── live_source.py     # Concurrent live ingestion + Smart TTL/off-hours cache + MAX(trade_date) resume
-│   │       └── demo_source.py     # Offline stress-test scenario generator for CLI verification
+│   │       ├── live_source.py             # Concurrent multi-source live ingestion facade
+│   │       ├── live_calendar_policy.py    # 30s intraday TTL / off-hours cache & incremental window policy
+│   │       ├── live_breadth_backfill.py   # Full ~5,200 A-share breadth, Pareto Top 1%/5%/10%/Bottom 50% & 40D corr backfill
+│   │       ├── live_margin_sync.py        # Live All-A snapshot, 120-stock stratified daily breadth & margin sync
+│   │       ├── live_macro_sector_sync.py  # Broad ETF shares, 4x16 TMT breadth & macro/offshore feeds
+│   │       ├── live_derivatives_sync.py   # CFFEX futures/options, SSE ETF options & commodity futures
+│   │       └── demo_source.py             # Offline stress-test scenario generator
 │   ├── modules/                   # Evaluators for Modules 1–5
-│   ├── catalog/                   # ★ Single-source-of-truth Bilingual Indicator Encyclopedia
-│   │   ├── schema.py              # Typed doc specs, signal playbooks & live YAML threshold interpolation
-│   │   ├── entries_m1_m2.py       # Bilingual formulas & intuition for Modules 1–2
-│   │   └── entries_m3_m6.py       # Bilingual formulas & intuition for Modules 3–6 & Checklist rules
+│   ├── catalog/                   # ★ Single-source-of-truth Bilingual Indicator Encyclopedia (entries_m1..entries_m5_m6)
 │   ├── engine/runner.py           # DashboardEngine snapshot orchestrator
-│   ├── i18n.py                    # Backend EN/ZH localization engine (derived from catalog)
+│   ├── i18n.py                    # Backend EN/ZH localization engine (derived from catalog & unit_registry)
 │   └── web/
 │       ├── app.py                 # Starlette ASGI REST API (/guide & /api/v1/catalog)
 │       └── static/
-│           ├── index.html         # Responsive Quant Cockpit shell with #anchor deep-links
-│           ├── guide.html         # ★ Bilingual Indicator Encyclopedia & Formula Guide (/guide)
-│           ├── styles.css         # Dark terminal styling & GPU-composited tooltip classes
-│           └── js/                # ★ Modular ES-Module Frontend
-│               ├── dom.js         # XSS-safe DOM/SVG builders & session-date resolvers
-│               ├── lang.js        # Shared cross-page / cross-tab ZH|EN language state bus
-│               ├── i18n.js        # Bilingual UI, chart & encyclopedia dictionary
-│               ├── chart_engine.js        # ★ Two-stage interactive SVG framework (Draw + Interact)
+│           ├── index.html         # Responsive Quant Cockpit shell (6 Hero Panels + 39 Orthogonal Matrix Cards)
+│           ├── guide.html         # Bilingual Indicator Encyclopedia & Formula Guide (/guide)
+│           ├── styles.css         # Core dark terminal layout & component styling
+│           ├── styles_charts.css  # Interactive SVG charts, zoom modal & encyclopedia styling
+│           └── js/                # ★ Zero-Dependency ES-Module Frontend
+│               ├── dom.js & lang.js        # XSS-safe DOM/SVG builders & cross-tab ZH|EN bus
+│               ├── i18n.js & guide_i18n.js # Separated cockpit & encyclopedia bilingual dictionaries
+│               ├── axis_scale.js           # Semantic Y-axis ticks & reference line engine
+│               ├── chart_engine.js & chart_modal.js # Two-stage 60fps SVG engine & fullscreen zoom modal
+│               ├── hero_panel.js           # Top regime banner & dual-row liquidity strip renderer
 │               ├── charts/
-│               │   ├── rrg_chart.js       # 2D multi-trajectory JdK RRG module
-│               │   ├── time_series_chart.js # Reusable 1D time-series & Barbell Scissors module
-│               │   └── sparkline_chart.js # Interactive mini-sparkline module for all 40 indicators
+│               │   ├── turnover_chart.js      # All-A Turnover MAs & Tech/Broad-Tech Share Corridor
+│               │   ├── concentration_chart.js # All-A Pareto Siphon & Cap-Tier / Growth Board Share
+│               │   ├── rrg_chart.js           # 2D multi-trajectory JdK RRG module
+│               │   ├── scissors_chart.js      # Multi-horizon Barbell Return Scissors module
+│               │   ├── indicator_chart.js     # 39-card multi-series renderer & modal stage
+│               │   └── curve_readout.js       # 5-column per-curve telemetry breakdown table
 │               ├── guide.js       # Encyclopedia search, polarity filter & hash highlight controller
 │               └── main.js        # State coordinator, API client & panel renderers
-└── tests/                         # Unit & end-to-end integration tests (>92% statement coverage)
+└── tests/                         # Unit & integration tests (including V2 zero-legacy architecture gate, >90% coverage)
 ```
 
 > **Adding New Interactive Charts**: Create a module under `src/stock_monitor/web/static/js/charts/` calling `mountInteractiveChart(host, { draw, hitTest, describeHit })`. Stage 1 (`draw`) renders static SVG primitives; Stage 2 (`hitTest` + `describeHit`) automatically gains 60fps `requestAnimationFrame` hover tracking, viewport-aware edge-flipping tooltips, click-to-pin locking, and instant `mouseleave` reset.

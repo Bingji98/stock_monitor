@@ -246,7 +246,7 @@ globalThis.document = {{
 
 const {{ computeSemanticAxis }} = await import({json.dumps((js_dir / "axis_scale.js").as_uri())});
 const {{ I18N }} = await import({json.dumps((js_dir / "i18n.js").as_uri())});
-const {{ renderInteractiveSparkline }} = await import({json.dumps((js_dir / "charts" / "sparkline_chart.js").as_uri())});
+const {{ renderIndicatorCard }} = await import({json.dumps((js_dir / "charts" / "indicator_chart.js").as_uri())});
 const {{ ensureChartModal }} = await import({json.dumps((js_dir / "chart_modal.js").as_uri())});
 
 // 1. Semantic Y-axis rules
@@ -280,7 +280,7 @@ const m103 = {{
   }},
 }};
 const ctx = {{ L: I18N.zh, lang: "zh", lookbackWin: 30, availableDates: dates, selectedAsOf: dates[29] }};
-const cardChart = renderInteractiveSparkline(m103, m103.extra.history_values, ctx, dates);
+const cardChart = renderIndicatorCard(m103, ctx);
 
 // Data polylines in dataLayer (excluding hidden overlay activePath): check class="series-curve"
 const curvesAll = cardChart.findAllByClass("series-curve");
@@ -342,7 +342,7 @@ const m215 = {{
     ],
   }},
 }};
-const c215 = renderInteractiveSparkline(m215, m215.extra.history_values, ctx, dates);
+const c215 = renderIndicatorCard(m215, ctx);
 for (const poly of c215.findAllByClass("series-curve")) {{
   const ys = (poly.getAttribute("points") || "").split(" ").map((p) => Number(p.split(",")[1]));
   if (ys.some((y) => y < 0 || y > 96)) throw new Error("M2.15 [All] clipped off-canvas: " + ys.join(","));
@@ -369,7 +369,7 @@ const m534 = {{
     }})),
   }},
 }};
-const c534 = renderInteractiveSparkline(m534, m534.extra.history_values, ctx, dates);
+const c534 = renderIndicatorCard(m534, ctx);
 const svg534 = c534.findAllByTag("svg")[0];
 svg534.dispatch("mousemove", {{ clientX: 250, clientY: 45 }});
 while (rafQueue.length) rafQueue.shift()();

@@ -9,7 +9,7 @@ from stock_monitor.data.provider import MarketDataProvider
 from stock_monitor.data.sources.demo_source import DemoScenarioSource
 from stock_monitor.data.sqlite_store import SQLiteStore
 from stock_monitor.data.universe_store import UniverseStore
-from stock_monitor.domain.enums import RegimeAllocation, SignalState
+from stock_monitor.domain.enums import MarketRegime, SignalState
 from stock_monitor.engine.runner import DashboardEngine
 
 
@@ -68,5 +68,5 @@ def test_dividend_crowded_trap_triggers_exit_checklist_and_coal_oil_guard(tmp_pa
 
 def test_double_kill_crisis_forces_systemic_cash_defense(tmp_path: Path) -> None:
     snap = _run_scenario(tmp_path, "double_kill_crisis")
-    assert snap.recommended_regime == RegimeAllocation.SYSTEMIC_CASH_DEFENSE
+    assert snap.recommended_regime == MarketRegime.SYSTEMIC_CASH_DEFENSE
     assert snap.trigger_summary["master_signal"] == SignalState.BEARISH_EXIT.value

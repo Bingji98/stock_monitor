@@ -13,7 +13,7 @@ def test_indicator_hover_tooltip_shows_curve_name_and_snaps_to_hovered_curve() -
     """Hovering solo-selected or multi-curve charts must show the curve's own name & color, not the parent indicator header."""
     node_script = r"""
 import { renderIndicatorStage } from "./src/stock_monitor/web/static/js/charts/indicator_chart.js";
-import { renderScissorsChart } from "./src/stock_monitor/web/static/js/charts/time_series_chart.js";
+import { renderScissorsChart } from "./src/stock_monitor/web/static/js/charts/scissors_chart.js";
 import { I18N } from "./src/stock_monitor/web/static/js/i18n.js";
 
 class FakeClassList {
@@ -226,7 +226,14 @@ renderScissorsChart(hostSc, {
     indicator_id: "M5.31",
     name: "科技减红利 20日 / 60日 收益率剪刀差",
     percentile_3y: 64,
-    extra: { history_dates: dates, history_values: [2.1, 3.8, 4.5] },
+    extra: {
+      history_dates: dates,
+      history_values: [2.1, 3.8, 4.5],
+      series_list: [
+        { key: "sp20", label: "泛科技20D剪刀差", color: "#f59e0b", values: [2.1, 3.8, 4.5], percentile_3y: 64 },
+        { key: "sp60", label: "泛科技60D剪刀差", color: "#38bdf8", values: [-2.0, -1.2, -0.6], percentile_3y: 42 },
+      ],
+    },
   }],
 }, ctx);
 const svgSc = hostSc.queryAll((n) => n.tagName === "svg")[0];

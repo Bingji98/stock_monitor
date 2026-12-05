@@ -12,7 +12,7 @@ from stock_monitor.domain.enums import (
     BarbellRole,
     BoardType,
     ExchangeCalendar,
-    RegimeAllocation,
+    MarketRegime,
     SignalState,
 )
 from stock_monitor.domain.market_data import evaluate_price_limit_flags, infer_board_type
@@ -149,7 +149,7 @@ def test_warmup_scorecard_and_reading_representation() -> None:
         summary="Warmup period",
     )
     assert card.is_warmup is True
-    assert RegimeAllocation.TECH_OFFENSE.value == "tech_offense"
+    assert MarketRegime.TECH_OFFENSE.value == "tech_offense"
 
 
 def test_load_app_config_from_workspace_yaml() -> None:

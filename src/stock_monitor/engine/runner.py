@@ -7,7 +7,6 @@ from typing import Any
 
 from stock_monitor.config import AppConfig
 from stock_monitor.data.provider import MarketDataProvider
-from stock_monitor.data.sources.akshare_source import AKShareSource
 from stock_monitor.data.sources.demo_source import DEMO_SCENARIOS, DemoScenarioSource
 from stock_monitor.data.sources.live_source import LiveMarketSource
 from stock_monitor.data.sqlite_store import SQLiteStore
@@ -69,10 +68,6 @@ class DashboardEngine:
         )
         snap = self.compute_snapshot(scenario="live")
         return snap, telemetry
-
-    def sync_live_and_compute(self, start_date: str = "20230101") -> BarbellCockpitSnapshot:
-        snap, _telemetry = self.sync_realtime_and_compute(fast_incremental=False)
-        return snap
 
     def backfill_full_breadth_and_compute(
         self,

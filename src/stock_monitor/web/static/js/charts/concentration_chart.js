@@ -150,28 +150,11 @@ export function renderParetoConcentrationChart(host, turnoverSummary, ctx, opts 
     { key: "top1", label: L.concLegTop1 || (isEn ? "Top 1%" : "前1%龙头"), color: "#f43f5e", dash: "none", width: "1.85", values: sliceNullable(hist.top1_conc_pct, cut, n) },
     { key: "bot50", label: L.concLegBot50 || (isEn ? "Bottom 50%" : "后50%长尾"), color: "#10b981", dash: "none", width: "1.8", values: sliceNullable(hist.bottom50_conc_pct, cut, n) },
   ];
-  let corrValues = sliceNullable(hist.pairwise_corr, cut, n);
-
-  // Fallback extraction from M1.07 reading when backend server is still running an older (<v13) in-memory snapshot
-  if (!topTraces[1].values.some(isValidNum) && opts.m107Reading && opts.m107Reading.extra) {
-    const mEx = opts.m107Reading.extra;
-    const mDates = mEx.history_dates || [];
-    const sList = mEx.series_list || [];
-    const mapTrace = (keyName) => {
-      const tr = sList.find((s) => s.key === keyName);
-      if (!tr || !Array.isArray(tr.values) || mDates.length !== tr.values.length) return null;
-      const byDt = new Map(mDates.map((d, i) => [d, tr.values[i]]));
-      return dates.map((d) => (isValidNum(byDt.get(d)) ? Number(byDt.get(d)) : null));
-    };
-    const fbTop5 = mapTrace("top5");
-    const fbCorr = mapTrace("corr");
-    if (fbTop5) topTraces[1].values = fbTop5;
-    if (fbCorr) corrValues = fbCorr;
-  }
+  const corrValues = sliceNullable(hist.pairwise_corr, cut, n);
 
   const anyData = topTraces.some((t) => t.values.some(isValidNum)) || corrValues.some(isValidNum);
   if (!anyData) {
-    host.appendChild(el("p", "muted-meta", L.staleServerNote || L.signals.warmup));
+    host.appendChild(el("p", "muted-meta", L.signals.warmup));
     return;
   }
 
@@ -374,12 +357,6 @@ export function renderIndexTierShareChart(host, turnoverSummary, ctx, opts = {})
   const plotW = W - padL - padR;
   const plotH = H - padT - padB;
 
-  let starShareVals = sliceNullable(hist.star50_share_pct, cut, n);
-  if (!starShareVals.some(isValidNum) && Array.isArray(hist.star50_turnover_yi)) {
-    const starYi = sliceNullable(hist.star50_turnover_yi, cut, n);
-    starShareVals = starYi.map((v, idx) => (isValidNum(v) && isValidNum(allATn[idx]) && allATn[idx] > 0 ? Number((v / (allATn[idx] * 100.0)).toFixed(2)) : null));
-  }
-
   const traces = [
     { key: "micro", label: L.tierLegMicro || (isEn ? "Micro-Cap" : "微盘及2000+"), color: "#fb7185", dash: "none", width: "2.2", values: sliceNullable(hist.micro_cap_share_pct, cut, n) },
     { key: "csi300", label: L.tierLeg300 || (isEn ? "CSI 300" : "沪深300"), color: "#38bdf8", dash: "none", width: "2.15", values: sliceNullable(hist.csi300_share_pct, cut, n) },
@@ -387,13 +364,13 @@ export function renderIndexTierShareChart(host, turnoverSummary, ctx, opts = {})
     { key: "csi500", label: L.tierLeg500 || (isEn ? "CSI 500" : "中证500"), color: "#10b981", dash: "none", width: "1.8", values: sliceNullable(hist.csi500_share_pct, cut, n) },
     { key: "sse50", label: L.tierLeg50 || (isEn ? "SSE 50" : "上证50"), color: "#f59e0b", dash: "4,3", width: "1.6", values: sliceNullable(hist.sse50_share_pct, cut, n) },
     { key: "chinext", label: L.tierLegChiNext || (isEn ? "ChiNext" : "创业板指"), color: "#22d3ee", dash: "none", width: "1.7", values: sliceNullable(hist.chinext_share_pct, cut, n) },
-    { key: "star50", label: L.tierLegStar50 || (isEn ? "STAR 50" : "科创50"), color: "#c084fc", dash: "3,2", width: "1.65", values: starShareVals },
+    { key: "star50", label: L.tierLegStar50 || (isEn ? "STAR 50" : "科创50"), color: "#c084fc", dash: "3,2", width: "1.65", values: sliceNullable(hist.star50_share_pct, cut, n) },
     { key: "bse50", label: L.tierLegBse50 || (isEn ? "BSE 50" : "北证50"), color: "#f97316", dash: "none", width: "1.65", decimals: 2, values: sliceNullable(hist.bse50_share_pct, cut, n) },
   ];
 
   const hasAnyTier = traces.some((t) => t.values.some(isValidNum));
-  if (!hasAnyTier || (opts.schemaVersion && opts.schemaVersion < 13 && !traces[1].values.some(isValidNum))) {
-    host.appendChild(el("p", "muted-meta", L.staleServerNote || L.signals.warmup));
+  if (!hasAnyTier) {
+    host.appendChild(el("p", "muted-meta", L.signals.warmup));
     return;
   }
 

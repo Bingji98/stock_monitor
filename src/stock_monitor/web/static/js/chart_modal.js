@@ -13,6 +13,7 @@ const WINDOW_CHOICES = [7, 30, 90, 180, 250, 750];
 let modalRefs = null;
 let keyBound = false;
 let activeRenderFn = null;
+let activeCloseFn = null;
 let isMaximized = false;
 
 export function computeModalCanvasDims(maximized = false, stageEl = null) {
@@ -42,7 +43,9 @@ export function computeModalCanvasDims(maximized = false, stageEl = null) {
 
 export function closeChartModal() {
   if (!modalRefs) return;
+  const closeCb = activeCloseFn;
   activeRenderFn = null;
+  activeCloseFn = null;
   modalRefs.root.hidden = true;
   modalRefs.root.classList.remove("open", "maximized");
   isMaximized = false;
@@ -52,6 +55,9 @@ export function closeChartModal() {
   }
   if (typeof document !== "undefined" && document.fullscreenElement && typeof document.exitFullscreen === "function") {
     document.exitFullscreen().catch(() => {});
+  }
+  if (typeof closeCb === "function") {
+    closeCb();
   }
 }
 
@@ -150,10 +156,12 @@ export function openChartModal(opts) {
     initialWin = 30,
     showWindowSelector = true,
     L = {},
+    onClose = null,
     renderBody,
   } = opts;
 
   const refs = ensureChartModal(L);
+  activeCloseFn = typeof onClose === "function" ? onClose : null;
   let modalWin = Number(initialWin) || 30;
   refs.titleEl.textContent = title || "";
   refs.subEl.textContent = typeof getSubtitle === "function" ? getSubtitle(modalWin) : (subtitle || "");

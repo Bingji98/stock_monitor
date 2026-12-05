@@ -11,20 +11,6 @@ import { el, fmtNum, fmtSigned, resolveSessionDate, svgEl } from "../dom.js";
 const allALegendHidden = new Set();
 const techLegendHidden = new Set();
 
-function sliceSeriesOrFallback(arr, fallbackArr, cut) {
-  const src = arr && arr.length ? arr : fallbackArr || [];
-  return src.slice(cut);
-}
-
-function computeRollingMeanFallback(vals, winLen) {
-  return vals.map((_, idx) => {
-    const start = Math.max(0, idx - winLen + 1);
-    const sub = vals.slice(start, idx + 1).filter((v) => Number.isFinite(Number(v)));
-    if (!sub.length) return 0;
-    return sub.reduce((a, b) => a + Number(b), 0) / sub.length;
-  });
-}
-
 function sliceLiquidityWindow(turnoverSummary, lookbackWin) {
   const hist = (turnoverSummary && turnoverSummary.history) || {};
   const dates = hist.dates || [];
@@ -32,34 +18,21 @@ function sliceLiquidityWindow(turnoverSummary, lookbackWin) {
   const n = Math.min(dates.length, Math.max(2, Number(lookbackWin) || 30));
   const cut = dates.length - n;
 
-  const fullAllA = hist.all_a_turnover_tn || [];
-  const fullMa20 = hist.all_a_ma20_tn && hist.all_a_ma20_tn.length ? hist.all_a_ma20_tn : computeRollingMeanFallback(fullAllA, 20);
-  const fullMa5 = hist.all_a_ma5_tn && hist.all_a_ma5_tn.length ? hist.all_a_ma5_tn : computeRollingMeanFallback(fullAllA, 5);
-  const fullMa60 = hist.all_a_ma60_tn && hist.all_a_ma60_tn.length ? hist.all_a_ma60_tn : computeRollingMeanFallback(fullAllA, 60);
-
-  const fullTechYi = hist.tech_turnover_yi || [];
-  const fullTechMa20 = hist.tech_ma20_yi && hist.tech_ma20_yi.length ? hist.tech_ma20_yi : computeRollingMeanFallback(fullTechYi, 20);
-  const fullTechMa60 = hist.tech_ma60_yi && hist.tech_ma60_yi.length ? hist.tech_ma60_yi : computeRollingMeanFallback(fullTechYi, 60);
-
-  const fullShare = hist.tmt_share_pct || [];
-  const fullShareMa20 = hist.tmt_share_ma20_pct && hist.tmt_share_ma20_pct.length ? hist.tmt_share_ma20_pct : computeRollingMeanFallback(fullShare, 20);
-  const fullShareMa60 = hist.tmt_share_ma60_pct && hist.tmt_share_ma60_pct.length ? hist.tmt_share_ma60_pct : computeRollingMeanFallback(fullShare, 60);
-
   return {
     n,
     isIntradayProjected: Boolean(turnoverSummary && turnoverSummary.is_intraday_projected),
     dates: dates.slice(cut),
-    allATn: fullAllA.slice(cut),
-    allAMa5Tn: sliceSeriesOrFallback(fullMa5, fullMa20, cut),
-    allAMa20Tn: fullMa20.slice(cut),
-    allAMa60Tn: sliceSeriesOrFallback(fullMa60, fullMa20, cut),
-    techYi: fullTechYi.slice(cut),
-    techMa20Yi: fullTechMa20.slice(cut),
-    techMa60Yi: sliceSeriesOrFallback(fullTechMa60, fullTechMa20, cut),
-    tmtSharePct: fullShare.slice(cut),
-    tmtShareMa20Pct: sliceSeriesOrFallback(fullShareMa20, fullShare, cut),
-    tmtShareMa60Pct: sliceSeriesOrFallback(fullShareMa60, fullShare, cut),
-    broadTechSharePct: sliceSeriesOrFallback(hist.broad_tech_share_pct, fullShare, cut),
+    allATn: (hist.all_a_turnover_tn || []).slice(cut),
+    allAMa5Tn: (hist.all_a_ma5_tn || []).slice(cut),
+    allAMa20Tn: (hist.all_a_ma20_tn || []).slice(cut),
+    allAMa60Tn: (hist.all_a_ma60_tn || []).slice(cut),
+    techYi: (hist.tech_turnover_yi || []).slice(cut),
+    techMa20Yi: (hist.tech_ma20_yi || []).slice(cut),
+    techMa60Yi: (hist.tech_ma60_yi || []).slice(cut),
+    tmtSharePct: (hist.tmt_share_pct || []).slice(cut),
+    tmtShareMa20Pct: (hist.tmt_share_ma20_pct || []).slice(cut),
+    tmtShareMa60Pct: (hist.tmt_share_ma60_pct || []).slice(cut),
+    broadTechSharePct: (hist.broad_tech_share_pct || []).slice(cut),
     star50Yi: (hist.star50_turnover_yi || []).slice(cut),
     redLinePct: Number(hist.tmt_red_line_pct || 38.5),
     iceLinePct: Number(hist.tmt_ice_line_pct || 18.0),
@@ -440,8 +413,10 @@ export function renderTechTurnoverChart(host, turnoverSummary, ctx, opts = {}) {
         const techMa60Pts = win.techMa60Yi.map((v, i) => `${sx(i).toFixed(1)},${syAmt(v).toFixed(1)}`).join(" ");
         dataLayer.appendChild(svgEl("polyline", { points: techMa60Pts, fill: "none", stroke: "#fb7185", "stroke-width": "1.4", "stroke-dasharray": "5,3" }));
       }
-      const techMaPts = win.techMa20Yi.map((v, i) => `${sx(i).toFixed(1)},${syAmt(v).toFixed(1)}`).join(" ");
-      dataLayer.appendChild(svgEl("polyline", { points: techMaPts, fill: "none", stroke: "#f59e0b", "stroke-width": "1.8" }));
+      if (win.techMa20Yi.length === n) {
+        const techMaPts = win.techMa20Yi.map((v, i) => `${sx(i).toFixed(1)},${syAmt(v).toFixed(1)}`).join(" ");
+        dataLayer.appendChild(svgEl("polyline", { points: techMaPts, fill: "none", stroke: "#f59e0b", "stroke-width": "1.8" }));
+      }
 
       const tickIndices = n >= 3 ? [0, Math.floor((n - 1) / 2), n - 1] : [0, n - 1];
       tickIndices.forEach((idx) => {

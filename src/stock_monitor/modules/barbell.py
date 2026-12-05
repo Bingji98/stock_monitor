@@ -9,7 +9,7 @@ import pandas as pd
 from stock_monitor.config import AppConfig
 from stock_monitor.data.provider import MarketDataProvider
 from stock_monitor.domain.chart_spec import get_indicator_axis_spec
-from stock_monitor.domain.enums import RegimeAllocation, SignalState
+from stock_monitor.domain.enums import MarketRegime, SignalState
 from stock_monitor.domain.signals import IndicatorReading, ScoreCard
 from stock_monitor.factors.scoring import build_indicator_reading, reconstruct_module_score_series
 from stock_monitor.operators.microstructure import compute_realized_vol_ann
@@ -188,34 +188,34 @@ def evaluate_barbell_module(
     trig_ids = [c.rule_id for c in div_card.checklist if c.triggered]
 
     if is_double_kill or sys_env <= th["systemic_cash_floor_score"]:
-        regime = RegimeAllocation.SYSTEMIC_CASH_DEFENSE
+        regime = MarketRegime.SYSTEMIC_CASH_DEFENSE
         headline = (
             f"Systemic Stress Triggered: Stock-Bond Double-Kill={is_double_kill}, "
             f"Macro/Smart-Money Env Score={sys_env:.1f}"
         )
         m_state = SignalState.BEARISH_EXIT
     elif tmt_overcrowded and div_exit:
-        regime = RegimeAllocation.DUAL_OVERHEAT_DEFENSE
+        regime = MarketRegime.DUAL_OVERHEAT_DEFENSE
         headline = (
             "Dual-Leg Alert Triggered: Both TMT Crowding Red Alert and Dividend Exit Checklist Active"
         )
         m_state = SignalState.WARNING
     elif tmt_overcrowded or (d_sc >= th["defense_tilt_score"] and (d_sc - t_sc >= 10.0) and not div_exit):
-        regime = RegimeAllocation.DIVIDEND_DEFENSE
+        regime = MarketRegime.DIVIDEND_DEFENSE
         headline = (
             f"Dividend Relative Strength State: Dividend Score {d_sc:.1f} vs Tech {t_sc:.1f} "
             f"(TMT Crowded={tmt_overcrowded})"
         )
         m_state = SignalState.WARNING if tmt_overcrowded else SignalState.BULLISH_ENTRY
     elif div_exit or (t_sc >= th["offense_tilt_score"] and (t_sc - d_sc >= 10.0) and not tmt_overcrowded):
-        regime = RegimeAllocation.TECH_OFFENSE
+        regime = MarketRegime.TECH_OFFENSE
         headline = (
             f"Hard Tech Relative Strength State: Tech Score {t_sc:.1f} vs Dividend {d_sc:.1f} "
             f"(Div Exit Triggered={div_exit})"
         )
         m_state = SignalState.BULLISH_ENTRY
     else:
-        regime = RegimeAllocation.BALANCED_BARBELL
+        regime = MarketRegime.BALANCED_BARBELL
         headline = (
             f"Neutral Equilibrium State: Tech {t_sc:.1f} vs Dividend {d_sc:.1f} "
             f"(Macro/Smart Env {sys_env:.1f}; No Extreme Exit Alerts)"

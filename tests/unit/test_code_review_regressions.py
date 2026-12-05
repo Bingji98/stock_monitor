@@ -20,75 +20,40 @@ from stock_monitor.engine.runner import DashboardEngine
 from stock_monitor.web.app import create_app
 
 
-def test_cr1_legacy_sqlite_notnull_migration(tmp_path: Path) -> None:
-    """CR1 (HIGH): Upgrading a legacy `NOT NULL` SQLite DB must rebuild nullable columns cleanly."""
-    db_path = tmp_path / "legacy.db"
-    with sqlite3.connect(str(db_path)) as conn:
-        conn.executescript(
-            """
-            CREATE TABLE market_breadth_daily (
-                trade_date TEXT PRIMARY KEY,
-                adv_count INTEGER NOT NULL,
-                dec_count INTEGER NOT NULL,
-                total_count INTEGER NOT NULL,
-                ma20_pct REAL NOT NULL,
-                ma60_pct REAL NOT NULL,
-                ma200_pct REAL NOT NULL,
-                nh60_nl60_pct REAL NOT NULL,
-                nh250_nl250_pct REAL NOT NULL,
-                trin REAL NOT NULL,
-                log_trin REAL NOT NULL,
-                trin_ma10 REAL NOT NULL,
-                free_float_turnover_pct REAL NOT NULL,
-                amihud_illiq REAL NOT NULL,
-                top5_conc_pct REAL NOT NULL,
-                pairwise_corr REAL NOT NULL,
-                margin_buy_ratio_pct REAL NOT NULL,
-                broad_etf_net_flow_yi REAL NOT NULL,
-                limit_up_count INTEGER NOT NULL,
-                limit_down_count INTEGER NOT NULL,
-                broken_limit_rate_pct REAL,
-                prev_limit_up_prem_pct REAL NOT NULL
-            );
-            INSERT INTO market_breadth_daily VALUES (
-                '2026-11-28', 2500, 2400, 5100, 52.0, 50.0, 48.0, 1.2, 0.8,
-                0.98, -0.02, 0.99, 2.3, 0.04, 24.5, 0.31, 9.2, 5.0, 65, 8, 22.0, 1.8
-            );
-            CREATE TABLE futures_daily (
-                symbol TEXT NOT NULL,
-                trade_date TEXT NOT NULL,
-                spot_price REAL NOT NULL,
-                front_price REAL NOT NULL,
-                front_dte INTEGER NOT NULL,
-                far_price REAL NOT NULL,
-                far_dte INTEGER NOT NULL,
-                expected_div_pts REAL NOT NULL DEFAULT 0.0,
-                volume REAL NOT NULL DEFAULT 0.0,
-                total_oi REAL NOT NULL DEFAULT 0.0,
-                top20_long REAL NOT NULL DEFAULT 0.0,
-                top20_short REAL NOT NULL DEFAULT 0.0,
-                near_higher_than_far INTEGER NOT NULL DEFAULT 0,
-                PRIMARY KEY (symbol, trade_date)
-            );
-            CREATE TABLE options_daily (
-                underlying TEXT NOT NULL,
-                trade_date TEXT NOT NULL,
-                ivix REAL NOT NULL,
-                volume_pcr REAL NOT NULL,
-                oi_pcr REAL NOT NULL,
-                skew_25d REAL NOT NULL,
-                PRIMARY KEY (underlying, trade_date)
-            );
-            """
-        )
-
+def test_cr1_canonical_sqlite_nullable_schema(tmp_path: Path) -> None:
+    """CR1 (HIGH): Canonical V2 SQLite schema stores unobserved fields as NULL rather than coercing to 0.0."""
+    db_path = tmp_path / "canonical_v2.db"
     store = SQLiteStore(db_path)
     store.init_schema()
 
-    # Insert nullable unobserved rows — must NOT raise IntegrityError or coerce NULL to 0.0
     store.upsert_market_breadth(
         pd.DataFrame(
             [
+                {
+                    "trade_date": "2026-11-28",
+                    "adv_count": 2500,
+                    "dec_count": 2400,
+                    "total_count": 5100,
+                    "ma20_pct": 52.0,
+                    "ma60_pct": 50.0,
+                    "ma200_pct": 48.0,
+                    "nh60_nl60_pct": 1.2,
+                    "nh250_nl250_pct": 0.8,
+                    "trin": 0.98,
+                    "log_trin": -0.02,
+                    "trin_ma10": 0.99,
+                    "free_float_turnover_pct": 2.3,
+                    "amihud_illiq": 0.04,
+                    "top5_conc_pct": 24.5,
+                    "pairwise_corr": 0.31,
+                    "margin_buy_ratio_pct": 9.2,
+                    "broad_etf_net_flow_yi": 5.0,
+                    "limit_up_count": 65,
+                    "limit_down_count": 8,
+                    "broken_limit_rate_pct": 22.0,
+                    "prev_limit_up_prem_pct": 1.8,
+                    "breadth_source": "full_all_a",
+                },
                 {
                     "trade_date": "2026-12-01",
                     "adv_count": 2600,
@@ -113,8 +78,8 @@ def test_cr1_legacy_sqlite_notnull_migration(tmp_path: Path) -> None:
                     "limit_down_count": np.nan,
                     "broken_limit_rate_pct": np.nan,
                     "prev_limit_up_prem_pct": np.nan,
-                    "breadth_source": "sample_72",
-                }
+                    "breadth_source": "stratified_120",
+                },
             ]
         )
     )

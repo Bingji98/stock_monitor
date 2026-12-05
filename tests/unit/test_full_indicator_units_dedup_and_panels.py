@@ -177,7 +177,7 @@ def test_big_chart_curve_migration_and_matrix_deduplication(tmp_path: Path) -> N
 import {{ I18N }} from "./src/stock_monitor/web/static/js/i18n.js";
 import {{ formatAxisTick }} from "./src/stock_monitor/web/static/js/axis_scale.js";
 import {{ renderAllATurnoverChart, renderTechTurnoverChart }} from "./src/stock_monitor/web/static/js/charts/turnover_chart.js";
-import {{ renderScissorsChart }} from "./src/stock_monitor/web/static/js/charts/time_series_chart.js";
+import {{ renderScissorsChart }} from "./src/stock_monitor/web/static/js/charts/scissors_chart.js";
 import {{ filterMatrixReadings }} from "./src/stock_monitor/web/static/js/dom.js";
 
 class FakeNode {{
@@ -261,8 +261,8 @@ if (formatAxisTick(50, "100M") !== "50.0") {{
 }}
 const hostEmptySc = new FakeNode("div");
 renderScissorsChart(hostEmptySc, {{ readings: [{{ indicator_id: "M5.31", extra: {{ series_list: [{{ key: "a", values: [] }}, {{ key: "b", values: [] }}] }} }}] }}, ctx);
-if (hostEmptySc.children.length !== 0) {{
-  throw new Error("Expected empty multi-series M5.31 to safely clear host without crash");
+if (hostEmptySc.queryAll((n) => n.tagName === "svg").length !== 0) {{
+  throw new Error("Expected empty multi-series M5.31 to safely show warmup text without broken SVG");
 }}
 console.log("DEDUP_AND_MIGRATION_OK");
 """

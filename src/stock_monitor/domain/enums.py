@@ -58,7 +58,3 @@ class MarketRegime(str, Enum):
     BALANCED_BARBELL = "balanced_barbell"            # Neutral equilibrium across legs
     DUAL_OVERHEAT_DEFENSE = "dual_overheat_defense"  # Both TMT red crowding & Dividend exit active
     SYSTEMIC_CASH_DEFENSE = "cash_defense"           # Systemic stock-bond co-drawdown / macro stress
-
-
-# Backwards-compatible alias for external callers & tests
-RegimeAllocation = MarketRegime

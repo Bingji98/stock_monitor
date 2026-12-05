@@ -53,7 +53,7 @@ def test_backfill_full_market_breadth_computes_exact_top5_and_preserves_across_s
                     "margin_buy_ratio_pct": 9.8,
                     "margin_net_buy_yi": 25.0,
                     "broad_etf_net_flow_yi": 6.5,
-                    "breadth_source": "live_all_a" if dt == dates[-1] else "sample_72",
+                    "breadth_source": "live_all_a" if dt == dates[-1] else "stratified_120",
                 }
                 for dt in dates
             ]

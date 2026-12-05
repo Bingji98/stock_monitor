@@ -22,7 +22,6 @@ from stock_monitor.i18n import ASSET_NAMES_ZH
 from stock_monitor.modules.barbell import evaluate_barbell_module
 from stock_monitor.modules.dividend_defense import evaluate_dividend_defense_module
 from stock_monitor.modules.tech_offense import evaluate_tech_offense_module
-from stock_monitor.web.charts import build_barbell_scissors_spec
 
 
 def _config_dir() -> Path:
@@ -290,9 +289,8 @@ def test_d7_paired_history_dates_and_strict_751_bar_gate_for_750d(tmp_path: Path
         tech_meta={"tech_composite_close": tech_c},
         div_meta={"div_close": div_c},
     )
-    spec = build_barbell_scissors_spec(bb_card.to_dict())
-    trace = spec["data"][0]
-    assert len(trace["x"]) == len(trace["y"]) == 280  # 300 - 20 pct_change warmup = 280 paired points!
+    m31 = next(r for r in bb_card.readings if r.indicator_id == "M5.31")
+    assert len(m31.extra["history_dates"]) == len(m31.extra["history_values"]) == 280  # 300 - 20 pct_change warmup = 280 paired points!
 
 
 def test_d8_tech_composite_daily_equal_weight_eliminates_start_date_drift(tmp_path: Path) -> None:

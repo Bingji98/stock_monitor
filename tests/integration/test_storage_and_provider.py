@@ -1,16 +1,14 @@
-"""Integration tests for SQLite canonical store, UniverseStore, BasketSynthesizer, Demo & AKShare adapters."""
+"""Integration tests for SQLite canonical store, UniverseStore, BasketSynthesizer, and Demo source."""
 
 from __future__ import annotations
 
 from pathlib import Path
-from types import SimpleNamespace
 
 import pandas as pd
 import pytest
 
 from stock_monitor.config import load_app_config
 from stock_monitor.data.provider import MarketDataProvider
-from stock_monitor.data.sources.akshare_source import AKShareSource
 from stock_monitor.data.sources.demo_source import DemoScenarioSource
 from stock_monitor.data.sqlite_store import SQLiteStore
 from stock_monitor.data.universe_store import UniverseStore
@@ -98,43 +96,6 @@ def test_demo_source_ingests_and_basket_synthesizer_builds_sector_and_subbuckets
     # Verify US SOX aligned causally to SSE dates
     sox_aligned = provider.get_macro_aligned("SOX")
     assert not sox_aligned["value"].dropna().empty
-
-
-def test_akshare_source_adapter_maps_mocked_frames_cleanly(tmp_path: Path) -> None:
-    store = SQLiteStore(tmp_path / "ak.db")
-    store.init_schema()
-
-    fake_ak = SimpleNamespace(
-        stock_zh_a_hist=lambda symbol, period, start_date, end_date, adjust: pd.DataFrame(
-            {
-                "日期": ["2026-05-08", "2026-05-11"],
-                "开盘": [10.0, 10.5],
-                "收盘": [10.4, 10.8],
-                "最高": [10.6, 11.0],
-                "最低": [9.9, 10.3],
-                "成交量": [100000, 120000],
-                "成交额": [1.04e8, 1.29e8],
-            }
-        ),
-        bond_zh_us_rate=lambda start_date="20200101": pd.DataFrame(
-            {
-                "日期": ["2026-05-08", "2026-05-11"],
-                "中国国债收益率10年": [1.85, 1.83],
-                "中国国债收益率30年": [2.05, 2.02],
-            }
-        ),
-    )
-
-    ak_src = AKShareSource(ak_module=fake_ak)
-    ak_src.ingest_single_equity(store, "688981.SH", start_date="20260501", end_date="20260512")
-    ak_src.ingest_china_bond_yields(store, start_date="20260501")
-
-    eq = store.read_equity_bars(["688981.SH"])
-    assert len(eq) == 2
-    assert eq["close"].iloc[-1] == pytest.approx(10.8)
-
-    macro = store.read_macro_series(["CN10Y", "CN30Y"])
-    assert set(macro["series_id"].unique()) == {"CN10Y", "CN30Y"}
 
 
 def test_sqlite_store_rejects_disallowed_table_and_sanitizes_nan_snapshots(tmp_path: Path) -> None:

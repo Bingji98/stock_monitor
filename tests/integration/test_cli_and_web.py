@@ -1,4 +1,4 @@
-"""Integration tests for Click CLI commands, Plotly chart builders, and Starlette REST Web API."""
+"""Integration tests for Click CLI commands and Starlette REST Web API."""
 
 from __future__ import annotations
 
@@ -13,13 +13,9 @@ from stock_monitor.data.sqlite_store import SQLiteStore
 from stock_monitor.data.universe_store import UniverseStore
 from stock_monitor.engine.runner import DashboardEngine
 from stock_monitor.web.app import create_app
-from stock_monitor.web.charts import (
-    build_barbell_scissors_spec,
-    build_rrg_quadrant_spec,
-)
 
 
-def test_plotly_chart_builders_produce_valid_english_specs(tmp_path: Path) -> None:
+def test_snapshot_exposes_rrg_trails_and_multi_horizon_scissors_series(tmp_path: Path) -> None:
     store = SQLiteStore(tmp_path / "charts.db")
     store.init_schema()
     cfg = load_app_config()
@@ -28,11 +24,10 @@ def test_plotly_chart_builders_produce_valid_english_specs(tmp_path: Path) -> No
     snap = engine.seed_demo_and_compute(scenario="tech_boom_crowded", lookback_days=220)
     snap_dict = snap.to_dict()
 
-    rrg = build_rrg_quadrant_spec(snap_dict["sector_rankings"])
-    scissors = build_barbell_scissors_spec(snap_dict["modules"]["barbell"])
-
-    assert "data" in rrg and "layout" in rrg
-    assert "data" in scissors
+    assert len(snap_dict["sector_rankings"]) >= 8
+    assert all("rrg_quadrant" in s and "rrg_rs_ratio" in s for s in snap_dict["sector_rankings"])
+    m31 = next(r for r in snap_dict["modules"]["barbell"]["readings"] if r["indicator_id"] == "M5.31")
+    assert len(m31["extra"]["series_list"]) >= 2
 
 
 def test_starlette_web_api_cockpit_scenarios_and_dynamic_universe_crud(tmp_path: Path) -> None:
@@ -84,7 +79,7 @@ def test_starlette_web_api_cockpit_scenarios_and_dynamic_universe_crud(tmp_path:
             "dividend_defense",
             "barbell",
         }
-        assert "charts" in payload
+        assert "charts" not in payload
 
         # 4. Invalid symbol, invalid tag, malformed JSON, and oversized payload rejected cleanly
         r_bad = client.post(

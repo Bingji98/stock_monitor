@@ -121,12 +121,13 @@ def test_contract_driven_snapshot_validator_auto_invalidates_missing_catalog_ind
     assert validate_snapshot_contract(broken_hist, required_indicator_ids=core_ids) is False
 
 
-def test_codebase_modularization_enforces_800_line_ceiling_and_backwards_compatible_exports() -> None:
-    """Verify every source file in src/ stays <= 800 lines and decomposed modules preserve public imports."""
+def test_codebase_modularization_enforces_800_line_ceiling_and_clean_exports() -> None:
+    """Verify every source file in src/ stays <= 800 lines and decomposed V2 modules expose clean interfaces."""
     from stock_monitor.data.sources import (
         live_breadth_backfill,
         live_calendar_policy,
         live_derivatives_sync,
+        live_macro_sector_sync,
         live_margin_sync,
         live_source,
     )
@@ -135,13 +136,13 @@ def test_codebase_modularization_enforces_800_line_ceiling_and_backwards_compati
 
     assert hasattr(liquidity_pipeline, "build_liquidity_summary")
     assert hasattr(enum_mod, "MarketRegime")
-    assert enum_mod.RegimeAllocation is enum_mod.MarketRegime
+    assert not hasattr(enum_mod, "RegimeAllocation")
 
-    # Backwards-compatible re-exports on live_source
     for attr in ("LiveMarketSource", "compute_incremental_lmt", "evaluate_live_cache_policy", "_active_cffex_contracts"):
         assert hasattr(live_source, attr)
     assert issubclass(live_source.LiveMarketSource, live_breadth_backfill.LiveBreadthBackfillMixin)
     assert issubclass(live_source.LiveMarketSource, live_margin_sync.LiveMarginSyncMixin)
+    assert issubclass(live_source.LiveMarketSource, live_macro_sector_sync.LiveMacroSectorSyncMixin)
     assert issubclass(live_source.LiveMarketSource, live_derivatives_sync.LiveDerivativesSyncMixin)
     assert callable(live_calendar_policy.evaluate_live_cache_policy)
 

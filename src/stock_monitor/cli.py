@@ -100,12 +100,11 @@ def status_cmd(ctx: click.Context, scenario: str | None) -> None:
 
 
 @cli.command("sync")
-@click.option("--start-date", default="20230101", help="Start date YYYYMMDD for live market sync.")
 @click.pass_context
-def sync_cmd(ctx: click.Context, start_date: str) -> None:
+def sync_cmd(ctx: click.Context) -> None:
     """Sync live China A-share, futures, options & macro data into SQLite and compute snapshot."""
     _store, _uni, engine = _bootstrap(ctx.obj["config_dir"], ctx.obj["db_path"])
-    snap = engine.sync_live_and_compute(start_date=start_date)
+    snap, _telemetry = engine.sync_realtime_and_compute(fast_incremental=False)
     click.echo(f"Live sync complete ({snap.as_of_date}): {snap.headline}")
 
 

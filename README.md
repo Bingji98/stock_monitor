@@ -46,41 +46,50 @@
 stock_monitor/
 ├── config/
 │   ├── settings.yaml              # 窗口参数、信号阈值与默认实盘源配置
-│   └── universe.yaml              # 核心基准、硬科技/红利篮子与初始观察池
+│   ├── indicators.yaml            # 指标元数据与参数字典
+│   └── universe.yaml              # 核心基准、泛科技7赛道/红利篮子与初始观察池
 ├── src/stock_monitor/
-│   ├── domain/                    # 领域模型、枚举、涨跌停板制度与信号数据结构
-│   ├── operators/                 # 纯数学算子库（宽度、微结构、衍生品、回归 RSRS、趋势 LLT/RRG）
+│   ├── domain/                    # 领域模型、MarketRegime 枚举、unit_registry、constituent_panels 与快照契约校验
+│   ├── operators/                 # 纯向量化数学算子库（宽度、微结构、衍生品、回归 RSRS、趋势 LLT/RRG、因果分位）
+│   ├── factors/                   # 板块合成流水线、个股三级共振流水线、全景流动性序列流水线与评分引擎
 │   ├── data/
-│   │   ├── sqlite_store.py        # SQLite WAL 存储、快照缓存元数据与断点查询
-│   │   ├── provider.py            # 统一数据面板提供器、动态篮子合成与 UTC 因果对齐
+│   │   ├── sqlite_store.py        # 纯净 V2 SQLite WAL 存储（实盘/演示物理隔离）
+│   │   ├── provider.py            # 统一数据面板提供器、BasketSynthesizer 与 UTC 因果对齐
 │   │   └── sources/
-│   │       ├── live_source.py     # 多源并发实盘同步 + 智能 TTL/休市策略 + 动态断点续传
-│   │       └── demo_source.py     # 离线极端行情压力测试生成器（CLI 演练用）
+│   │       ├── live_source.py             # 多源并发实盘同步门面
+│   │       ├── live_calendar_policy.py    # 交易时段 30s TTL / 休市秒开与增量切片策略
+│   │       ├── live_breadth_backfill.py   # 全 A ~5,200 股历史宽度、帕累托前 1%/5%/10%/后50% 与 40D 相关性回填
+│   │       ├── live_margin_sync.py        # 实时全A盘口、120股分层日度宽度与两融同步
+│   │       ├── live_macro_sector_sync.py  # 宽基 ETF 份额、TMT 4×16 行业宽度与国债/离岸宏观同步
+│   │       ├── live_derivatives_sync.py   # 中金所期指/期权、上交所 ETF 期权与商品期货同步
+│   │       └── demo_source.py             # 离线极端行情压力测试生成器
 │   ├── modules/                   # 模块 1–5 独立量化评估器
-│   ├── catalog/                   # ★ 指标解释与计算公式单一事实源百科引擎（动态插值 YAML 阈值）
-│   │   ├── schema.py              # 双语指标规格、信号剧本与配置参数渲染器
-│   │   ├── entries_m1_m2.py       # 模块 1–2（大盘宽度与聪明钱）双语详解与公式
-│   │   └── entries_m3_m6.py       # 模块 3–6（硬科技、红利5条规则、哑铃与合成流水线）详解
+│   ├── catalog/                   # ★ 指标解释与计算公式单一事实源百科引擎（entries_m1..entries_m5_m6）
 │   ├── engine/runner.py           # 全局快照编排引擎 DashboardEngine
-│   ├── i18n.py                    # 后端指标名称（自动派生自 catalog）、解读与清单本地化
+│   ├── i18n.py                    # 后端双语本地化引擎（自动派生自 catalog 与 unit_registry）
 │   └── web/
-│       ├── app.py                 # Starlette REST API 服务（含 /guide 与 /api/v1/catalog）
+│       ├── app.py                 # Starlette ASGI REST API 服务（含 /guide 与 /api/v1/catalog）
 │       └── static/
-│           ├── index.html         # 实盘量化驾驶舱主页（支持卡片级 #锚点 跳转指标原理）
-│           ├── guide.html         # ★ 中英双语指标解释与计算公式百科专页（/guide）
-│           ├── styles.css         # 深色量化终端视觉样式与悬浮卡片动画
-│           └── js/                # ★ 前端 ES Module 模组化架构
-│               ├── dom.js         # 安全 DOM/SVG 构造与日期/数值格式化工具
-│               ├── lang.js        # 跨页面/跨标签页共享中英双语状态同步总线
-│               ├── i18n.js        # 前端驾驶舱与百科页中英双语词典
-│               ├── chart_engine.js        # ★ 核心两阶段交互图表引擎（Draw + Interact）
+│           ├── index.html         # 实盘量化驾驶舱主页（6 张顶部主图 + 39 张正交细分指标卡）
+│           ├── guide.html         # 中英双语指标解释与计算公式百科专页（/guide）
+│           ├── styles.css         # 全局深色终端布局与核心组件样式
+│           ├── styles_charts.css  # 交互图表、悬浮十字线、全屏放大模态框与百科页样式
+│           └── js/                # ★ 前端零依赖 ES Module 架构
+│               ├── dom.js & lang.js       # XSS 安全 DOM/SVG 构造与双语状态同步总线
+│               ├── i18n.js & guide_i18n.js # 驾驶舱与百科专页独立双语词典
+│               ├── axis_scale.js          # 语义化纵轴刻度与阈值参考线计算器
+│               ├── chart_engine.js & chart_modal.js # 两阶段 60fps SVG 交互引擎与全屏放大容器
+│               ├── hero_panel.js          # 顶部总控状态与双排流动性摘要条渲染器
 │               ├── charts/
-│               │   ├── rrg_chart.js       # 2D 多轨迹交互旋转图（JdK RRG）
-│               │   ├── time_series_chart.js # 通用 1D 时序/剪刀差交互走势图
-│               │   └── sparkline_chart.js # 40 项指标卡片交互式迷你走势图
-│               ├── guide.js       # 指标解释百科页搜索、极性筛选与锚点高亮控制器
-│               └── main.js        # 状态协调、API 通信与面板渲染主入口
-└── tests/                         # 单元与端到端集成测试（语句覆盖率 > 92%）
+│               │   ├── turnover_chart.js      # 全A总成交均量图 & 科技TMT/泛科技占比走廊图
+│               │   ├── concentration_chart.js # 全A帕累托虹吸度图 & 市值阶梯/双创北证去向图
+│               │   ├── rrg_chart.js           # 2D 多轨迹行业相对旋转图（JdK RRG）
+│               │   ├── scissors_chart.js      # 科技-红利多周期超额收益剪刀差图
+│               │   ├── indicator_chart.js     # 39 项多曲线指标卡与模态放大画布渲染器
+│               │   └── curve_readout.js       # 指标卡底部五列逐线读数明细表
+│               ├── guide.js       # 百科专页搜索、筛选与锚点控制器
+│               └── main.js        # 全局状态协调与 API 主控制器
+└── tests/                         # 单元与端到端集成测试（含 V2 零旧版兼容架构契约门禁，覆盖率 > 90%）
 ```
 
 > **如何新增一张可交互图表？**
