@@ -219,9 +219,20 @@ def universe_remove_cmd(ctx: click.Context, symbol: str) -> None:
 @cli.command("serve")
 @click.option("--host", default="127.0.0.1", help="Bind host.")
 @click.option("--port", type=int, default=8050, help="Bind port.")
+@click.option("--reload/--no-reload", default=True, help="Auto-reload server when Python source files change.")
 @click.pass_context
-def serve_cmd(ctx: click.Context, host: str, port: int) -> None:
-    """Launch the interactive English Quant Cockpit Web Server."""
-    app = create_app(config_dir=ctx.obj["config_dir"], db_path=ctx.obj["db_path"])
+def serve_cmd(ctx: click.Context, host: str, port: int, reload: bool) -> None:
+    """Launch the interactive Quant Cockpit Web Server."""
     click.echo(f"Starting A-Share Quant Cockpit at http://{host}:{port}")
-    uvicorn.run(app, host=host, port=port)
+    if reload and ctx.obj["config_dir"] is None and ctx.obj["db_path"] is None:
+        uvicorn.run(
+            "stock_monitor.web.app:create_default_app",
+            factory=True,
+            host=host,
+            port=port,
+            reload=True,
+            reload_dirs=[str(Path(__file__).resolve().parent)],
+        )
+    else:
+        app = create_app(config_dir=ctx.obj["config_dir"], db_path=ctx.obj["db_path"])
+        uvicorn.run(app, host=host, port=port)

@@ -104,6 +104,15 @@ def test_pareto_tiers_live_cross_section_and_backfill(tmp_path: Path) -> None:
         assert col in mb.columns
         assert float(mb[col].iloc[-1]) == pytest.approx(expected, abs=0.02)
 
+    # Index 6-column kline rows lacking r[8] must yield amount=0.0 (so CSIndex fallback fires), never vol*pts*100!
+    from stock_monitor.data.sources.live_breadth_backfill import _parse_qq_kline_payload
+
+    idx_6col = _parse_qq_kline_payload(
+        {"data": {"bj899050": {"day": [["2026-12-04", "1300.0", "1320.0", "1335.0", "1295.0", "5000000"]]}}},
+        "bj899050",
+    )
+    assert float(idx_6col["amount"].iloc[0]) == 0.0
+
 
 def test_liquidity_pipeline_cap_tiers_null_safe_micro_and_m107_promotion(tmp_path: Path) -> None:
     """Verify Schema v13 turnover_summary.history, 100% cap-tier identity, null-safe micro-cap, and M1.07 promotion."""
@@ -180,6 +189,7 @@ def test_concentration_charts_node_esm_rendering_and_sparse_safety(tmp_path: Pat
     node_js = f"""
 import {{ I18N }} from "./src/stock_monitor/web/static/js/i18n.js";
 import {{ filterMatrixReadings }} from "./src/stock_monitor/web/static/js/dom.js";
+import {{ renderTechTurnoverChart }} from "./src/stock_monitor/web/static/js/charts/turnover_chart.js";
 import {{ renderParetoConcentrationChart, renderIndexTierShareChart }} from "./src/stock_monitor/web/static/js/charts/concentration_chart.js";
 
 class FakeNode {{
@@ -210,6 +220,9 @@ class FakeNode {{
     if (pred(this)) acc.push(this);
     this.children.forEach((c) => c.queryAll && c.queryAll(pred, acc));
     return acc;
+  }}
+  allText() {{
+    return this.textContent + this.children.map((c) => (c.allText ? c.allText() : "")).join(" ");
   }}
 }}
 
@@ -250,6 +263,29 @@ renderIndexTierShareChart(hostTier, snap.turnover_summary, ctx);
 const tierPolys = hostTier.queryAll((n) => n.tagName === "polyline");
 if (tierPolys.length < 6) {{
   throw new Error(`Expected >=6 cap/board share polylines on #index-tier-chart, got ${{tierPolys.length}}`);
+}}
+
+// Stale v11 server fallback: Pareto extracts M1.07 top5 & corr; IndexTier shows clear staleServerNote instead of blank box
+const staleTs = {{ history: {{ dates: snap.turnover_summary.history.dates, all_a_turnover_tn: snap.turnover_summary.history.all_a_turnover_tn }} }};
+const m107 = snap.modules.broad_market.readings.find((r) => r.indicator_id === "M1.07");
+const hostFallbackP = new FakeNode("div");
+renderParetoConcentrationChart(hostFallbackP, staleTs, ctx, {{ m107Reading: m107, schemaVersion: 11 }});
+if (hostFallbackP.queryAll((n) => n.tagName === "polyline").length < 2) {{
+  throw new Error("Expected legacy v11 fallback to extract M1.07 top5 + corr polylines");
+}}
+const hostFallbackT = new FakeNode("div");
+renderIndexTierShareChart(hostFallbackT, staleTs, ctx, {{ schemaVersion: 11 }});
+if (!hostFallbackT.allText().includes("stock_monitor serve")) {{
+  throw new Error("Expected stale v11 Index-Tier host to display actionable server restart note");
+}}
+
+// Verify hovering #tech-turnover-chart does NOT repeat static '(拥挤红灯线 38.5%)' text in tooltip rows
+const hostTech = new FakeNode("div");
+renderTechTurnoverChart(hostTech, snap.turnover_summary, ctx);
+const svgTech = hostTech.queryAll((n) => n.tagName === "svg")[0];
+(svgTech.listeners.mousemove || []).forEach((fn) => fn({{ clientX: 320, clientY: 80 }}));
+if (hostTech.allText().includes("拥挤红灯线 38.5%)")) {{
+  throw new Error("Expected redundant static red-line value removed from Tech hover tooltip");
 }}
 
 let visibleCards = 0;

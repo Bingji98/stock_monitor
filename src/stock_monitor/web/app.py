@@ -430,3 +430,8 @@ def create_app(
         Mount("/static", app=NoCacheStaticFiles(directory=str(static_dir)), name="static"),
     ]
     return Starlette(debug=False, routes=routes)
+
+
+def create_default_app() -> Starlette:
+    """ASGI factory entrypoint for `uvicorn --factory --reload`."""
+    return create_app()

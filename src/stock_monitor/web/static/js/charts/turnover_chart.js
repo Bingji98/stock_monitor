@@ -481,7 +481,7 @@ export function renderTechTurnoverChart(host, turnoverSummary, ctx, opts = {}) {
       const rows = [
         [L.tipDate, `${dt}${posTag}`],
         [L.liqTipTechShare, `${fmtNum(sh, 2)}% (20D ${fmtNum(shMa20, 1)}% / 60D ${fmtNum(shMa60, 1)}%)`],
-        [L.liqTipBroadShare || (isEn ? "Broad Tech Share" : "泛科技占全A比重"), `${fmtNum(bSh, 2)}% (${L.liqLegRedLine} ${win.redLinePct}%)`],
+        [L.liqTipBroadShare || (isEn ? "Broad Tech Share" : "泛科技占全A比重"), `${fmtNum(bSh, 2)}%`],
         [
           L.liqTipTechAmt,
           `${fmtYiDisp(vYi, isEn)}` + (dPrevYi !== null ? ` (${fmtSignedYiDisp(dPrevYi, isEn)})` : ""),

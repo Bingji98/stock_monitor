@@ -340,10 +340,12 @@ function renderAll() {
   renderHeroPanel(snap, t(), currentLang, sigText);
   renderAllATurnoverChart(document.getElementById("all-a-turnover-chart"), snap.turnover_summary, chartCtx);
   renderTechTurnoverChart(document.getElementById("tech-turnover-chart"), snap.turnover_summary, chartCtx);
+  const m107Reading = ((snap.modules && snap.modules.broad_market && snap.modules.broad_market.readings) || []).find((r) => r.indicator_id === "M1.07") || null;
+  const concOpts = { m107Reading, schemaVersion: snap.schema_version };
   const paretoHost = document.getElementById("pareto-conc-chart");
-  if (paretoHost) renderParetoConcentrationChart(paretoHost, snap.turnover_summary, chartCtx);
+  if (paretoHost) renderParetoConcentrationChart(paretoHost, snap.turnover_summary, chartCtx, concOpts);
   const tierHost = document.getElementById("index-tier-chart");
-  if (tierHost) renderIndexTierShareChart(tierHost, snap.turnover_summary, chartCtx);
+  if (tierHost) renderIndexTierShareChart(tierHost, snap.turnover_summary, chartCtx, concOpts);
   renderScoreGrid(snap);
   renderRRGChart(document.getElementById("rrg-chart"), snap.sector_rankings || [], chartCtx);
   renderScissorsChart(document.getElementById("scissors-chart"), snap.modules.barbell, chartCtx);
@@ -422,7 +424,10 @@ function bindTopChartZoomHandlers() {
       docHref: "/guide#M1.07",
       getTitle: (L) => L.hdrParetoConc,
       getSub: (L, w) => L.subParetoConcFmt(w),
-      render: (stage, snap, ctx, modalDims) => renderParetoConcentrationChart(stage, snap.turnover_summary, ctx, { expanded: true, modalDims }),
+      render: (stage, snap, ctx, modalDims) => {
+        const m107Reading = ((snap.modules && snap.modules.broad_market && snap.modules.broad_market.readings) || []).find((r) => r.indicator_id === "M1.07") || null;
+        renderParetoConcentrationChart(stage, snap.turnover_summary, ctx, { expanded: true, modalDims, m107Reading, schemaVersion: snap.schema_version });
+      },
     },
     {
       btnId: "zoom-tier-btn",
@@ -430,7 +435,7 @@ function bindTopChartZoomHandlers() {
       docHref: "/guide#M1.12",
       getTitle: (L) => L.hdrIndexTier,
       getSub: (L, w) => L.subIndexTierFmt(w),
-      render: (stage, snap, ctx, modalDims) => renderIndexTierShareChart(stage, snap.turnover_summary, ctx, { expanded: true, modalDims }),
+      render: (stage, snap, ctx, modalDims) => renderIndexTierShareChart(stage, snap.turnover_summary, ctx, { expanded: true, modalDims, schemaVersion: snap.schema_version }),
     },
     {
       btnId: "zoom-rrg-btn",

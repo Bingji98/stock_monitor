@@ -75,6 +75,8 @@ def _parse_qq_kline_payload(payload: dict[str, Any], qq_code: str, fqt: str = ""
         vol_v = float(r[5] or 0.0)
         if len(r) > 8 and r[8] not in ("", None):
             amt_v = float(r[8]) * 1e4  # Tencent reports index/equity daily amount in 10,000 RMB (wan)
+        elif qq_code.startswith(("sh000", "sz399", "bj899", "hkHS")):
+            amt_v = 0.0
         else:
             amt_v = vol_v * c_v * 100.0
         parsed.append(
