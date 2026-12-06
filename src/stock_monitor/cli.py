@@ -224,13 +224,16 @@ def serve_cmd(ctx: click.Context, host: str, port: int, reload: bool) -> None:
     """Launch the interactive Quant Cockpit Web Server."""
     click.echo(f"Starting A-Share Quant Cockpit at http://{host}:{port}")
     if reload and ctx.obj["config_dir"] is None and ctx.obj["db_path"] is None:
+        pkg_dir = Path(__file__).resolve().parent
+        cfg_dir = pkg_dir.parents[1] / "config"
+        watch_dirs = [str(pkg_dir)] + ([str(cfg_dir)] if cfg_dir.is_dir() else [])
         uvicorn.run(
             "stock_monitor.web.app:create_default_app",
             factory=True,
             host=host,
             port=port,
             reload=True,
-            reload_dirs=[str(Path(__file__).resolve().parent)],
+            reload_dirs=watch_dirs,
         )
     else:
         app = create_app(config_dir=ctx.obj["config_dir"], db_path=ctx.obj["db_path"])

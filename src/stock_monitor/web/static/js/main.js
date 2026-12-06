@@ -14,6 +14,8 @@ import { renderHeroPanel } from "./hero_panel.js";
 import { I18N, WINDOW_VALUES } from "./i18n.js";
 import { applyDocumentLang, bindLangSwitcher, getLang } from "./lang.js";
 
+const EXPECTED_SCHEMA_VERSION = 14;
+
 let currentPayload = null;
 let availableDates = [];
 let selectedAsOf = "";
@@ -83,12 +85,16 @@ function applyStaticLabels() {
 
   const syncBtn = document.getElementById("sync-live-btn");
   if (!syncBtn.disabled) syncBtn.textContent = L.syncBtn;
-  if (currentPayload && currentPayload.last_synced_at) {
+  const syncBadge = document.getElementById("live-sync-badge");
+  const snapVer = currentPayload && currentPayload.snapshot ? Number(currentPayload.snapshot.schema_version || 0) : EXPECTED_SCHEMA_VERSION;
+  if (currentPayload && snapVer < EXPECTED_SCHEMA_VERSION && typeof L.schemaMismatchFmt === "function") {
+    syncBadge.textContent = L.schemaMismatchFmt(snapVer, EXPECTED_SCHEMA_VERSION);
+  } else if (currentPayload && currentPayload.last_synced_at) {
     let tag = "";
     if (currentPayload.cache_hit) {
       tag = currentPayload.sync_reason === "intraday_ttl_hit" ? L.cacheTtlTag : L.cacheClosedTag;
     }
-    document.getElementById("live-sync-badge").textContent = `● ${L.syncedPrefix}: ${currentPayload.last_synced_at}${tag}`;
+    syncBadge.textContent = `● ${L.syncedPrefix}: ${currentPayload.last_synced_at}${tag}`;
   }
 
   document.getElementById("ui-title").textContent = L.title;

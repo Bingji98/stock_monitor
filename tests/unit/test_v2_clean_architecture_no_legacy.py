@@ -97,6 +97,12 @@ def test_pure_v2_web_api_and_js_modules_zero_legacy_fallbacks(tmp_path: Path) ->
     db_path = tmp_path / "v2_api.db"
     store = SQLiteStore(db_path)
     store.init_schema()
+
+    # Monotonic snapshot guard: an older schema_version writer can never downgrade a v14 snapshot
+    store.save_cockpit_snapshot("2026-12-04", "live", {"schema_version": 14, "marker": "v14_canonical"})
+    store.save_cockpit_snapshot("2026-12-04", "live", {"schema_version": 11, "marker": "stale_v11"})
+    assert store.load_latest_cockpit_snapshot("live") == {"schema_version": 14, "marker": "v14_canonical"}
+
     uni = UniverseStore(cfg, store)
     engine = DashboardEngine(cfg=cfg, store=store, universe=uni)
     snap_raw = engine.seed_demo_and_compute("balanced", lookback_days=90).to_dict()

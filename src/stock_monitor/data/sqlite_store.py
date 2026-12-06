@@ -326,8 +326,21 @@ class SQLiteStore:
 
     def save_cockpit_snapshot(self, as_of_date: str, scenario: str, payload: dict[str, Any]) -> None:
         now = datetime.now(timezone.utc).isoformat()
+        incoming_ver = int(payload.get("schema_version") or 0)
         clean_json = json.dumps(sanitize_for_json(payload), ensure_ascii=False, allow_nan=False)
         with self._connect() as conn:
+            if incoming_ver > 0:
+                existing = conn.execute(
+                    "SELECT payload_json FROM cockpit_snapshots WHERE as_of_date = ? AND scenario = ?",
+                    (as_of_date, scenario),
+                ).fetchone()
+                if existing:
+                    try:
+                        existing_ver = int(json.loads(existing[0]).get("schema_version") or 0)
+                    except (ValueError, TypeError, AttributeError):
+                        existing_ver = 0
+                    if existing_ver > incoming_ver:
+                        return
             conn.execute(
                 "INSERT OR REPLACE INTO cockpit_snapshots (as_of_date, scenario, payload_json, created_at) VALUES (?, ?, ?, ?)",
                 (as_of_date, scenario, clean_json, now),
