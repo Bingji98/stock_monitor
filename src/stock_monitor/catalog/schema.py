@@ -134,7 +134,6 @@ def build_template_params(cfg: AppConfig) -> dict[str, Any]:
         "erp_bullish_pct": th["broad"]["erp_bullish_pct"],
         "erp_bearish_pct": th["broad"]["erp_bearish_pct"],
         "pe_bullish_max_pct": th["broad"].get("pe_bullish_max_pct", 45.0),
-        "pe_bearish_min_pct": th["broad"].get("pe_bearish_min_pct", 75.0),
         "ma20_breadth_ice": th["broad"]["ma20_breadth_ice"],
         "ma20_breadth_overheat": th["broad"]["ma20_breadth_overheat"],
         "trin_ma10_oversold": th["broad"]["trin_ma10_oversold"],
@@ -142,6 +141,7 @@ def build_template_params(cfg: AppConfig) -> dict[str, Any]:
         "turnover_ice": th["broad"]["turnover_ice"],
         "turnover_overheat": th["broad"]["turnover_overheat"],
         "top5_conc_crowded": th["broad"]["top5_conc_crowded"],
+        "micro_cap_crowded": th["broad"].get("micro_cap_crowded", 48.0),
         "margin_buy_cold": th["broad"]["margin_buy_cold"],
         "margin_buy_hot": th["broad"]["margin_buy_hot"],
         "margin_cap_cold_pct": th["broad"].get("margin_cap_cold_pct", 18.0),
@@ -154,7 +154,6 @@ def build_template_params(cfg: AppConfig) -> dict[str, Any]:
         "speculation_vol_oi_warn": th["smart_money"]["speculation_vol_oi_warn"],
         "stock_bond_pos_corr": th["smart_money"]["stock_bond_pos_corr"],
         "stock_bond_neg_corr": th["smart_money"]["stock_bond_neg_corr"],
-        "commodity_back_bullish_pct": th["smart_money"]["commodity_back_bullish_pct"],
         # Tech thresholds
         "tmt_crowding_ice_pct": th["tech"]["tmt_crowding_ice_pct"],
         "tmt_crowding_red_pct": th["tech"]["tmt_crowding_red_pct"],

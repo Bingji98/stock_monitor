@@ -3,6 +3,7 @@
  * Orchestrates API sync, state, i18n, and delegates all visual graphics to `js/charts/*`.
  */
 
+import { setNonTickUnits } from "./axis_scale.js";
 import { renderParetoConcentrationChart, renderIndexTierShareChart } from "./charts/concentration_chart.js";
 import { renderIndicatorCard } from "./charts/indicator_chart.js";
 import { renderRRGChart } from "./charts/rrg_chart.js";
@@ -14,7 +15,7 @@ import { renderHeroPanel } from "./hero_panel.js";
 import { I18N, WINDOW_VALUES } from "./i18n.js";
 import { applyDocumentLang, bindLangSwitcher, getLang } from "./lang.js";
 
-const EXPECTED_SCHEMA_VERSION = 14;
+const DEFAULT_EXPECTED_SCHEMA_VERSION = 15;
 
 let currentPayload = null;
 let availableDates = [];
@@ -86,9 +87,16 @@ function applyStaticLabels() {
   const syncBtn = document.getElementById("sync-live-btn");
   if (!syncBtn.disabled) syncBtn.textContent = L.syncBtn;
   const syncBadge = document.getElementById("live-sync-badge");
-  const snapVer = currentPayload && currentPayload.snapshot ? Number(currentPayload.snapshot.schema_version || 0) : EXPECTED_SCHEMA_VERSION;
-  if (currentPayload && snapVer < EXPECTED_SCHEMA_VERSION && typeof L.schemaMismatchFmt === "function") {
-    syncBadge.textContent = L.schemaMismatchFmt(snapVer, EXPECTED_SCHEMA_VERSION);
+  const expectedSchemaVer =
+    currentPayload && currentPayload.ui_meta && Number(currentPayload.ui_meta.expected_schema_version)
+      ? Number(currentPayload.ui_meta.expected_schema_version)
+      : DEFAULT_EXPECTED_SCHEMA_VERSION;
+  if (currentPayload && currentPayload.ui_meta && Array.isArray(currentPayload.ui_meta.non_tick_units)) {
+    setNonTickUnits(currentPayload.ui_meta.non_tick_units);
+  }
+  const snapVer = currentPayload && currentPayload.snapshot ? Number(currentPayload.snapshot.schema_version || 0) : expectedSchemaVer;
+  if (currentPayload && snapVer < expectedSchemaVer && typeof L.schemaMismatchFmt === "function") {
+    syncBadge.textContent = L.schemaMismatchFmt(snapVer, expectedSchemaVer);
   } else if (currentPayload && currentPayload.last_synced_at) {
     let tag = "";
     if (currentPayload.cache_hit) {
@@ -300,7 +308,10 @@ function renderModuleTabs(modules) {
   bar.replaceChildren();
   Object.keys(L.modules).forEach((key) => {
     if (!modules[key]) return;
-    const btn = el("button", key === activeModuleKey ? "tab-btn active" : "tab-btn", L.modules[key]);
+    const visCount = filterMatrixReadings(modules[key].readings || []).length;
+    const baseLabel = String(L.modules[key] || key).replace(/\s*[（(]\d+\s*(?:项)?[)）]\s*$/, "");
+    const tabLabel = currentLang === "zh" ? `${baseLabel}（${visCount}项）` : `${baseLabel} (${visCount})`;
+    const btn = el("button", key === activeModuleKey ? "tab-btn active" : "tab-btn", tabLabel);
     btn.type = "button";
     btn.addEventListener("click", () => {
       activeModuleKey = key;

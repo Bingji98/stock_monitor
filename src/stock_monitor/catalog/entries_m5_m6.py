@@ -393,13 +393,13 @@ ENTRIES_M5_M6: tuple[IndicatorDocSpec, ...] = (
         meaning=BiText(
             zh=(
                 "自选股诊断执行严格的**自上而下三级共振体检**：\n"
-                "• **第一级（大盘总闸门）**：若大盘模块 < 30 分系统风险爆发，所有个股一票否决提示避险；\n"
+                "• **第一级（大盘总闸门）**：若大盘模块 < 35 分系统风险爆发，所有个股一票否决提示避险；\n"
                 "• **第二级（所属板块水位）**：检查父板块（如 `SECTOR:CN_SUB`）是否拥挤过热（≥90%分位），同时计算**个股相对父板块的20日超额收益**——识别跑赢板块的前排真龙头（Alpha > 0）；\n"
                 "• **第三级（2倍ATR人民币波动参考位）**：将复权序列前向锚定至当日真实人民币盘口价尺度（QFQ at T），用 Wilder 平滑计算 {atr_window} 日 ATR，输出 `现价 - 2 × ATR` 真实盘口参考位（同时输出近20日高点吊灯止损位）。"
             ),
             en=(
                 "Top-down 3-Level Resonance filter for individual stocks:\n"
-                "• Level 1 (Macro Gate): Flags systemic risk if Broad Market score < 30;\n"
+                "• Level 1 (Macro Gate): Flags systemic risk if Broad Market score < 35;\n"
                 "• Level 2 (Sector Crowding & Relative Alpha): Checks parent sector crowding (<90th pct) and 20D alpha vs its own sector;\n"
                 "• Level 3 (2×ATR RMB Volatility Reference): Scales adjusted bars to current unadjusted RMB quote level, computes Wilder's {atr_window}D ATR, and reports `Raw_Close - 2 × RMB_ATR`."
             ),

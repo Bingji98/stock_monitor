@@ -132,7 +132,7 @@ def build_liquidity_summary(
 
     mb = provider.get_broad_internals()
     top5_red = float(cfg.thresholds.get("broad", {}).get("top5_conc_crowded", 48.0))
-    micro_red = 48.0
+    micro_red = float(cfg.thresholds.get("broad", {}).get("micro_cap_crowded", 48.0))
 
     idx = eff_all_tn.dropna().index[-max_pts:]
     if len(idx) > 0:

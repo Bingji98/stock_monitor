@@ -78,6 +78,7 @@ OI_RESONANCE_ZH: dict[str, str] = {
     "short_covering_bottom": "空头回补筑底（减仓反弹确认）",
     "bullish_long_build": "多头增仓上攻（量价共振看多）",
     "panic_short_build": "空头增仓杀跌（下跌未尽风控）",
+    "rally_long_profit_taking": "多头减仓止盈（缩量获利兑现）",
     "long_liquidation": "多头减仓回落（获利盘兑现）",
     "neutral_equilibrium": "多空持仓均衡震荡",
 }
@@ -488,9 +489,10 @@ def _fmt_en_context_note(r: dict[str, Any]) -> str:
     return ""
 
 
-def localize_snapshot(snapshot: dict[str, Any], lang: str = "en") -> dict[str, Any]:
+def localize_snapshot(snapshot: dict[str, Any], lang: str = "en", cfg: Any = None) -> dict[str, Any]:
     """Return an English or Chinese localized deep copy of a cockpit snapshot dictionary."""
     out = copy.deepcopy(snapshot)
+    names_zh = get_indicator_names_zh(cfg) if cfg is not None else INDICATOR_NAMES_ZH
     if lang != "zh":
         for mod in (out.get("modules") or {}).values():
             for r in mod.get("readings") or []:
@@ -525,7 +527,7 @@ def localize_snapshot(snapshot: dict[str, Any], lang: str = "en") -> dict[str, A
         for r in mod.get("readings") or []:
             iid = r.get("indicator_id", "")
             r["unit"] = localize_unit(str(r.get("unit") or ""), "zh")
-            r["name"] = INDICATOR_NAMES_ZH.get(iid, r.get("name", ""))
+            r["name"] = names_zh.get(iid, r.get("name", ""))
             r["interpretation"] = _fmt_zh_reading(r)
             ex_r = r.get("extra")
             if isinstance(ex_r, dict):

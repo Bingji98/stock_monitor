@@ -21,16 +21,23 @@ from stock_monitor.config import AppConfig
 from stock_monitor.data.provider import MarketDataProvider
 from stock_monitor.domain.enums import SignalState
 from stock_monitor.domain.signals import IndicatorReading, ScoreCard
-from stock_monitor.factors.scoring import aggregate_weighted_scores, build_indicator_reading
+from stock_monitor.factors.scoring import (
+    aggregate_weighted_scores,
+    build_indicator_reading,
+    compute_series_stats,
+)
 from stock_monitor.operators.derivatives import (
     classify_oi_price_basis_resonance,
     compute_annualized_basis_pct,
     compute_net_short_ratio,
     compute_realized_volatility_pct,
+    compute_roll_adjusted_futures_close,
+    compute_roll_safe_futures_returns,
     compute_term_structure_slope,
     compute_volatility_risk_premium,
 )
 from stock_monitor.operators.normalization import safe_denom, to_polarity_score_0_100
+from stock_monitor.operators.trend import compute_sma
 
 
 def _last_finite(s: pd.Series, default: float) -> float:
@@ -40,20 +47,11 @@ def _last_finite(s: pd.Series, default: float) -> float:
 
 def _build_option_surface_card(
     *,
-    indicator_id: str,
-    name: str,
-    prefix_zh: str,
-    prefix_en: str,
-    opt_df: pd.DataFrame,
-    win_pct: int,
-    min_p: int,
-    fear_iv_th: float,
-    fear_pcr_th: float,
-    fear_skew_th: float,
-    fomo_iv_th: float,
-    fomo_skew_th: float,
-    high_iv_warn_th: float,
-    pcr_pivot: float,
+    indicator_id: str, name: str, prefix_zh: str, prefix_en: str,
+    opt_df: pd.DataFrame, win_pct: int, min_p: int,
+    fear_iv_th: float, fear_pcr_th: float, fear_skew_th: float,
+    fomo_iv_th: float, fomo_skew_th: float, high_iv_warn_th: float, pcr_pivot: float,
+    cfg: AppConfig | None = None,
 ) -> tuple[IndicatorReading, SignalState, pd.Series, pd.Series, pd.Series, pd.Series]:
     """Build a standardized 4-curve Option Surface card (ATM IV, OI PCR, Vol PCR, 25D Skew)."""
     iv_s = opt_df["ivix"].astype(float) if (not opt_df.empty and "ivix" in opt_df.columns) else pd.Series(dtype=float)
@@ -61,32 +59,21 @@ def _build_option_surface_card(
     vol_pcr_s = opt_df["volume_pcr"].astype(float) if (not opt_df.empty and "volume_pcr" in opt_df.columns) else pd.Series(dtype=float)
     skew_s = opt_df["skew_25d"].astype(float) if (not opt_df.empty and "skew_25d" in opt_df.columns) else pd.Series(dtype=float)
 
-    cur_iv = _last_finite(iv_s, fear_iv_th * 0.7)
-    cur_oi_pcr = _last_finite(oi_pcr_s, pcr_pivot)
-    cur_vol_pcr = _last_finite(vol_pcr_s, pcr_pivot)
-    cur_skew = _last_finite(skew_s, -2.0)
+    cur_iv, cur_oi_pcr = _last_finite(iv_s, fear_iv_th * 0.7), _last_finite(oi_pcr_s, pcr_pivot)
+    cur_vol_pcr, cur_skew = _last_finite(vol_pcr_s, pcr_pivot), _last_finite(skew_s, -2.0)
 
     if cur_iv >= fomo_iv_th and cur_skew >= fomo_skew_th:
         sig = SignalState.WARNING
-        txt = (
-            f"{prefix_en} Call-FOMO heat (IV {cur_iv:.1f}%, 25D Skew {cur_skew:+.2f}pp, "
-            f"OI PCR {cur_oi_pcr:.2f}x); upside call speculation crowded."
-        )
+        txt = f"{prefix_en} Call-FOMO heat (IV {cur_iv:.1f}%, 25D Skew {cur_skew:+.2f}pp, OI PCR {cur_oi_pcr:.2f}x); upside call speculation crowded."
     elif cur_iv >= fear_iv_th and (cur_oi_pcr >= fear_pcr_th or cur_vol_pcr >= fear_pcr_th) and cur_skew <= fear_skew_th:
         sig = SignalState.BULLISH_ENTRY
-        txt = (
-            f"{prefix_en} Put-protection climax (IV {cur_iv:.1f}%, OI PCR {cur_oi_pcr:.2f}x, "
-            f"Vol PCR {cur_vol_pcr:.2f}x, Skew {cur_skew:+.2f}pp); contrarian fear zone."
-        )
+        txt = f"{prefix_en} Put-protection climax (IV {cur_iv:.1f}%, OI PCR {cur_oi_pcr:.2f}x, Vol PCR {cur_vol_pcr:.2f}x, Skew {cur_skew:+.2f}pp); contrarian fear zone."
     elif cur_iv >= high_iv_warn_th:
         sig = SignalState.WARNING
         txt = f"{prefix_en} Implied vol elevated ({cur_iv:.1f}%, Skew {cur_skew:+.2f}pp); tail turbulence active."
     else:
         sig = SignalState.NEUTRAL_HOLD
-        txt = (
-            f"{prefix_en} ATM IV {cur_iv:.1f}%, OI PCR {cur_oi_pcr:.2f}x, "
-            f"Vol PCR {cur_vol_pcr:.2f}x, 25D Skew {cur_skew:+.2f}pp."
-        )
+        txt = f"{prefix_en} ATM IV {cur_iv:.1f}%, OI PCR {cur_oi_pcr:.2f}x, Vol PCR {cur_vol_pcr:.2f}x, 25D Skew {cur_skew:+.2f}pp."
 
     iv_lbl_zh = "隐波iVIX" if indicator_id == "M2.12" else f"{prefix_zh}隐波"
     oi_lbl_zh = "持仓PCR" if indicator_id == "M2.12" else f"{prefix_zh}持仓PCR"
@@ -94,20 +81,11 @@ def _build_option_surface_card(
     sk_lbl_zh = "25D偏度" if indicator_id == "M2.12" else f"{prefix_zh} 25D偏度"
 
     reading = build_indicator_reading(
-        indicator_id=indicator_id,
-        name=name,
-        module="smart_money",
-        series=iv_s,
-        unit="%",
-        pct_window=win_pct,
-        min_periods=min_p,
-        signal=sig,
-        interpretation=txt,
+        indicator_id=indicator_id, name=name, module="smart_money", series=iv_s, unit="%",
+        pct_window=win_pct, min_periods=min_p, signal=sig, interpretation=txt,
         extra={
-            "oi_pcr": round(cur_oi_pcr, 3),
-            "volume_pcr": round(cur_vol_pcr, 3),
-            "skew_25d": round(cur_skew, 2),
-            "flow_to_wall_ratio": round(cur_vol_pcr / max(cur_oi_pcr, 0.1), 2),
+            "oi_pcr": round(cur_oi_pcr, 3), "volume_pcr": round(cur_vol_pcr, 3),
+            "skew_25d": round(cur_skew, 2), "flow_to_wall_ratio": round(cur_vol_pcr / max(cur_oi_pcr, 0.1), 2),
         },
         allow_static_signal=True,
         sub_series=[
@@ -116,6 +94,7 @@ def _build_option_surface_card(
             {"key": "pcr", "label_zh": vol_lbl_zh, "label_en": "Vol PCR", "unit": "x", "color": "#f59e0b", "series": vol_pcr_s, "axis_mode": "pivot_anchored", "pivot": pcr_pivot, "min_span": 0.35},
             {"key": "skew", "label_zh": sk_lbl_zh, "label_en": "25D Skew", "unit": "pp", "color": "#a78bfa", "series": skew_s, "axis_mode": "zero_centered", "min_span": 6.0},
         ],
+        cfg=cfg,
     )
     return reading, sig, iv_s, oi_pcr_s, vol_pcr_s, skew_s
 
@@ -181,6 +160,7 @@ def evaluate_smart_money_module(
             {"key": "if", "label_zh": "IF基差", "label_en": "IF Basis", "unit": "%", "color": "#f59e0b", "series": basis_map.get("IF", pd.Series(dtype=float))},
             {"key": "ih", "label_zh": "IH基差", "label_en": "IH Basis", "unit": "%", "color": "#10b981", "series": basis_map.get("IH", pd.Series(dtype=float))},
         ],
+        cfg=cfg,
     )
 
     # M2.10: Term Structure Slope (Far Quarter - Front Month Annualized Basis in pp)
@@ -237,6 +217,7 @@ def evaluate_smart_money_module(
             {"key": "far_basis", "label_zh": "远季IM基差", "label_en": "Far IM Basis", "unit": "%", "color": "#a78bfa", "series": far_im_s},
             {"key": "front_basis", "label_zh": "当月IM基差", "label_en": "Front IM Basis", "unit": "%", "color": "#f59e0b", "series": front_im_s},
         ],
+        cfg=cfg,
     )
 
     # M2.11: Unified Futures Positioning — OI x Price x Basis Resonance & Top-20 Seat Net Short / Vol-OI
@@ -264,11 +245,9 @@ def evaluate_smart_money_module(
         spec_s = pd.Series(dtype=float)
 
     cur_spec = _last_finite(spec_s, 0.8)
-    r_nsr_tmp = build_indicator_reading(
-        indicator_id="M2.11_nsr", name="NSR", module="smart_money", series=nsr_s, unit="%", pct_window=win_pct, min_periods=min_p
-    )
-    nsr_pct = 50.0 if r_nsr_tmp.percentile_3y is None else float(r_nsr_tmp.percentile_3y)
-    nsr_d5 = 0.0 if r_nsr_tmp.delta_5d is None else float(r_nsr_tmp.delta_5d)
+    _, nsr_pct_raw, nsr_d5_raw = compute_series_stats(nsr_s, pct_window=win_pct, min_periods=min_p)
+    nsr_pct = 50.0 if nsr_pct_raw is None else float(nsr_pct_raw)
+    nsr_d5 = 0.0 if nsr_d5_raw is None else float(nsr_d5_raw)
 
     if cur_state_str == "panic_short_build":
         oi_sig = SignalState.BEARISH_EXIT
@@ -305,6 +284,7 @@ def evaluate_smart_money_module(
             {"key": "nsr", "label_zh": "前20席位净空比", "label_en": "Top20 Net Short", "unit": "%", "color": "#a78bfa", "series": nsr_s},
             {"key": "spec", "label_zh": "投机度Vol/OI", "label_en": "Vol/OI", "unit": "x", "color": "#f59e0b", "series": spec_s, "axis_mode": "pivot_anchored", "pivot": 1.0, "min_span": 0.5},
         ],
+        cfg=cfg,
     )
 
     # --- 2. Four-Pillar Options Smart-Money Suite (M2.12 - M2.15) ---
@@ -329,6 +309,7 @@ def evaluate_smart_money_module(
         fomo_skew_th=3.5,
         high_iv_warn_th=26.0,
         pcr_pivot=0.70,
+        cfg=cfg,
     )
 
     # M2.13: CSI 1000 Index Options (CFFEX MO) ATM IV, OI PCR, Vol PCR & 25D Skew
@@ -347,36 +328,40 @@ def evaluate_smart_money_module(
         fomo_skew_th=1.2,
         high_iv_warn_th=34.5,
         pcr_pivot=0.80,
+        cfg=cfg,
     )
 
     # M2.14: Option Volatility Risk Premium VRP = IV (%) - 20D Realized Volatility (%)
-    rv_300_s = compute_realized_volatility_pct(csi300["close"], window=20) if not csi300.empty else pd.Series(dtype=float)
-    rv_1000_s = compute_realized_volatility_pct(csi1000["close"], window=20) if not csi1000.empty else pd.Series(dtype=float)
+    rvol_win = int(cfg.windows.get("realized_vol_window", 20))
+    rv_300_s = compute_realized_volatility_pct(csi300["close"], window=rvol_win) if not csi300.empty else pd.Series(dtype=float)
+    rv_1000_s = compute_realized_volatility_pct(csi1000["close"], window=rvol_win) if not csi1000.empty else pd.Series(dtype=float)
     vrp_300_s = compute_volatility_risk_premium(io_iv_s, rv_300_s)
     vrp_1000_s = compute_volatility_risk_premium(mo_iv_s, rv_1000_s)
 
     cur_vrp300 = _last_finite(vrp_300_s, 1.8)
-    cur_vrp1000 = _last_finite(vrp_1000_s, 0.5)
+    has_vrp1000 = not vrp_1000_s.dropna().empty
+    cur_vrp1000 = float(vrp_1000_s.dropna().iloc[-1]) if has_vrp1000 else float("nan")
     cur_rv300 = _last_finite(rv_300_s, 15.0)
     cur_rv1000 = _last_finite(rv_1000_s, 22.0)
 
-    if cur_vrp300 <= -3.0 or cur_vrp1000 <= -8.0:
+    vrp1000_str = f"{cur_vrp1000:+.2f}pp" if has_vrp1000 else "N/A"
+    if cur_vrp300 <= -3.0 or (has_vrp1000 and cur_vrp1000 <= -8.0):
         vrp_sig = SignalState.WARNING
         vrp_txt = (
-            f"Realized vol exceeds implied vol (CSI300 VRP {cur_vrp300:+.2f}pp, CSI1000 VRP {cur_vrp1000:+.2f}pp); "
+            f"Realized vol exceeds implied vol (CSI300 VRP {cur_vrp300:+.2f}pp, CSI1000 VRP {vrp1000_str}); "
             f"unpriced turbulence / negative-gamma shock active."
         )
-    elif cur_vrp300 >= 5.5 and cur_vrp1000 >= 3.0:
+    elif cur_vrp300 >= 5.5 and (not has_vrp1000 or cur_vrp1000 >= 3.0):
         vrp_sig = SignalState.BULLISH_ENTRY
         vrp_txt = (
-            f"Rich fear premium priced in options (CSI300 VRP {cur_vrp300:+.2f}pp, CSI1000 VRP {cur_vrp1000:+.2f}pp) "
+            f"Rich fear premium priced in options (CSI300 VRP {cur_vrp300:+.2f}pp, CSI1000 VRP {vrp1000_str}) "
             f"while realized vol stabilizes; high-odds contrarian setup."
         )
     else:
         vrp_sig = SignalState.NEUTRAL_HOLD
         vrp_txt = (
             f"CSI300 VRP {cur_vrp300:+.2f}pp (RV20 {cur_rv300:.1f}%), "
-            f"CSI1000 VRP {cur_vrp1000:+.2f}pp (RV20 {cur_rv1000:.1f}%)."
+            f"CSI1000 VRP {vrp1000_str} (RV20 {cur_rv1000:.1f}%)."
         )
 
     r_vrp = build_indicator_reading(
@@ -391,7 +376,7 @@ def evaluate_smart_money_module(
         interpretation=vrp_txt,
         extra={
             "vrp_300_pp": round(cur_vrp300, 2),
-            "vrp_1000_pp": round(cur_vrp1000, 2),
+            "vrp_1000_pp": round(cur_vrp1000, 2) if has_vrp1000 else None,
             "rv_300_pct": round(cur_rv300, 2),
             "rv_1000_pct": round(cur_rv1000, 2),
         },
@@ -402,6 +387,7 @@ def evaluate_smart_money_module(
             {"key": "rv_300", "label_zh": "沪深300实波RV20", "label_en": "CSI300 RV20", "unit": "%", "color": "#10b981", "series": rv_300_s, "axis_mode": "level_band", "min_span": 8.0, "hard_min": 5.0},
             {"key": "rv_1000", "label_zh": "中证1000实波RV20", "label_en": "CSI1000 RV20", "unit": "%", "color": "#f59e0b", "series": rv_1000_s, "axis_mode": "level_band", "min_span": 10.0, "hard_min": 8.0},
         ],
+        cfg=cfg,
     )
 
     # M2.15: Cross-Index Option IV Scissors & Skew Divergence (MO - IO)
@@ -459,6 +445,7 @@ def evaluate_smart_money_module(
             {"key": "skew_diff", "label_zh": "MO-IO偏度差", "label_en": "MO-IO Skew Diff", "unit": "pp", "color": "#a78bfa", "series": skew_diff_s, "axis_mode": "zero_centered", "min_span": 6.0},
             {"key": "oipcr_ratio", "label_zh": "MO/IO持仓PCR比", "label_en": "MO/IO OI-PCR", "unit": "x", "color": "#f59e0b", "series": oipcr_ratio_s, "axis_mode": "pivot_anchored", "pivot": 1.15, "min_span": 0.35},
         ],
+        cfg=cfg,
     )
 
     # --- 3. Cross-Asset & Offshore Macro Anchors (M2.16 - M2.18) ---
@@ -468,10 +455,12 @@ def evaluate_smart_money_module(
     cn30_mac = provider.get_macro_aligned("CN30Y")["value"]
     is_double_kill = False
     curve_regime = "Neutral"
+    tl_adj_s = compute_roll_adjusted_futures_close(tl_df, max_abs_roll_jump=0.022) if not tl_df.empty else pd.Series(dtype=float)
     if not csi300.empty and not tl_df.empty:
         eq_ret = csi300["close"].pct_change()
-        tl_close = tl_df["front_price"].reindex(csi300.index).ffill()
-        tl_ret = tl_close.pct_change()
+        tl_ret_raw = compute_roll_safe_futures_returns(tl_df, max_abs_roll_jump=0.022)
+        tl_ret = tl_ret_raw.reindex(csi300.index).fillna(0.0)
+        tl_close = tl_adj_s.reindex(csi300.index).ffill()
         corr_win = cfg.windows.get("corr_window", 40)
         sb_corr = eq_ret.rolling(corr_win, min_periods=20).corr(tl_ret)
         cur_corr = _last_finite(sb_corr, 0.0)
@@ -496,7 +485,8 @@ def evaluate_smart_money_module(
             else:
                 curve_regime = "Neutral Curve"
         elif not ts_df.empty:
-            ts_close = ts_df["front_price"].reindex(csi300.index).ffill()
+            ts_adj = compute_roll_adjusted_futures_close(ts_df, max_abs_roll_jump=0.008)
+            ts_close = ts_adj.reindex(csi300.index).ffill()
             ts_10d = float(ts_close.iloc[-1] / ts_close.iloc[-11] - 1.0) if len(ts_close) >= 11 else 0.0
             d30_est = -tl_10d / 0.18
             d2_est = -ts_10d / 0.019
@@ -540,6 +530,7 @@ def evaluate_smart_money_module(
             {"key": "sb_corr", "label_zh": "股债40D相关性", "label_en": "Stock-Bond Corr", "unit": "corr", "color": "#38bdf8", "series": sb_corr},
             {"key": "curve_bp", "label_zh": "30Y-10Y利差(bp)", "label_en": "30Y-10Y (bp)", "unit": "bp", "color": "#f59e0b", "series": slope_30_10, "min_span": 15.0},
         ],
+        cfg=cfg,
     )
 
     # M2.17: Offshore Lead Compass (5D Composite Return of HKEX HSTECH & SGX A50 + USD/CNH)
@@ -549,7 +540,13 @@ def evaluate_smart_money_module(
     hstech_5d_s = 100.0 * hstech_s.pct_change(5) if not hstech_s.empty else pd.Series(dtype=float)
     a50_5d_s = 100.0 * a50_s.pct_change(5) if not a50_s.empty else pd.Series(dtype=float)
     if not hstech_5d_s.dropna().empty and not a50_5d_s.dropna().empty:
-        off_comp_s = 0.60 * hstech_5d_s + 0.40 * a50_5d_s.reindex(hstech_5d_s.index).ffill().fillna(0.0)
+        u_idx = hstech_5d_s.index.union(a50_5d_s.index).sort_values()
+        h_al = hstech_5d_s.reindex(u_idx)
+        a_al = a50_5d_s.reindex(u_idx).ffill(limit=2)
+        w_h = h_al.notna().astype(float) * 0.60
+        w_a = a_al.notna().astype(float) * 0.40
+        w_tot = (w_h + w_a).replace(0.0, np.nan)
+        off_comp_s = (h_al.fillna(0.0) * w_h + a_al.fillna(0.0) * w_a) / w_tot
     elif not hstech_5d_s.dropna().empty:
         off_comp_s = hstech_5d_s
     else:
@@ -577,6 +574,7 @@ def evaluate_smart_money_module(
             {"key": "a50_5d", "label_zh": "A50 5日%", "label_en": "A50 5D", "unit": "%", "color": "#10b981", "series": a50_5d_s},
             {"key": "usdcnh", "label_zh": "离岸人民币", "label_en": "USD/CNH", "unit": "CNH", "color": "#a78bfa", "series": cnh_s, "min_span": 0.12},
         ],
+        cfg=cfg,
     )
 
     # M2.18: China-US 10Y Yield Spread (CN10Y - Causal US10Y)
@@ -615,6 +613,7 @@ def evaluate_smart_money_module(
             {"key": "cn10y", "label_zh": "中债10Y", "label_en": "CN10Y", "unit": "%", "color": "#10b981", "series": cn10y_s},
             {"key": "us10y", "label_zh": "美债10Y", "label_en": "US10Y", "unit": "%", "color": "#f43f5e", "series": us10y_s},
         ],
+        cfg=cfg,
     )
 
     readings = (r_basis, r_slope, r_oi, r_opt_300, r_opt_1000, r_vrp, r_xopt, r_sb, r_off, r_cn_us)
@@ -663,6 +662,11 @@ def evaluate_smart_money_module(
         if "IH" in basis_map and "IM" in basis_map and not basis_map["IH"].empty and not basis_map["IM"].empty
         else pd.Series(dtype=float)
     )
+    tl_up_sma20 = bool(
+        not tl_adj_s.dropna().empty
+        and len(tl_adj_s.dropna()) >= 20
+        and float(tl_adj_s.dropna().iloc[-1]) > float(compute_sma(tl_adj_s.dropna(), 20).iloc[-1])
+    )
     meta = {
         "is_double_kill": is_double_kill,
         "curve_regime": curve_regime,
@@ -671,7 +675,8 @@ def evaluate_smart_money_module(
         "ih_im_basis_series": ih_im_basis_s,
         "vrp_300_pp": round(cur_vrp300, 2),
         "mo_io_iv_spread_pp": round(cur_iv_sp, 2),
-        "tl_10d_up": bool(not tl_df.empty and len(tl_df) >= 11 and float(tl_df["front_price"].iloc[-1]) > float(tl_df["front_price"].iloc[-11])),
+        "tl_10d_up": tl_up_sma20 or bool(not tl_adj_s.dropna().empty and len(tl_adj_s.dropna()) >= 11 and float(tl_adj_s.dropna().iloc[-1]) > float(tl_adj_s.dropna().iloc[-11])),
+        "tl_above_sma20": tl_up_sma20,
     }
     summary = (
         f"Smart Money Score {score:.1f}/100 ({state.value}): "

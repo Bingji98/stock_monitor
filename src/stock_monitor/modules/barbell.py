@@ -11,7 +11,12 @@ from stock_monitor.data.provider import MarketDataProvider
 from stock_monitor.domain.chart_spec import get_indicator_axis_spec
 from stock_monitor.domain.enums import MarketRegime, SignalState
 from stock_monitor.domain.signals import IndicatorReading, ScoreCard
-from stock_monitor.factors.scoring import build_indicator_reading, reconstruct_module_score_series
+from stock_monitor.factors.scoring import (
+    build_indicator_reading,
+    compute_series_stats,
+    reconstruct_module_score_series,
+)
+from stock_monitor.operators.derivatives import compute_roll_adjusted_futures_close
 from stock_monitor.operators.microstructure import compute_realized_vol_ann
 from stock_monitor.operators.normalization import safe_denom
 
@@ -54,10 +59,8 @@ def evaluate_barbell_module(
         ashare_ret20_diff = pd.Series(dtype=float)
         cur_60_diff = 0.0
 
-    r_sc_tmp = build_indicator_reading(
-        indicator_id="M5.31", name="Scissors", module="barbell", series=ret20_diff, unit="%", pct_window=win_pct, min_periods=min_p
-    )
-    sc_pct = 50.0 if r_sc_tmp.percentile_3y is None else float(r_sc_tmp.percentile_3y)
+    _, sc_pct_raw, _ = compute_series_stats(ret20_diff, pct_window=win_pct, min_periods=min_p)
+    sc_pct = 50.0 if sc_pct_raw is None else float(sc_pct_raw)
     if sc_pct >= th["scissors_extreme_percentile"]:
         sc_sig = SignalState.WARNING
         sc_txt = f"Broad Tech outpaced Dividend to {sc_pct:.0f}th pct extreme; elevated mean-reversion rotation odds toward Dividend."
@@ -83,6 +86,7 @@ def evaluate_barbell_module(
             {"key": "scissors_60d", "label_zh": "泛科技60D剪刀差", "label_en": "Broad 60D Scissors", "unit": "%", "color": "#38bdf8", "series": ret60_diff},
             {"key": "ashare_scissors_20d", "label_zh": "A股科技20D剪刀差", "label_en": "A-Tech 20D Scissors", "unit": "%", "color": "#10b981", "series": ashare_ret20_diff},
         ],
+        cfg=cfg,
     )
 
     # M5.32: TMT / Dividend & Broad-Tech / Dividend Turnover Crowding Ratio
@@ -123,6 +127,7 @@ def evaluate_barbell_module(
             {"key": "tmt_div", "label_zh": "TMT/红利成交比", "label_en": "TMT/Div Ratio", "unit": "x", "color": "#38bdf8", "series": crowd_ratio},
             {"key": "broad_tech_div", "label_zh": "泛科技/红利成交比", "label_en": "BroadTech/Div Ratio", "unit": "x", "color": "#a78bfa", "series": broad_crowd_ratio},
         ],
+        cfg=cfg,
     )
 
     # M5.33: Derivatives Style & Duration Compass (IM/IH Price Ratio + IH-IM Basis + 30Y TL)
@@ -146,6 +151,7 @@ def evaluate_barbell_module(
         else "Balanced"
     )
     tl_fut_df = provider.get_futures("TL")
+    tl_adj_s = compute_roll_adjusted_futures_close(tl_fut_df, max_abs_roll_jump=0.022) if not tl_fut_df.empty else pd.Series(dtype=float)
     ih_im_basis_s: pd.Series = smart_meta.get("ih_im_basis_series", pd.Series(dtype=float))
     r_compass = build_indicator_reading(
         indicator_id="M5.33",
@@ -161,8 +167,9 @@ def evaluate_barbell_module(
         sub_series=[
             {"key": "im_ih", "label_zh": "IM/IH比价", "label_en": "IM/IH Ratio", "unit": "x", "color": "#38bdf8", "series": im_ih_ratio},
             {"key": "ih_im_basis", "label_zh": "IH-IM基差差", "label_en": "IH-IM Basis", "unit": "pp", "color": "#f59e0b", "series": ih_im_basis_s, "axis_mode": "zero_centered", "min_span": 5.0},
-            {"key": "tl30", "label_zh": "30Y国债TL", "label_en": "30Y TL", "unit": "RMB", "color": "#10b981", "series": tl_fut_df["front_price"] if not tl_fut_df.empty else pd.Series(dtype=float), "min_span": 2.5},
+            {"key": "tl30", "label_zh": "30Y国债TL", "label_en": "30Y TL", "unit": "RMB", "color": "#10b981", "series": tl_adj_s, "min_span": 2.5},
         ],
+        cfg=cfg,
     )
 
     # M5.34: Master 3D Cockpit & Barbell Regime Allocation Decision
@@ -200,14 +207,14 @@ def evaluate_barbell_module(
             "Dual-Leg Alert Triggered: Both TMT Crowding Red Alert and Dividend Exit Checklist Active"
         )
         m_state = SignalState.WARNING
-    elif tmt_overcrowded or (d_sc >= th["defense_tilt_score"] and (d_sc - t_sc >= 10.0) and not div_exit):
+    elif (tmt_overcrowded and not div_exit) or (d_sc >= th["defense_tilt_score"] and (d_sc - t_sc >= 10.0) and not div_exit):
         regime = MarketRegime.DIVIDEND_DEFENSE
         headline = (
             f"Dividend Relative Strength State: Dividend Score {d_sc:.1f} vs Tech {t_sc:.1f} "
             f"(TMT Crowded={tmt_overcrowded})"
         )
         m_state = SignalState.WARNING if tmt_overcrowded else SignalState.BULLISH_ENTRY
-    elif div_exit or (t_sc >= th["offense_tilt_score"] and (t_sc - d_sc >= 10.0) and not tmt_overcrowded):
+    elif (div_exit and not tmt_overcrowded) or (t_sc >= th["offense_tilt_score"] and (t_sc - d_sc >= 10.0) and not tmt_overcrowded):
         regime = MarketRegime.TECH_OFFENSE
         headline = (
             f"Hard Tech Relative Strength State: Tech Score {t_sc:.1f} vs Dividend {d_sc:.1f} "
@@ -280,6 +287,7 @@ def evaluate_barbell_module(
                     {"key": "tech", "label_zh": "硬科技分", "label_en": "Hard Tech", "unit": "score", "color": "#f59e0b", "series": score_panel["tech"]},
                     {"key": "div", "label_zh": "红利分", "label_en": "Dividend", "unit": "score", "color": "#10b981", "series": score_panel["div"]},
                 ],
+                cfg=cfg,
             )
         else:
             r_master = _make_master_reading(
@@ -291,6 +299,7 @@ def evaluate_barbell_module(
                 signal=m_state,
                 interpretation=headline,
                 extra=master_extra,
+                cfg=cfg,
             )
     else:
         r_master = _make_master_reading(
@@ -302,31 +311,40 @@ def evaluate_barbell_module(
             signal=m_state,
             interpretation=headline,
             extra=master_extra,
+            cfg=cfg,
         )
 
-    # M5.35: Tech vs Dividend 20D Volatility Comparison & 1:1 Equal-Capital Euler Variance Share (Audit D6)
+    # M5.35: Tech vs Dividend 20D Volatility Comparison & 1:1 Equal-Capital Euler Variance Share (Primary Curve)
+    rvol_w = int(cfg.windows.get("realized_vol_window", 20))
     rho_20 = 0.0
     if not tech_close.empty and not div_close.empty:
         t_rets = tech_close.pct_change()
         d_rets = div_close.reindex(tech_close.index).ffill().pct_change()
-        vol_t_s = compute_realized_vol_ann(t_rets, 20)
-        vol_d_s = compute_realized_vol_ann(d_rets, 20)
+        vol_t_s = compute_realized_vol_ann(t_rets, rvol_w)
+        vol_d_s = compute_realized_vol_ann(d_rets, rvol_w)
         rp_tech_s = 100.0 * vol_d_s / safe_denom(vol_t_s + vol_d_s)
+        corr_20_s = t_rets.rolling(rvol_w, min_periods=10).corr(d_rets).clip(-0.99, 0.99).fillna(0.0)
+        cov_td_s = corr_20_s * vol_t_s * vol_d_s
+        mrc_t_s = (vol_t_s ** 2) + cov_td_s
+        mrc_d_s = (vol_d_s ** 2) + cov_td_s
+        tech_var_share_s = (100.0 * mrc_t_s / safe_denom(mrc_t_s + mrc_d_s)).clip(0.0, 100.0)
         cur_vt = float(vol_t_s.dropna().iloc[-1]) if not vol_t_s.dropna().empty else 30.0
         cur_vd = float(vol_d_s.dropna().iloc[-1]) if not vol_d_s.dropna().empty else 13.0
-        aligned_rets = pd.DataFrame({"t": t_rets, "d": d_rets}).dropna().iloc[-20:]
+        aligned_rets = pd.DataFrame({"t": t_rets, "d": d_rets}).dropna().iloc[-rvol_w:]
         if len(aligned_rets) >= 10:
             corr_val = float(aligned_rets["t"].corr(aligned_rets["d"]))
             if not pd.isna(corr_val):
                 rho_20 = float(min(0.99, max(-0.99, corr_val)))
     else:
+        vol_t_s = pd.Series(dtype=float)
+        vol_d_s = pd.Series(dtype=float)
         rp_tech_s = pd.Series(dtype=float)
+        tech_var_share_s = pd.Series(dtype=float)
         cur_vt = 30.0
         cur_vd = 13.0
 
     rp_tech_pct = 100.0 * cur_vd / max(1e-6, cur_vt + cur_vd)
     rp_div_pct = 100.0 - rp_tech_pct
-    # Exact Euler variance contribution under an objective 1:1 equal-capital benchmark (w_T = w_D = 0.5)
     cov_td = rho_20 * cur_vt * cur_vd
     mrc_t = (cur_vt ** 2) + cov_td
     mrc_d = (cur_vd ** 2) + cov_td
@@ -336,7 +354,7 @@ def evaluate_barbell_module(
         indicator_id="M5.35",
         name="Tech vs Dividend Volatility & 1:1 Variance Share",
         module="barbell",
-        series=rp_tech_s,
+        series=tech_var_share_s,
         unit="%",
         pct_window=win_pct,
         min_periods=min_p,
@@ -353,11 +371,14 @@ def evaluate_barbell_module(
             "risk_parity_dividend_pct": round(rp_div_pct, 2),
             "active_tech_risk_contrib_pct": round(tech_risk_contrib, 2),
         },
+        allow_static_signal=True,
         sub_series=[
-            {"key": "rp_tech", "label_zh": "等波倒数比", "label_en": "Inv-Vol %", "unit": "%", "color": "#38bdf8", "series": rp_tech_s},
-            {"key": "vol_tech", "label_zh": "科技20D波动率", "label_en": "Tech Vol %", "unit": "%", "color": "#f59e0b", "series": vol_t_s if not tech_close.empty and not div_close.empty else pd.Series(dtype=float)},
-            {"key": "vol_div", "label_zh": "红利20D波动率", "label_en": "Div Vol %", "unit": "%", "color": "#10b981", "series": vol_d_s if not tech_close.empty and not div_close.empty else pd.Series(dtype=float)},
+            {"key": "euler_tech", "label_zh": "1:1科技方差占比", "label_en": "1:1 Tech Var %", "unit": "%", "color": "#38bdf8", "series": tech_var_share_s},
+            {"key": "rp_tech", "label_zh": "等波倒数比", "label_en": "Inv-Vol %", "unit": "%", "color": "#a78bfa", "series": rp_tech_s},
+            {"key": "vol_tech", "label_zh": "科技20D波动率", "label_en": "Tech Vol %", "unit": "%", "color": "#f59e0b", "series": vol_t_s},
+            {"key": "vol_div", "label_zh": "红利20D波动率", "label_en": "Div Vol %", "unit": "%", "color": "#10b981", "series": vol_d_s},
         ],
+        cfg=cfg,
     )
 
     readings = (r_scissors, r_cr, r_compass, r_master, r_rp)
@@ -387,10 +408,11 @@ def _make_master_reading(
     signal: SignalState,
     interpretation: str,
     extra: dict[str, Any],
+    cfg: AppConfig | None = None,
 ) -> IndicatorReading:
     # Point-in-time synthesis score: never fabricate fake 3Y percentiles, Z-scores, or 0.0 deltas (Audit D5)
     ex_out = dict(extra)
-    ex_out["axis_spec"] = get_indicator_axis_spec(indicator_id, unit).to_dict(lang="en")
+    ex_out["axis_spec"] = get_indicator_axis_spec(indicator_id, unit, cfg=cfg).to_dict(lang="en")
     return IndicatorReading(
         indicator_id=indicator_id,
         name=name,

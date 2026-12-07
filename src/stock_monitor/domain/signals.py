@@ -4,9 +4,26 @@ from __future__ import annotations
 
 from collections.abc import Collection
 from dataclasses import dataclass, field
+import math
 from typing import Any
 
 from stock_monitor.domain.enums import MarketRegime, SignalState
+
+
+def sanitize_for_json(obj: Any) -> Any:
+    """Recursively replace NaN/Inf floats with None to guarantee RFC 8259 valid JSON."""
+    if isinstance(obj, float):
+        return None if (math.isnan(obj) or math.isinf(obj)) else obj
+    if isinstance(obj, dict):
+        return {str(k): sanitize_for_json(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [sanitize_for_json(v) for v in obj]
+    if hasattr(obj, "item"):
+        val = obj.item()
+        if isinstance(val, float) and (math.isnan(val) or math.isinf(val)):
+            return None
+        return val
+    return obj
 
 
 @dataclass(frozen=True)
@@ -97,7 +114,7 @@ class ScoreCard:
         }
 
 
-SNAPSHOT_SCHEMA_VERSION = 14
+SNAPSHOT_SCHEMA_VERSION = 15
 
 
 @dataclass(frozen=True)

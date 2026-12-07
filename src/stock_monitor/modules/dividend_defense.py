@@ -11,7 +11,15 @@ from stock_monitor.config import AppConfig
 from stock_monitor.data.provider import MarketDataProvider
 from stock_monitor.domain.enums import SignalState
 from stock_monitor.domain.signals import ChecklistRuleResult, ScoreCard
-from stock_monitor.factors.scoring import aggregate_weighted_scores, build_indicator_reading
+from stock_monitor.factors.scoring import (
+    aggregate_weighted_scores,
+    build_indicator_reading,
+    compute_series_stats,
+)
+from stock_monitor.operators.derivatives import (
+    compute_roll_adjusted_futures_close,
+    compute_roll_safe_futures_returns,
+)
 from stock_monitor.operators.microstructure import compute_realized_vol_ann
 from stock_monitor.operators.normalization import (
     rolling_percentile_causal,
@@ -58,10 +66,7 @@ def evaluate_dividend_defense_module(
         cur_dy = 5.0
 
     dy_floor = float(th.get("div_yield_abs_entry_floor", 4.5))
-    r_sp_tmp = build_indicator_reading(
-        indicator_id="M4.24", name="Spread", module="dividend_defense", series=spread_10y, unit="%", pct_window=win_pct, min_periods=min_p
-    )
-    sp_pct = r_sp_tmp.percentile_3y
+    _, sp_pct, _ = compute_series_stats(spread_10y, pct_window=win_pct, min_periods=min_p)
     sp_eff = 50.0 if sp_pct is None else float(sp_pct)
     if sp_pct is not None and sp_pct >= th["spread_10y_entry_percentile"] and cur_dy >= dy_floor:
         sp_sig = SignalState.BULLISH_ENTRY
@@ -95,6 +100,7 @@ def evaluate_dividend_defense_module(
             {"key": "spread30", "label_zh": "红利-30Y利差", "label_en": "DY-CN30Y", "unit": "%", "color": "#10b981", "series": spread_30y if not div_bars.empty and "div_yield_ttm" in div_bars.columns else pd.Series(dtype=float)},
             {"key": "dy", "label_zh": "红利股息率", "label_en": "Div Yield", "unit": "%", "color": "#f59e0b", "series": dy_s if not div_bars.empty and "div_yield_ttm" in div_bars.columns else pd.Series(dtype=float)},
         ],
+        cfg=cfg,
     )
 
     # M4.25: Dividend Turnover Share % of All-A & Relative Turnover
@@ -124,19 +130,20 @@ def evaluate_dividend_defense_module(
         min_periods=min_p,
         signal=ds_sig,
         interpretation=ds_txt,
+        cfg=cfg,
     )
 
     # M4.26: 20D Realized Volatility Spike & RSI(14) Overbought Divergence
+    rvol_w = int(cfg.windows.get("realized_vol_window", 20))
+    rsi_w = int(cfg.windows.get("rsi_window", 14))
     if not div_bars.empty:
-        rvol_s = compute_realized_vol_ann(div_bars["close"].pct_change(), 20)
-        rsi_s = compute_rsi(div_bars["close"], 14)
+        rvol_s = compute_realized_vol_ann(div_bars["close"].pct_change(), rvol_w)
+        rsi_s = compute_rsi(div_bars["close"], rsi_w)
     else:
         rvol_s = pd.Series(dtype=float)
         rsi_s = pd.Series(dtype=float)
-    r_vol_tmp = build_indicator_reading(
-        indicator_id="M4.26", name="RVol", module="dividend_defense", series=rvol_s, unit="%", pct_window=win_pct, min_periods=min_p
-    )
-    rvol_pct = 50.0 if r_vol_tmp.percentile_3y is None else float(r_vol_tmp.percentile_3y)
+    _, rvol_pct_raw, _ = compute_series_stats(rvol_s, pct_window=win_pct, min_periods=min_p)
+    rvol_pct = 50.0 if rvol_pct_raw is None else float(rvol_pct_raw)
     cur_rsi = float(rsi_s.dropna().iloc[-1]) if not rsi_s.dropna().empty else 50.0
     # Detect either overbought RSI >= threshold OR price near 20D high while RSI falls vs 10D peak (bearish RSI divergence)
     near_20d_high = not div_bars.empty and len(div_bars) >= 20 and float(div_bars["close"].iloc[-1]) >= 0.985 * float(div_bars["close"].iloc[-20:].max())
@@ -164,6 +171,7 @@ def evaluate_dividend_defense_module(
             {"key": "rvol", "label_zh": "20日波动率", "label_en": "20D Vol", "unit": "%", "color": "#38bdf8", "series": rvol_s},
             {"key": "rsi", "label_zh": "RSI(14)", "label_en": "RSI(14)", "unit": "pts", "color": "#f59e0b", "series": rsi_s, "axis_mode": "bounded_pct", "min_span": 25.0, "hard_min": 0.0, "hard_max": 100.0},
         ],
+        cfg=cfg,
     )
 
     # M4.27: Dividend Internal MA20 Shrinkage & Stable-vs-Cyclical Sub-Bucket Split
@@ -200,19 +208,21 @@ def evaluate_dividend_defense_module(
             {"key": "ma60", "label_zh": "红利MA60", "label_en": "Div MA60", "unit": "%", "color": "#f59e0b", "series": ma60_d_s},
             {"key": "stable_cyclical_spread", "label_zh": "稳定-周期20D差", "label_en": "Stable-Cyclical 20D", "unit": "pp", "color": "#a78bfa", "series": split_diff_s, "axis_mode": "zero_centered", "min_span": 8.0},
         ],
+        cfg=cfg,
     )
 
-    # M4.28: Cyclical Dividend Commodity Trap Guard (JM Coking Coal, J Coke, SC Crude)
+    # M4.28: Cyclical Dividend Commodity Trap Guard (JM Coking Coal, J Coke, SC Crude — Roll-Adjusted)
     broken_comms: list[str] = []
     comm_series: dict[str, pd.Series] = {}
+    ma_short_w = int(cfg.windows.get("ma_short", 20))
     for c_sym in ("JM", "J", "SC"):
         cdf = provider.get_futures(c_sym)
         if not cdf.empty and len(cdf) >= 25:
-            px = cdf["front_price"]
-            comm_series[c_sym] = px
-            ma20_c = compute_sma(px, 20)
-            ret20_c = float(px.iloc[-1] / px.iloc[-21] - 1.0)
-            if float(px.iloc[-1]) < float(ma20_c.iloc[-1]) and ret20_c < -0.06:
+            px_adj = compute_roll_adjusted_futures_close(cdf)
+            comm_series[c_sym] = px_adj
+            ma20_c = compute_sma(px_adj, ma_short_w)
+            ret20_c = float(px_adj.iloc[-1] / px_adj.iloc[-21] - 1.0)
+            if float(px_adj.iloc[-1]) < float(ma20_c.iloc[-1]) and ret20_c < -0.06:
                 broken_comms.append(f"{c_sym} ({ret20_c * 100:+.1f}%)")
     jm_s = comm_series.get("JM", pd.Series(dtype=float))
     trap_triggered = len(broken_comms) >= 2
@@ -238,6 +248,7 @@ def evaluate_dividend_defense_module(
             {"key": "j", "label_zh": "焦炭J", "label_en": "Coke J", "unit": "RMB/t", "color": "#f59e0b", "series": comm_series.get("J", pd.Series(dtype=float)), "min_span": 150.0},
             {"key": "sc", "label_zh": "原油SC", "label_en": "Crude SC", "unit": "RMB/bbl", "color": "#10b981", "series": comm_series.get("SC", pd.Series(dtype=float)), "min_span": 40.0},
         ],
+        cfg=cfg,
     )
 
     # M4.29: Hang Seng AH-Premium Index (HSAHP) & A-vs-HK Dividend Selection
@@ -262,6 +273,7 @@ def evaluate_dividend_defense_module(
         min_periods=min_p,
         signal=ah_sig,
         interpretation=ah_txt,
+        cfg=cfg,
     )
 
     # M4.30: Seasonal Dividend Calendar Window & Actionable Entry/Exit Checklist
@@ -286,9 +298,11 @@ def evaluate_dividend_defense_module(
     if not div_bars.empty and not div_raw_bars.empty and len(div_bars) >= 61:
         tr_c = div_bars["close"].astype(float)
         px_c = div_raw_bars["close"].astype(float).reindex(tr_c.index).ffill()
-        tr_diff_60 = 100.0 * ((tr_c / safe_denom(tr_c.shift(60))) - (px_c / safe_denom(px_c.shift(60)))).clip(lower=0.0)
-        if float(tr_diff_60.dropna().max() if not tr_diff_60.dropna().empty else 0.0) > 0.02:
-            realized_div_60d_s = tr_diff_60
+        has_distinct_tr = bool((tr_c - px_c).abs().max() > 1e-6)
+        if has_distinct_tr:
+            realized_div_60d_s = (
+                100.0 * ((tr_c / safe_denom(tr_c.shift(60))) / safe_denom(px_c / safe_denom(px_c.shift(60))) - 1.0)
+            ).clip(lower=0.0)
     if realized_div_60d_s.empty and not div_bars.empty and "div_yield_ttm" in div_bars.columns:
         realized_div_60d_s = (div_bars["div_yield_ttm"].astype(float) * (60.0 / 252.0)).clip(lower=0.0)
 
@@ -303,10 +317,12 @@ def evaluate_dividend_defense_module(
         signal=SignalState.BULLISH_ENTRY if in_accum_season else SignalState.WARNING if in_exdiv_season else SignalState.NEUTRAL_HOLD,
         interpretation=f"Calendar month {mo}: {season_label}.",
         extra={"season_label": season_label},
+        allow_static_signal=True,
         sub_series=[
             {"key": "season_flag", "label_zh": "分红日历窗口", "label_en": "Dividend Season", "unit": "flag", "color": "#38bdf8", "series": season_s},
             {"key": "realized_div_60d", "label_zh": "60日实现分红率", "label_en": "60D Realized Div %", "unit": "%", "color": "#10b981", "series": realized_div_60d_s, "min_span": 1.2, "hard_min": 0.0},
         ],
+        cfg=cfg,
     )
 
     # M4.31: Dividend 250D Drawdown ("Golden Pit" Dip Gauge) & 60D Bond Beta to 30Y TL
@@ -316,7 +332,7 @@ def evaluate_dividend_defense_module(
         cur_dd = float(dd_s.dropna().iloc[-1]) if not dd_s.dropna().empty else 0.0
         if not tl_df.empty and len(div_bars) >= 65:
             d_ret_all = div_bars["close"].pct_change()
-            b_ret_all = tl_df["front_price"].reindex(div_bars.index).ffill().pct_change()
+            b_ret_all = compute_roll_safe_futures_returns(tl_df, max_abs_roll_jump=0.022).reindex(div_bars.index).fillna(0.0)
             roll_var_b = b_ret_all.rolling(60, min_periods=30).var(ddof=1)
             bond_beta_s = (d_ret_all.rolling(60, min_periods=30).cov(b_ret_all) / safe_denom(roll_var_b)).clip(-3.0, 3.0)
             d_ret = d_ret_all.iloc[-60:]
@@ -360,6 +376,7 @@ def evaluate_dividend_defense_module(
             {"key": "dd_250d", "label_zh": "红利250日回撤", "label_en": "250D Drawdown", "unit": "%", "color": "#38bdf8", "series": dd_s},
             {"key": "bond_beta", "label_zh": "60日长债Beta", "label_en": "60D Bond Beta", "unit": "beta", "color": "#10b981", "series": bond_beta_s, "axis_mode": "zero_centered", "min_span": 0.6},
         ],
+        cfg=cfg,
     )
 
     # Explicit 5-Rule Dividend Entry & Exit Checklist Engine (preserve explicit sp_pct == 0.0! Audit D4)
@@ -449,7 +466,7 @@ def evaluate_dividend_defense_module(
         "div_share_series": div_share_s,
         "div_close": div_bars["close"] if not div_bars.empty else pd.Series(dtype=float),
         "div_exit_triggered": exit_triggered,
-        "div_entry_triggered": (c1_trig or c2_trig) and not exit_triggered,
+        "div_entry_triggered": (c1_trig or c2_trig or c_dip_trig) and not exit_triggered,
     }
     return (
         ScoreCard(

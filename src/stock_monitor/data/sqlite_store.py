@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import math
 import re
 import sqlite3
 from datetime import datetime, timezone
@@ -11,6 +10,8 @@ from pathlib import Path
 from typing import Any, Sequence
 
 import pandas as pd
+
+from stock_monitor.domain.signals import sanitize_for_json
 
 _ALLOWED_TABLES: frozenset[str] = frozenset(
     {
@@ -27,22 +28,6 @@ _ALLOWED_TABLES: frozenset[str] = frozenset(
     }
 )
 _IDENT_RE = re.compile(r"^[a-z_][a-z0-9_]*$")
-
-
-def sanitize_for_json(obj: Any) -> Any:
-    """Recursively replace NaN/Inf floats with None to guarantee RFC 8259 valid JSON."""
-    if isinstance(obj, float):
-        return None if (math.isnan(obj) or math.isinf(obj)) else obj
-    if isinstance(obj, dict):
-        return {str(k): sanitize_for_json(v) for k, v in obj.items()}
-    if isinstance(obj, (list, tuple)):
-        return [sanitize_for_json(v) for v in obj]
-    if hasattr(obj, "item"):
-        val = obj.item()
-        if isinstance(val, float) and (math.isnan(val) or math.isinf(val)):
-            return None
-        return val
-    return obj
 
 
 class SQLiteStore:
@@ -381,14 +366,27 @@ class SQLiteStore:
             return 0, None
         return int(row[0]), (str(row[1])[:10] if row[1] else None)
 
-    def get_latest_equity_adj_map(self, trade_date_str: str) -> dict[str, tuple[float, float]]:
-        """Return {symbol: (close, adj_factor)} for `trade_date_str` so intraday lmt=2 syncs skip redundant hfq calls."""
+    def get_latest_equity_adj_map(self, trade_date_str: str | None = None) -> dict[str, tuple[str, float]]:
+        """Return `{symbol: (latest_trade_date, adj_factor)}` up to `trade_date_str` for incremental stitching."""
         with self._connect() as conn:
             rows = conn.execute(
-                "SELECT symbol, close, adj_factor FROM equity_bars WHERE trade_date = ?",
-                (trade_date_str,),
+                """
+                SELECT e.symbol, e.trade_date, e.adj_factor
+                FROM equity_bars e
+                INNER JOIN (
+                    SELECT symbol, MAX(trade_date) AS max_dt
+                    FROM equity_bars
+                    WHERE (? IS NULL OR trade_date <= ?)
+                    GROUP BY symbol
+                ) m ON e.symbol = m.symbol AND e.trade_date = m.max_dt
+                """,
+                (trade_date_str, trade_date_str),
             ).fetchall()
-        return {str(sym): (float(cls), float(adj)) for sym, cls, adj in rows if cls is not None and adj is not None}
+        return {
+            str(sym): (str(dt)[:10], float(adj))
+            for sym, dt, adj in rows
+            if dt is not None and adj is not None
+        }
 
     def read_equity_bars(self, symbols: Sequence[str] | None = None) -> pd.DataFrame:
         with self._connect() as conn:

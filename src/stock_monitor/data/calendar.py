@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 import numpy as np
 import pandas as pd
@@ -203,3 +203,72 @@ def align_cross_market_returns(
         index=cn_dates,
     )
     return df.dropna()
+
+
+CST_TZ = timezone(timedelta(hours=8))
+
+
+def latest_completed_trading_day(now_cst: datetime) -> date:
+    """Return the most recent Mainland trading date whose session is active or completed."""
+    d = now_cst.date()
+    if not is_cn_trading_day(d):
+        return prev_cn_trading_day(d - timedelta(days=1))
+    if (now_cst.hour, now_cst.minute) < (9, 15):
+        return prev_cn_trading_day(d - timedelta(days=1))
+    return d
+
+
+def is_a_share_trading_session(now_cst: datetime) -> bool:
+    """True during active Mainland SSE/SZSE trading days 09:15-11:35 and 12:55-15:05 Asia/Shanghai."""
+    if not is_cn_trading_day(now_cst.date()):
+        return False
+    hm = (now_cst.hour, now_cst.minute)
+    return (9, 15) <= hm <= (11, 35) or (12, 55) <= hm <= (15, 5)
+
+
+def evaluate_live_cache_policy(
+    row_count: int,
+    max_trade_date: str | None,
+    snapshot_created_utc: datetime | None,
+    *,
+    now_cst: datetime | None = None,
+    ttl_seconds: float = 30.0,
+) -> tuple[bool, str]:
+    """Decide whether browser page load can serve SQLite cache (<30ms) without external HTTP calls."""
+    if row_count < 180 or not max_trade_date or snapshot_created_utc is None:
+        return False, "cold_bootstrap"
+
+    cur_cst = (now_cst or datetime.now(CST_TZ)).astimezone(CST_TZ)
+    synced_cst = snapshot_created_utc.astimezone(CST_TZ)
+    age_sec = max(0.0, (cur_cst - synced_cst).total_seconds())
+
+    if is_a_share_trading_session(cur_cst):
+        if age_sec < ttl_seconds:
+            return True, "intraday_ttl_hit"
+        return False, "intraday_live_refresh"
+
+    today_str = cur_cst.date().isoformat()
+    hm = (cur_cst.hour, cur_cst.minute)
+
+    if is_cn_trading_day(cur_cst.date()) and (11, 35) < hm < (12, 55):
+        morning_close_dt = cur_cst.replace(hour=11, minute=30, second=0, microsecond=0)
+        if (max_trade_date >= today_str and synced_cst >= morning_close_dt) or age_sec < 300.0:
+            return True, "lunch_break_cached"
+        return False, "lunch_needs_morning_close"
+
+    if is_cn_trading_day(cur_cst.date()) and hm > (15, 5):
+        close_dt = cur_cst.replace(hour=15, minute=1, second=0, microsecond=0)
+        if max_trade_date >= today_str and synced_cst >= close_dt:
+            return True, "post_close_cached"
+        if max_trade_date < today_str and age_sec < 1800.0:
+            return True, "post_close_recent_sync"
+        return False, "post_close_needs_final_sync"
+
+    target_day = latest_completed_trading_day(cur_cst)
+    target_str = target_day.isoformat()
+    target_close_dt = datetime(target_day.year, target_day.month, target_day.day, 15, 1, tzinfo=CST_TZ)
+    if max_trade_date >= target_str and synced_cst >= target_close_dt:
+        return True, "off_hours_up_to_date"
+    if age_sec < 1800.0:
+        return True, "off_hours_recent_sync"
+    return False, "off_hours_stale_db"

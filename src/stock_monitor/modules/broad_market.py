@@ -10,7 +10,11 @@ from stock_monitor.config import AppConfig
 from stock_monitor.data.provider import MarketDataProvider
 from stock_monitor.domain.enums import SignalState
 from stock_monitor.domain.signals import ScoreCard
-from stock_monitor.factors.scoring import aggregate_weighted_scores, build_indicator_reading
+from stock_monitor.factors.scoring import (
+    aggregate_weighted_scores,
+    build_indicator_reading,
+    compute_series_stats,
+)
 from stock_monitor.operators.breadth import (
     compute_mcclellan_summation_index,
     compute_normalized_mcclellan,
@@ -19,6 +23,7 @@ from stock_monitor.operators.breadth import (
 from stock_monitor.operators.microstructure import (
     compute_bull_bear_vol_turnover_ratio,
     compute_turnover_volume_profile,
+    estimate_intraday_turnover_fraction,
 )
 from stock_monitor.operators.normalization import (
     rolling_percentile_causal,
@@ -57,17 +62,10 @@ def evaluate_broad_market_module(
     else:
         erp_s = pd.Series(dtype=float)
 
-    r_erp = build_indicator_reading(
-        indicator_id="M1.01",
-        name="All-A Equity Risk Premium (ERP)",
-        module="broad_market",
-        series=erp_s,
-        unit="%",
-        pct_window=win_pct,
-        min_periods=min_p,
-    )
-    erp_pct = r_erp.percentile_3y
+    _, erp_pct, _ = compute_series_stats(erp_s, pct_window=win_pct, min_periods=min_p)
     pe_max_bull = float(th.get("pe_bullish_max_pct", 45.0))
+    erp_sig = SignalState.NEUTRAL_HOLD
+    erp_txt = ""
     if erp_pct is not None:
         pe_disp = 0.0 if cur_pe is None else cur_pe
         if erp_pct >= th["erp_bullish_pct"] and (pe_pct is None or pe_pct <= pe_max_bull):
@@ -89,26 +87,27 @@ def evaluate_broad_market_module(
             erp_sig = SignalState.NEUTRAL_HOLD
             pe_note = f", All-A PE {cur_pe:.2f}x ({pe_pct:.0f}th pct)" if (cur_pe is not None and pe_pct is not None) else ""
             erp_txt = f"ERP at {erp_pct:.0f}th 3Y percentile{pe_note}; balanced medium-term valuation anchor."
-        r_erp = build_indicator_reading(
-            indicator_id="M1.01",
-            name="All-A Equity Risk Premium (ERP)",
-            module="broad_market",
-            series=erp_s,
-            unit="%",
-            pct_window=win_pct,
-            min_periods=min_p,
-            signal=erp_sig,
-            interpretation=erp_txt,
-            extra={
-                "pe_ttm": round(cur_pe, 2) if cur_pe is not None else None,
-                "pe_percentile_3y": round(pe_pct, 1) if pe_pct is not None else None,
-            },
-            sub_series=[
-                {"key": "erp", "label_zh": "ERP利差", "label_en": "ERP Spread", "unit": "%", "color": "#38bdf8", "series": erp_s},
-                {"key": "pe", "label_zh": "全A PE", "label_en": "All-A PE", "unit": "x", "color": "#f59e0b", "series": pe_s if not all_a.empty and "pe_ttm" in all_a.columns else pd.Series(dtype=float), "min_span": 2.5},
-                {"key": "cn10y", "label_zh": "10Y国债", "label_en": "CN10Y", "unit": "%", "color": "#a78bfa", "series": cn10y.reindex(mb.index).ffill() if not mb.empty else cn10y, "min_span": 0.4},
-            ],
-        )
+    r_erp = build_indicator_reading(
+        indicator_id="M1.01",
+        name="All-A Equity Risk Premium (ERP)",
+        module="broad_market",
+        series=erp_s,
+        unit="%",
+        pct_window=win_pct,
+        min_periods=min_p,
+        signal=erp_sig,
+        interpretation=erp_txt,
+        extra={
+            "pe_ttm": round(cur_pe, 2) if cur_pe is not None else None,
+            "pe_percentile_3y": round(pe_pct, 1) if pe_pct is not None else None,
+        },
+        sub_series=[
+            {"key": "erp", "label_zh": "ERP利差", "label_en": "ERP Spread", "unit": "%", "color": "#38bdf8", "series": erp_s},
+            {"key": "pe", "label_zh": "全A PE", "label_en": "All-A PE", "unit": "x", "color": "#f59e0b", "series": pe_s if not all_a.empty and "pe_ttm" in all_a.columns else pd.Series(dtype=float), "min_span": 2.5},
+            {"key": "cn10y", "label_zh": "10Y国债", "label_en": "CN10Y", "unit": "%", "color": "#a78bfa", "series": cn10y.reindex(mb.index).ffill() if not mb.empty else cn10y, "min_span": 0.4},
+        ],
+        cfg=cfg,
+    )
 
     # M1.02: A-Share Adjusted Log-TRIN & 10D TRIN MA (Contrarian Capitulation Gauge)
     trin_ma10 = mb["trin_ma10"] if "trin_ma10" in mb.columns else pd.Series(dtype=float)
@@ -138,6 +137,7 @@ def evaluate_broad_market_module(
             {"key": "trin10", "label_zh": "10日几何TRIN", "label_en": "10D Geo-TRIN", "unit": "x", "color": "#38bdf8", "series": trin_ma10},
             {"key": "trin1", "label_zh": "单日TRIN", "label_en": "Daily TRIN", "unit": "x", "color": "#94a3b8", "series": mb["trin"] if "trin" in mb.columns else pd.Series(dtype=float)},
         ],
+        cfg=cfg,
     )
 
     # M1.03: Multi-Horizon MA Breadth Matrix (MA20 / MA60 / MA200 %)
@@ -172,6 +172,7 @@ def evaluate_broad_market_module(
             {"key": "ma60", "label_zh": "MA60", "label_en": "MA60", "unit": "%", "color": "#f59e0b", "series": ma60_s},
             {"key": "ma200", "label_zh": "MA200", "label_en": "MA200", "unit": "%", "color": "#a78bfa", "series": ma200_s},
         ],
+        cfg=cfg,
     )
 
     # M1.04: Size-Normalized McClellan Oscillator (with 5D slope divergence check)
@@ -202,6 +203,7 @@ def evaluate_broad_market_module(
         min_periods=min_p,
         signal=mcc_sig,
         interpretation=mcc_txt,
+        cfg=cfg,
     )
 
     # M1.05: Net New Highs minus New Lows (60D & 250D NH-NL %)
@@ -224,16 +226,20 @@ def evaluate_broad_market_module(
             {"key": "nh60", "label_zh": "60日NH-NL", "label_en": "60D NH-NL", "unit": "%", "color": "#38bdf8", "series": nh_s},
             {"key": "nh250", "label_zh": "250日NH-NL", "label_en": "250D NH-NL", "unit": "%", "color": "#f59e0b", "series": mb["nh250_nl250_pct"] if not mb.empty else pd.Series(dtype=float)},
         ],
+        cfg=cfg,
     )
 
-    # M1.06: Free-Float Turnover % & Amihud Illiquidity Fragility
-    turn_s = mb["free_float_turnover_pct"] if not mb.empty else pd.Series(dtype=float)
+    # M1.06: Free-Float Turnover % (with U-curve intraday full-day projection) & Amihud Illiquidity Fragility
+    turn_s = mb["free_float_turnover_pct"].astype(float).copy() if not mb.empty else pd.Series(dtype=float)
+    if now_cst is not None and not turn_s.dropna().empty and pd.notna(turn_s.iloc[-1]):
+        last_dt_iso = pd.Timestamp(turn_s.index[-1]).strftime("%Y-%m-%d")
+        cum_f, is_intra_turn = estimate_intraday_turnover_fraction(now_cst, last_dt_iso)
+        if is_intra_turn and 0.05 <= cum_f < 0.995:
+            turn_s.iloc[-1] = float(turn_s.iloc[-1]) / cum_f
     illiq_s = mb["amihud_illiq"] if not mb.empty else pd.Series(dtype=float)
-    r_illiq_tmp = build_indicator_reading(
-        indicator_id="M1.06_illiq", name="ILLIQ", module="broad_market", series=illiq_s, unit="", pct_window=win_pct, min_periods=min_p
-    )
+    _, illiq_pct_raw, _ = compute_series_stats(illiq_s, pct_window=win_pct, min_periods=min_p)
     cur_turn = float(turn_s.dropna().iloc[-1]) if not turn_s.dropna().empty else 2.5
-    illiq_pct = 50.0 if r_illiq_tmp.percentile_3y is None else float(r_illiq_tmp.percentile_3y)
+    illiq_pct = 50.0 if illiq_pct_raw is None else float(illiq_pct_raw)
     if illiq_pct >= 92.0:
         liq_sig = SignalState.BEARISH_EXIT
         liq_txt = f"Amihud illiquidity spiked to {illiq_pct:.0f}th pct; thin order-book flash-crash fragility!"
@@ -261,6 +267,7 @@ def evaluate_broad_market_module(
             {"key": "turnover", "label_zh": "换手率", "label_en": "Turnover", "unit": "%", "color": "#38bdf8", "series": turn_s},
             {"key": "illiq", "label_zh": "非流动性冲击", "label_en": "Amihud ILLIQ", "unit": "%/100M", "color": "#f43f5e", "series": illiq_s * 100.0 if not illiq_s.empty else pd.Series(dtype=float), "min_span": 1.5, "hard_min": 0.0},
         ],
+        cfg=cfg,
     )
 
     # M1.07: Multi-Tier Pareto Turnover Concentration (Top 1% / 5% / 10% & Bottom 50%) & Mean Pairwise Correlation
@@ -274,9 +281,9 @@ def evaluate_broad_market_module(
     cur_top10 = float(top10_s.dropna().iloc[-1]) if not top10_s.dropna().empty else None
     cur_bot50 = float(bot50_s.dropna().iloc[-1]) if not bot50_s.dropna().empty else None
     cur_corr = float(pcorr_col.dropna().iloc[-1]) if not pcorr_col.dropna().empty else 0.3
-    if cur_conc is not None and cur_conc >= th["top5_conc_crowded"]:
+    if (cur_conc is not None and cur_conc >= th["top5_conc_crowded"]) or cur_corr >= 0.60:
         c_sig = SignalState.WARNING
-        c_txt = f"Top 5% stocks absorb {cur_conc:.1f}% of All-A turnover (>={th['top5_conc_crowded']}% crowding alert)."
+        c_txt = f"Concentration/herding alert: Top 5% turnover {cur_conc or 0:.1f}%, 40D pairwise corr {cur_corr:.2f}."
     elif cur_conc is not None:
         c_sig = SignalState.NEUTRAL_HOLD
         c_txt = f"Top 5% turnover concentration {cur_conc:.1f}%, 40D pairwise stock correlation {cur_corr:.2f}."
@@ -307,6 +314,7 @@ def evaluate_broad_market_module(
             {"key": "bottom50", "label_zh": "后50%长尾占比", "label_en": "Bottom 50% Share", "unit": "%", "color": "#10b981", "series": bot50_s},
             {"key": "corr", "label_zh": "个股相关性", "label_en": "Pairwise Corr", "unit": "corr", "color": "#f59e0b", "series": pcorr_col, "min_span": 0.25, "hard_min": 0.0, "hard_max": 1.0},
         ],
+        cfg=cfg,
     )
 
     # M1.08: Margin Buy Ratio %, Margin Net Buy, Broad ETF Share Flow & Limit-Up Ecosystem
@@ -324,10 +332,15 @@ def evaluate_broad_market_module(
     mrg_net_note = f", margin net buy {cur_mrg_net:+.1f}x100M RMB" if cur_mrg_net is not None else ""
     etf_note = f", ETF share flow {cur_etf:+.1f}x100M RMB" if cur_etf is not None else ""
     brk_note = f", broken limit-up {cur_brk:.1f}%" if cur_brk is not None else ""
+    mrg_hot = cur_mrg >= th["margin_buy_hot"]
+    brk_hot = cur_brk is not None and cur_brk >= th["broken_limit_warn"]
     if cur_mrg <= th["margin_buy_cold"]:
         m_sig = SignalState.BULLISH_ENTRY
         m_txt = f"Margin buy ratio depressed at {cur_mrg:.2f}%{mrg_net_note}{etf_note}; leverage washed out."
-    elif cur_mrg >= th["margin_buy_hot"] or (cur_brk is not None and cur_brk >= th["broken_limit_warn"]):
+    elif mrg_hot and brk_hot:
+        m_sig = SignalState.BEARISH_EXIT
+        m_txt = f"Dual retail euphoria & failed breakouts: margin buy {cur_mrg:.2f}%{mrg_net_note}{brk_note}!"
+    elif mrg_hot or brk_hot:
         m_sig = SignalState.WARNING
         m_txt = f"Sentiment heat elevated: margin buy {cur_mrg:.2f}%{mrg_net_note}{brk_note}."
     else:
@@ -354,21 +367,21 @@ def evaluate_broad_market_module(
             {"key": "broad_etf_flow", "label_zh": "宽基ETF净流向", "label_en": "Broad ETF Flow", "unit": "yi", "color": "#10b981", "series": etf_col, "axis_mode": "zero_centered", "min_span": 25.0},
             {"key": "broken_rate", "label_zh": "涨停炸板率", "label_en": "Broken Limit %", "unit": "%", "color": "#f43f5e", "series": brk_col},
         ],
+        cfg=cfg,
     )
 
     # M1.09: Huatai Kernel Bull-Bear Ratio (20D Realized Vol / 20D Mean Free-Float Turnover)
+    rvol_win = int(cfg.windows.get("realized_vol_window", 20))
     if not all_a.empty and not turn_s.empty:
         bb_ratio_s = compute_bull_bear_vol_turnover_ratio(
             all_a["close"].reindex(mb.index).ffill().pct_change(),
             turn_s,
-            window=20,
+            window=rvol_win,
         )
     else:
         bb_ratio_s = pd.Series(dtype=float)
-    r_bb_tmp = build_indicator_reading(
-        indicator_id="M1.09", name="BB", module="broad_market", series=bb_ratio_s, unit="x", pct_window=win_pct, min_periods=min_p
-    )
-    bb_pct = 50.0 if r_bb_tmp.percentile_3y is None else float(r_bb_tmp.percentile_3y)
+    _, bb_pct_raw, _ = compute_series_stats(bb_ratio_s, pct_window=win_pct, min_periods=min_p)
+    bb_pct = 50.0 if bb_pct_raw is None else float(bb_pct_raw)
     if bb_pct <= 25.0:
         bb_sig = SignalState.BULLISH_ENTRY
         bb_txt = f"Vol/Turnover resistance low ({bb_pct:.0f}th pct): ample turnover smoothly absorbing volatility (Bull regime)."
@@ -388,6 +401,7 @@ def evaluate_broad_market_module(
         min_periods=min_p,
         signal=bb_sig,
         interpretation=bb_txt,
+        cfg=cfg,
     )
 
     # M1.10: Zweig Breadth Thrust (ZBT) & McClellan Summation Index (MSI)
@@ -425,24 +439,23 @@ def evaluate_broad_market_module(
             {"key": "zbt", "label_zh": "ZBT冲量", "label_en": "ZBT %", "unit": "%", "color": "#38bdf8", "series": zbt_s},
             {"key": "msi", "label_zh": "250日麦克连累积", "label_en": "250D Summation", "unit": "pts", "color": "#a78bfa", "series": msi_s, "axis_mode": "pivot_anchored", "pivot": 1000.0, "min_span": 300.0},
         ],
+        cfg=cfg,
     )
 
     # M1.11: All-A Margin Balance / Circulating Cap Ratio (`RZYEZB`) & 5D Net Flow (T+1 Causal)
     m_mkt_df = provider.get_margin_market_causal(mb.index if not mb.empty else None)
     m_cap_s = m_mkt_df["rzyezb_pct"] if not m_mkt_df.empty else pd.Series(dtype=float)
-    r_mcap_tmp = build_indicator_reading(
-        indicator_id="M1.11_tmp", name="MCAP", module="broad_market", series=m_cap_s, unit="%", pct_window=win_pct, min_periods=min_p
-    )
+    _, mcap_pct, _ = compute_series_stats(m_cap_s, pct_window=win_pct, min_periods=min_p)
     cur_mcap = float(m_cap_s.dropna().iloc[-1]) if not m_cap_s.dropna().empty else None
     cur_mbal = float(m_mkt_df["rzye_yi"].dropna().iloc[-1]) if not m_mkt_df.empty and not m_mkt_df["rzye_yi"].dropna().empty else None
     cur_mnet5 = float(m_mkt_df["rzjme_5d_yi"].dropna().iloc[-1]) if not m_mkt_df.empty and not m_mkt_df["rzjme_5d_yi"].dropna().empty else None
     obs_dt_str = str(m_mkt_df["obs_date"].dropna().iloc[-1]) if not m_mkt_df.empty and not m_mkt_df["obs_date"].dropna().empty else None
-    mcap_pct = r_mcap_tmp.percentile_3y
     cold_th = float(th.get("margin_cap_cold_pct", 18.0))
     crowd_th = float(th.get("margin_cap_crowded_pct", 88.0))
+    ma_short_w = int(cfg.windows.get("ma_short", 20))
     all_a_below_ma20 = (
-        len(all_a) >= 20
-        and float(all_a["close"].iloc[-1]) < float(all_a["close"].rolling(20, min_periods=10).mean().iloc[-1])
+        len(all_a) >= ma_short_w
+        and float(all_a["close"].iloc[-1]) < float(all_a["close"].rolling(ma_short_w, min_periods=10).mean().iloc[-1])
     )
     if cur_mcap is None:
         mc_sig = SignalState.WARMUP
@@ -491,15 +504,14 @@ def evaluate_broad_market_module(
             {"key": "rzyezb", "label_zh": "融资占流通比", "label_en": "Margin/Cap %", "unit": "%", "color": "#38bdf8", "series": m_cap_s},
             {"key": "net5d", "label_zh": "5日融资净买", "label_en": "5D Net Flow", "unit": "yi", "color": "#f59e0b", "series": m_mkt_df["rzjme_5d_yi"] if not m_mkt_df.empty else pd.Series(dtype=float), "axis_mode": "zero_centered", "min_span": 80.0},
         ],
+        cfg=cfg,
     )
 
     # M1.12: All-A Daily Turnover (Trillion RMB / 万亿元), DoD Change & 5D/20D Volume Ratio (with Intraday Projection)
     amt_raw_s = all_a["amount"] if (not all_a.empty and "amount" in all_a.columns) else pd.Series(dtype=float)
     t_prof = compute_turnover_volume_profile(amt_raw_s, now_cst=now_cst)
     eff_tn_s = t_prof["effective_tn_series"]
-    r_turn_tn_tmp = build_indicator_reading(
-        indicator_id="M1.12_tmp", name="TURN_TN", module="broad_market", series=eff_tn_s, unit="Tn", pct_window=win_pct, min_periods=min_p
-    )
+    _, tn_pct3y, _ = compute_series_stats(eff_tn_s, pct_window=win_pct, min_periods=min_p)
     eff_tn = t_prof["effective_turnover_tn"]
     act_tn = t_prof["actual_turnover_tn"]
     is_proj = bool(t_prof["is_intraday_projected"])
@@ -507,7 +519,6 @@ def evaluate_broad_market_module(
     d_pct = t_prof["delta_prev_pct"]
     vr5 = t_prof["vol_ratio_5d"]
     vr20 = t_prof["vol_ratio_20d"]
-    tn_pct3y = r_turn_tn_tmp.percentile_3y
 
     if eff_tn is None:
         tn_sig = SignalState.WARMUP
@@ -567,6 +578,7 @@ def evaluate_broad_market_module(
             {"key": "ma20_tn", "label_zh": "20日均量", "label_en": "20D Avg", "unit": "Tn", "color": "#f59e0b", "series": eff_tn_s.rolling(20, min_periods=5).mean() if not eff_tn_s.empty else pd.Series(dtype=float)},
             {"key": "ma5_tn", "label_zh": "5日均量", "label_en": "5D Avg", "unit": "Tn", "color": "#a78bfa", "series": eff_tn_s.rolling(5, min_periods=2).mean() if not eff_tn_s.empty else pd.Series(dtype=float)},
         ],
+        cfg=cfg,
     )
 
     readings = (r_erp, r_trin, r_breadth, r_mcc, r_nh, r_liq, r_conc, r_mrg, r_bb, r_zbt, r_mcap, r_turn_tn)

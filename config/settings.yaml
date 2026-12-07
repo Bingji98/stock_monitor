@@ -1,5 +1,4 @@
 storage:
-  backend: "sqlite"
   sqlite_path: "data/stock_monitor.db"
 
 ingest:

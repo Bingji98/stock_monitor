@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
+import logging
 import re
 from typing import Any
 
@@ -11,14 +12,16 @@ import httpx
 import numpy as np
 import pandas as pd
 
+from stock_monitor.data.calendar import CST_TZ as _CST
 from stock_monitor.data.sources.live_breadth_backfill import _BROAD_ETF_SHARE_CODES
-from stock_monitor.data.sources.live_calendar_policy import _CST
 from stock_monitor.data.sqlite_store import SQLiteStore
 from stock_monitor.domain.constituent_panels import (
     DUAL_LISTED_AH_PAIRS,
     TMT_SECTOR_BREADTH_PANEL,
 )
 from stock_monitor.operators.breadth import compute_pct_above_ma
+
+logger = logging.getLogger(__name__)
 
 _TMT_SECTOR_SAMPLE_MAP: dict[str, tuple[str, ...]] = TMT_SECTOR_BREADTH_PANEL
 _DUAL_LISTED_AH_PAIRS: tuple[tuple[str, str], ...] = DUAL_LISTED_AH_PAIRS
@@ -82,17 +85,21 @@ class LiveMacroSectorSyncMixin:
                     sec_ma20[s_name] = compute_pct_above_ma(piv[cols], 20).ffill().fillna(50.0)
                     sec_ma60[s_name] = compute_pct_above_ma(piv[cols], 60).ffill().fillna(50.0)
 
-        # Strict non-overlapping partition of CSI All-Share TMT (sh000993 + sh000994) without artificial floor clipping
+        is_inc = lmt < self.lookback_bars and not tot_amt_s.empty
+        ex_sw = store.read_sw_sector_daily() if is_inc else pd.DataFrame()
+        # Strict non-overlapping partition of CSI All-Share TMT (sh000993 + sh000994) without overwriting valid DB rows on transient sub-index timeouts
         sec_series: dict[str, pd.Series] = {}
         if not info_k.empty:
             info_s = info_k.set_index("trade_date")["amount"].sort_index()
             if not elec_k.empty:
                 raw_elec = elec_k.set_index("trade_date")["amount"].reindex(info_s.index).ffill().fillna(info_s * 0.65)
                 elec_s = np.minimum(raw_elec, info_s * 0.95)
-            else:
+                sec_series["Electronics"] = elec_s
+                sec_series["Computers"] = (info_s - elec_s).clip(lower=0.0)
+            elif ex_sw.empty:
                 elec_s = info_s * 0.68
-            sec_series["Electronics"] = elec_s
-            sec_series["Computers"] = (info_s - elec_s).clip(lower=0.0)
+                sec_series["Electronics"] = elec_s
+                sec_series["Computers"] = (info_s - elec_s).clip(lower=0.0)
         elif not elec_k.empty:
             sec_series["Electronics"] = elec_k.set_index("trade_date")["amount"].sort_index()
 
@@ -103,12 +110,13 @@ class LiveMacroSectorSyncMixin:
             if not media_k.empty:
                 raw_med = media_k.set_index("trade_date")["amount"].reindex(comm_tot.index).ffill().fillna(comm_tot * 0.28)
                 med_s = np.minimum(raw_med, comm_tot * 0.85)
-            else:
+                sec_series["Media"] = med_s
+                sec_series["Communications"] = (comm_tot - med_s).clip(lower=0.0)
+            elif ex_sw.empty:
                 med_s = comm_tot * 0.28
-            sec_series["Media"] = med_s
-            sec_series["Communications"] = (comm_tot - med_s).clip(lower=0.0)
+                sec_series["Media"] = med_s
+                sec_series["Communications"] = (comm_tot - med_s).clip(lower=0.0)
 
-        is_inc = lmt < self.lookback_bars and not tot_amt_s.empty
         tgt_dts = set(tot_amt_s.index) if is_inc else None
         frames: list[pd.DataFrame] = []
         for sw_name, amt_s in sec_series.items():
@@ -175,15 +183,15 @@ class LiveMacroSectorSyncMixin:
                     ).dropna()
                     frames.append(sub)
 
-        hstech_k = self._fetch_qq_kline(client, "hkHSTECH", lmt=lmt, market="hk")
+        hstech_k = self._fetch_qq_kline(client, "hkHSTECH", fqt="qfq", lmt=lmt, market="hk")
         if not hstech_k.empty:
             frames.append(pd.DataFrame({"series_id": "HSTECH", "calendar": "HKEX", "trade_date": hstech_k["trade_date"], "value": hstech_k["close"]}))
 
-        sox_k = self._fetch_qq_kline(client, "usSOXX.OQ", lmt=lmt, market="us")
+        sox_k = self._fetch_qq_kline(client, "usSOXX.OQ", fqt="qfq", lmt=lmt, market="us")
         if not sox_k.empty:
             frames.append(pd.DataFrame({"series_id": "SOX", "calendar": "US", "trade_date": sox_k["trade_date"], "value": sox_k["close"]}))
 
-        ndx_k = self._fetch_qq_kline(client, "usQQQ.OQ", lmt=lmt, market="us")
+        ndx_k = self._fetch_qq_kline(client, "usQQQ.OQ", fqt="qfq", lmt=lmt, market="us")
         if not ndx_k.empty:
             frames.append(pd.DataFrame({"series_id": "NDX", "calendar": "US", "trade_date": ndx_k["trade_date"], "value": ndx_k["close"]}))
 
@@ -192,6 +200,7 @@ class LiveMacroSectorSyncMixin:
             frames.append(pd.DataFrame({"series_id": "A50", "calendar": "SGX", "trade_date": a50_k["trade_date"], "value": a50_k["close"]}))
 
         cnh_s = pd.Series(dtype=float)
+        fx_bars_n = max(int((lmt or self.lookback_bars) * 1.40) + 80, 45)
         try:
             fx_txt = self._get_with_retry(
                 client,
@@ -202,11 +211,15 @@ class LiveMacroSectorSyncMixin:
                 fx_rows = [seg.split(",") for seg in m_fx.group(1).split("|") if seg]
                 fx_df = pd.DataFrame(
                     [{"trade_date": r[0], "value": float(r[4])} for r in fx_rows if len(r) >= 5]
-                ).iloc[-(lmt or self.lookback_bars) :]
-                cnh_s = fx_df.set_index("trade_date")["value"]
+                ).iloc[-fx_bars_n:]
+                cnh_s = fx_df.set_index("trade_date")["value"].sort_index()
                 frames.append(pd.DataFrame({"series_id": "USDCNH", "calendar": "FX24", "trade_date": fx_df["trade_date"], "value": fx_df["value"]}))
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("USDCNH fetch failed: %s", exc)
+        if cnh_s.empty:
+            ex_fx = store.read_macro_series(["USDCNH"])
+            if not ex_fx.empty:
+                cnh_s = ex_fx.assign(dt=ex_fx["trade_date"].dt.strftime("%Y-%m-%d")).set_index("dt")["value"].sort_index()
 
         a_syms = [a for a, _ in _DUAL_LISTED_AH_PAIRS]
         eq_a = store.read_equity_bars(a_syms)
@@ -214,29 +227,41 @@ class LiveMacroSectorSyncMixin:
         if not eq_a.empty:
             eq_a = eq_a.assign(dt=eq_a["trade_date"].dt.strftime("%Y-%m-%d"))
             a_piv = eq_a.pivot(index="dt", columns="symbol", values="close").sort_index()
-            mv_piv = eq_a.pivot(index="dt", columns="symbol", values="free_float_mv").reindex(a_piv.index).ffill().fillna(1.0)
+            mv_piv = eq_a.pivot(index="dt", columns="symbol", values="free_float_mv").reindex(a_piv.index).ffill()
             if lmt < self.lookback_bars:
                 a_piv = a_piv.iloc[-max(lmt, 1) :]
                 mv_piv = mv_piv.reindex(a_piv.index)
 
+            hk_lmt = max(int((lmt or self.lookback_bars) * 1.15) + 30, 45)
+
             def _pull_hk_pair(pair: tuple[str, str]) -> tuple[str, pd.Series]:
                 a_s, hk_code = pair
-                hk_df = self._fetch_qq_kline(client, hk_code, fqt="", lmt=lmt, market="hk")
+                # Raw unadjusted HKD close (`fqt=""`) matches raw unadjusted RMB A-share close 1:1
+                hk_df = self._fetch_qq_kline(client, hk_code, fqt="", lmt=hk_lmt, market="hk")
                 if hk_df.empty:
                     return a_s, pd.Series(dtype=float)
-                return a_s, hk_df.set_index("trade_date")["close"]
+                return a_s, hk_df.set_index("trade_date")["close"].sort_index()
 
             with ThreadPoolExecutor(max_workers=5) as pool:
                 hk_res = dict(pool.map(_pull_hk_pair, _DUAL_LISTED_AH_PAIRS))
 
             hk_cols = {a_s: s for a_s, s in hk_res.items() if not s.empty and a_s in a_piv.columns}
             if hk_cols:
-                hk_piv = pd.DataFrame(hk_cols).reindex(a_piv.index).ffill()
-                fx_aligned = cnh_s.reindex(a_piv.index).ffill() if not cnh_s.empty else pd.Series(7.24, index=a_piv.index)
+                pair_keys = list(hk_cols.keys())
+                hk_piv = pd.DataFrame(hk_cols).sort_index()
+                union_hk_a = a_piv.index.union(hk_piv.index).sort_values()
+                hk_on_a = hk_piv.reindex(union_hk_a).ffill().reindex(a_piv.index)
+                if not cnh_s.empty:
+                    union_fx = a_piv.index.union(cnh_s.index).sort_values()
+                    fx_aligned = cnh_s.reindex(union_fx).ffill().reindex(a_piv.index)
+                else:
+                    fx_aligned = pd.Series(7.24, index=a_piv.index, dtype=float)
                 hkdcny = (fx_aligned / 7.80).replace(0.0, np.nan)
-                valid_pairs = a_piv[list(hk_cols.keys())].notna() & hk_piv.notna() & (hk_piv > 0.0)
-                ratios = 100.0 * a_piv[list(hk_cols.keys())].div(hk_piv.mul(hkdcny, axis=0))
-                w_active = mv_piv[list(hk_cols.keys())].where(valid_pairs, 0.0)
+                a_sub = a_piv[pair_keys]
+                mv_sub = mv_piv[pair_keys].fillna(1.0)
+                ratios = 100.0 * a_sub.div(hk_on_a.mul(hkdcny, axis=0))
+                valid_pairs = a_sub.notna() & hk_on_a.notna() & (hk_on_a > 0.0) & ratios.notna()
+                w_active = mv_sub.where(valid_pairs, 0.0)
                 w_sum = w_active.sum(axis=1).replace(0.0, np.nan)
                 ah_series = (ratios.where(valid_pairs, 0.0) * w_active).sum(axis=1) / w_sum
                 ah_clean = ah_series.dropna().clip(lower=85.0, upper=220.0)
@@ -245,7 +270,7 @@ class LiveMacroSectorSyncMixin:
                         pd.DataFrame(
                             {
                                 "series_id": "HSAHP",
-                                "calendar": "HKEX",
+                                "calendar": "SSE",
                                 "trade_date": ah_clean.index,
                                 "value": ah_clean.to_numpy(),
                             }

@@ -1,20 +1,20 @@
-# ECC Local Code Review Report: V2 Clean Architecture & Complete Legacy Purge (`v2.0.0`, Schema `v14`)
+# ECC Code Review — V3 Full-Project Architecture & 51-Indicator Audit
 
-## Scope Reviewed
-- All 53 modified/deleted tracked files and 7 newly created V2 modules/tests (`live_macro_sector_sync.py`, `scissors_chart.js`, `curve_readout.js`, `guide_i18n.js`, `test_v2_clean_architecture_no_legacy.py`).
-- Full AST symbol import scan, Pandas 3.0+ Copy-on-Write scan, XSS scan (`0` `innerHTML`/`outerHTML`/`eval` hits), JS syntax check (`16/16` ES modules), bilingual `I18N`/`GUIDE_I18N` parity, and `scripts/check_coverage.py` (`92.5% >= 85.0%`).
+**Date**: 2026-12-07
+**Verdict**: `APPROVE` (Iteration 2 — 0 CRITICAL, 0 HIGH, 0 MEDIUM, 0 LOW remaining)
+**Coverage**: `92.0% >= 85.0%` (`6435 / 6998` executable lines across 33 test modules)
 
-## Findings & Remediation Summary
-- **CRITICAL**: `0`
-- **HIGH**: `0`
-- **MEDIUM (`2` -> All Fixed)**:
-  1. `scissors_chart.js`: Single-point warmup (`totalLen === 1`) now renders the clean `WARMUP` status note instead of a blank SVG frame, and individual single-point companion curves render a crisp `<circle>` marker.
-  2. `scissors_chart.js`: Hovering leading `null` dates on an isolated `scissors_60d` curve now snaps to the nearest observed index instead of defaulting `null -> 0 -> Hard Tech Leading`, and amber area shading applies exclusively to `scissors_20d`.
-- **LOW (`4` -> All Fixed)**:
-  3. `chart_modal.js` / `indicator_chart.js` / `main.js`: Added `onClose` callback synchronization so curve pill toggles inside the zoom modal immediately reflect on the underlying card/hero panel when closing the modal.
-  4. `live_source.py` / `live_margin_sync.py` / `web/app.py`: Removed all unused imports left over from V2 module splits.
-  5. `README.md` / `README.en.md` / `docs/architecture.md` / `live_source.py`: Synchronized `styles.css`, canonical SQLite table names, `live_options_backfill`, and the 51-item 6-module V2 catalog table.
-  6. `turnover_chart.js`: Added explicit `win.techMa20Yi.length === n` guard matching all peer MA series.
+## Summary of Loop Iterations
 
-## Final Verdict
-**APPROVED** — Zero open findings; ready for commit & push to `origin/main`.
+### Iteration 1 -> Fixed in Full
+1. **[CRITICAL] Incremental Equity `adj_factor` Preservation**: `SQLiteStore.get_latest_equity_adj_map` updated to return per-symbol latest `(trade_date_str, adj_factor)` via `GROUP BY symbol` + `MAX(trade_date) <= ?`, matching `LiveMarketSource.sync_all` unpacking; `sanitize_for_json` moved to `domain/signals.py`.
+2. **[HIGH 1] `_vectorized_crowding_score` Parity**: Aligned 1:1 with `score_crowding_regime_0_100` breakpoints (`<=15`, `15..78` by 20D trend, `78..88`, `>88`).
+3. **[HIGH 2] Roll-Safe Futures Guards**: `compute_roll_safe_futures_returns` & `compute_roll_adjusted_futures_close` mask non-positive placeholder prices to `NaN`, compute Pandas 3.0+ missing-bar-safe returns, and guard nullable `front_contract` transitions.
+4. **[MEDIUM 1] Pure `CockpitService` Layering**: Removed all `stock_monitor.data.*` and `stock_monitor.engine.runner` imports from `web/app.py` and `cli.py`, routing catalog, demo-seed, status, sync, and breadth-backfill through `CockpitService`.
+5. **[MEDIUM 2] 51-Item `IndicatorMeta` Parity**: Reconciled `INDICATOR_META_BY_ID` 1:1 with `INDICATORS_CATALOG` and `UNIT_REGISTRY` across all 44 core indicators, 5 checklist rules, and 2 M6 synthesis items.
+6. **[MEDIUM 3] Config Threshold Wiring**: Propagated `cfg=cfg` across all 47 indicator reading builders in `modules/*.py`, wired `atr_w` & `win_pct` in `factors/equity_pipeline.py`, and wired `micro_cap_crowded` in `factors/liquidity_pipeline.py`.
+7. **[MEDIUM 4] Derivatives Sync & `M5.33` `TL` Roll Adjustment**: Deduplicated `trade_date` before indexing dated futures frames, stored `0.0`/`far_dte=0` for unobserved commodity far contracts (`NOT NULL` safe), added `logger.debug` telemetry, and applied `compute_roll_adjusted_futures_close` to `M5.33` `TL`.
+8. **[LOW] Empty K-Line Guards & Catalog Copy**: Guarded empty `sh_k`/`sz_k` fallback in `live_source.py`, removed dead `scale` variable in `data/provider.py`, aligned `M3.18`/`M3.22` signal thresholds in `catalog/entries_m3.py`, and locked all contracts in `tests/unit/test_v3_full_project_audit_contracts.py`.
+
+### Iteration 2 -> Approved
+- Zero actionable issues remaining across `CRITICAL`, `HIGH`, `MEDIUM`, and `LOW` severities.

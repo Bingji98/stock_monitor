@@ -2,21 +2,23 @@
 
 from __future__ import annotations
 
-from stock_monitor.config import AppConfig
+from typing import Any, Sequence
+
 from stock_monitor.data.sqlite_store import SQLiteStore
 from stock_monitor.domain.enums import AssetClass, BarbellRole
 from stock_monitor.domain.universe import AssetSpec
 
 
 class UniverseStore:
-    """Merges static YAML universe definitions with persistent runtime SQLite overrides."""
+    """Merges static base AssetSpec definitions with persistent runtime SQLite overrides."""
 
-    def __init__(self, config: AppConfig, store: SQLiteStore) -> None:
-        self._config = config
+    def __init__(self, base_assets_or_cfg: Sequence[AssetSpec] | Any, store: SQLiteStore) -> None:
+        raw_assets = getattr(base_assets_or_cfg, "assets", base_assets_or_cfg)
+        self._base_assets: tuple[AssetSpec, ...] = tuple(raw_assets)
         self._store = store
 
     def _merged_map(self) -> dict[str, AssetSpec]:
-        catalog: dict[str, AssetSpec] = {spec.symbol: spec for spec in self._config.assets}
+        catalog: dict[str, AssetSpec] = {spec.symbol: spec for spec in self._base_assets}
         for symbol, spec_dict, is_deleted in self._store.load_universe_overrides():
             if is_deleted:
                 catalog.pop(symbol, None)

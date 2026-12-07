@@ -108,16 +108,16 @@ ENTRIES_M3: tuple[IndicatorDocSpec, ...] = (
         ),
         signals=SignalPlaybook(
             bullish=BiText(
-                zh="子赛道内部 MA20 宽度 ≥ 65% 且未触发缩圈背离：梯队共振完整，主线趋势扎实。",
-                en="Internal MA20 breadth ≥ 65% with zero narrow-leadership divergence: Broad, healthy sector participation.",
+                zh="TMT内部 MA20 宽度跌至 ≤ 14%（恐慌洗盘极值逆向买点），或子赛道内部 MA20 ≥ 65% 且未触发缩圈背离（主线梯队共振）。",
+                en="TMT MA20 breadth ≤ 14% (oversold capitulation setup) or internal MA20 ≥ 65% with zero narrow-leadership divergence.",
             ),
             neutral=BiText(
-                zh="内部 MA20 宽度 40% ~ 65%：板块内部正常分化轮动。",
-                en="Internal MA20 breadth 40%–65%: Selective intra-sector rotation.",
+                zh="内部 MA20 宽度处于 14% ~ 65% 且未触发高位缩圈：板块内部正常分化轮动。",
+                en="Internal MA20 breadth between 14% and 65% without high-level divergence: Normal intra-sector rotation.",
             ),
             bearish=BiText(
-                zh="触发缩圈背离（指数高位而内部 MA20 < {internal_breadth_divergence_floor}%），或全面跌破 25%：赚钱效应瓦解，防范强势股补跌。",
-                en="Narrow divergence triggered (index near highs while MA20 < {internal_breadth_divergence_floor}%) or breadth < 25%: Leadership breakdown.",
+                zh="触发缩圈背离（指数近20日高位而子赛道内部 MA20 < {internal_breadth_divergence_floor}%）：二三线掉队，防范强势股补跌。",
+                en="Narrow divergence triggered (basket near 20D highs while internal MA20 < {internal_breadth_divergence_floor}%): Laggards weakening; guard against catch-down.",
             ),
             pitfall=BiText(
                 zh="若底部刚启动第 1~2 天，前排龙头先站上 MA20 而后排尚未跟上属正常点火现象，缩圈预警仅在“20日高位区”判定。",
@@ -346,16 +346,16 @@ ENTRIES_M3: tuple[IndicatorDocSpec, ...] = (
         ),
         signals=SignalPlaybook(
             bullish=BiText(
-                zh="科创隐波回落至 22%~32% 常态低波区后开始温和抬头，且 Call Skew 由负转正（+1% ~ +5%）：期权聪明钱温和建仓看涨。",
-                en="STAR iVIX lifting off calm 22%–32% levels with moderate positive Call Skew (+1% to +5%): Healthy institutional upside positioning.",
+                zh="看跌保护恐慌脉冲（当月隐波 ≥ 34%、成交 PCR ≥ 1.25 且 25D 偏度 < -2pp）：市场过度对冲下行风险，逆向恐慌底信号。",
+                en="Put-protection spike (Front ATM IV ≥ 34%, Vol PCR ≥ 1.25, and 25D Skew < -2pp): Contrarian fear floor.",
             ),
             neutral=BiText(
-                zh="科创隐波在 25% ~ 38%，偏度在 -2% ~ +5%：正常科技高弹性定价（科创板20%涨跌幅天然比沪深300隐波高约10个百分点）。",
-                en="STAR iVIX 25%–38% and Skew -2% to +5%: Normal baseline (STAR's ±20% daily limit naturally carries higher IV than CSI 300).",
+                zh="科创隐波在 22% ~ 34%，偏度在 -2pp ~ +6.5pp：正常科技高弹性定价（若隐波 ≥ 28% 且偏度 ≥ +6.5pp 则进入升温预警）。",
+                en="STAR ATM IV 22%–34% and Skew -2pp to +6.5pp: Normal baseline (IV ≥ 28% with Skew ≥ +6.5pp triggers heating warning).",
             ),
             bearish=BiText(
-                zh="科创隐波飙升 > 50% **且** 25D Call Skew 极度正偏（> +8%）：虚值看涨期权投机彻底疯狂，警惕硬科技短线剧烈震荡洗盘！",
-                en="STAR iVIX > 50% AND 25D Call Skew > +8%: Extreme upside lottery mania; brace for sharp volatility mean-reversion.",
+                zh="科创隐波 ≥ 32% **且** 25D Call Skew 极度正偏（≥ +8.5pp）：虚值看涨期权投机拥挤狂热，警惕硬科技短线剧烈震荡洗盘！",
+                en="STAR ATM IV ≥ 32% AND 25D Call Skew ≥ +8.5pp: Extreme upside call crowding; brace for sharp volatility mean-reversion.",
             ),
             pitfall=BiText(
                 zh="千万别用沪深300的隐波标准（20%）去套科创50！科创板 ±20% 涨跌幅决定了其常态隐波中枢就在 28%~35% 左右。",

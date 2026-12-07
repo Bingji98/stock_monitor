@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
+import logging
 import time
 from typing import Any, Sequence
 
@@ -20,7 +21,13 @@ import httpx
 import numpy as np
 import pandas as pd
 
-from stock_monitor.data.calendar import align_series_causal
+from stock_monitor.data.calendar import (
+    CST_TZ as _CST,
+    align_series_causal,
+    evaluate_live_cache_policy,
+    is_a_share_trading_session,
+    latest_completed_trading_day,
+)
 from stock_monitor.data.sources.live_breadth_backfill import (
     LiveBreadthBackfillMixin,
     _BREADTH_SAMPLE_TICKERS,
@@ -28,16 +35,14 @@ from stock_monitor.data.sources.live_breadth_backfill import (
     _parse_qq_kline_payload,
 )
 from stock_monitor.data.sources.live_calendar_policy import (
-    _CST,
     _active_cffex_contracts,
     _cffex_expiry_date,
     _seasonal_expected_div_pts,
     _ticker_to_qq_code,
     compute_incremental_lmt,
-    evaluate_live_cache_policy,
-    is_a_share_trading_session,
-    latest_completed_trading_day,
 )
+
+logger = logging.getLogger(__name__)
 from stock_monitor.data.sources.live_derivatives_sync import (
     LiveDerivativesSyncMixin,
     _parse_sina_futures_jsonp,
@@ -138,11 +143,15 @@ class LiveMarketSource(
         if not csi300_df.empty:
             out["000300.SH"] = csi300_df.set_index("trade_date")
         if not div_p_df.empty and not div_tr_df.empty:
-            p_s = div_p_df.set_index("trade_date")["close"]
-            tr_s = div_tr_df.set_index("trade_date")["close"].reindex(p_s.index).ffill()
-            # Exact daily ex-dividend index points: d_t = P_{t-1} * (TR_t/TR_{t-1} - P_t/P_{t-1})
-            d_pts = (p_s.shift(1) * (tr_s / tr_s.shift(1) - p_s / p_s.shift(1))).clip(lower=0.0).fillna(0.0)
-            dps_ttm = d_pts.rolling(244, min_periods=180).sum()
+            p_s = div_p_df.set_index("trade_date")["close"].sort_index()
+            tr_raw = div_tr_df.set_index("trade_date")["close"].sort_index()
+            # Compute ex-dividend points strictly on dates where BOTH 000922 and H00922 observed fresh bars
+            common_idx = p_s.index.intersection(tr_raw.index)
+            p_c = p_s.loc[common_idx]
+            tr_c = tr_raw.loc[common_idx]
+            d_pts_c = (p_c.shift(1) * (tr_c / tr_c.shift(1) - p_c / p_c.shift(1))).clip(lower=0.0).fillna(0.0)
+            d_pts = d_pts_c.reindex(p_s.index).fillna(0.0)
+            dps_ttm = d_pts.rolling(244, min_periods=120).mean() * 244.0
             dy_ttm = (100.0 * dps_ttm / p_s.replace(0.0, np.nan)).clip(lower=2.0, upper=9.5)
             div_meta = div_p_df.set_index("trade_date").copy()
             div_meta["div_yield_ttm"] = dy_ttm
@@ -168,12 +177,17 @@ class LiveMarketSource(
         last_exc: Exception | None = None
         for attempt in range(retries):
             try:
-                return client.get(url)
+                resp = client.get(url)
+                status = getattr(resp, "status_code", 200)
+                if isinstance(status, int) and (status >= 500 or status == 429):
+                    raise RuntimeError(f"HTTP {status} from {url}")
+                return resp
             except Exception as exc:
                 last_exc = exc
                 if attempt + 1 < retries:
                     time.sleep(0.15 * (attempt + 1))
         if last_exc is not None:
+            logger.warning("Upstream GET exhausted %d retries for %s: %s", retries, url, last_exc)
             raise last_exc
         raise RuntimeError(f"GET failed: {url}")
 
@@ -188,15 +202,19 @@ class LiveMarketSource(
     ) -> pd.DataFrame:
         bars_n = lmt or self.lookback_bars
         if market == "hk":
-            url = f"https://web.ifzq.gtimg.cn/appstock/app/hkfqkline/get?param={qq_code},day,,,{bars_n},qfq"
+            if fqt:
+                url = f"https://web.ifzq.gtimg.cn/appstock/app/hkfqkline/get?param={qq_code},day,,,{bars_n},{fqt}"
+            else:
+                url = f"https://web.ifzq.gtimg.cn/appstock/app/kline/kline?param={qq_code},day,,,{bars_n}"
         elif market == "us":
-            url = f"https://web.ifzq.gtimg.cn/appstock/app/usfqkline/get?param={qq_code},day,,,{bars_n},qfq"
+            url = f"https://web.ifzq.gtimg.cn/appstock/app/usfqkline/get?param={qq_code},day,,,{bars_n},{fqt or 'qfq'}"
         else:
             url = f"https://proxy.finance.qq.com/ifzqgtimg/appstock/app/newfqkline/get?param={qq_code},day,,,{bars_n},{fqt}"
         try:
             rj = self._get_with_retry(client, url).json()
             return _parse_qq_kline_payload(rj, qq_code, fqt=fqt)
-        except Exception:
+        except Exception as exc:
+            logger.debug("QQ kline fetch failed (%s): %s", qq_code, exc)
             return pd.DataFrame()
 
     def _fetch_sina_futures(self, client: httpx.Client, code: str, *, global_fut: bool = False, lmt: int | None = None) -> pd.DataFrame:
@@ -247,7 +265,7 @@ class LiveMarketSource(
         with ThreadPoolExecutor(max_workers=5) as pool:
             hk_dfs = list(
                 pool.map(
-                    lambda c: self._fetch_qq_kline(client, c, market="hk", lmt=hk_bars_n),
+                    lambda c: self._fetch_qq_kline(client, c, fqt="qfq", market="hk", lmt=hk_bars_n),
                     _HK_TECH_BREADTH_CODES,
                 )
             )
@@ -292,9 +310,9 @@ class LiveMarketSource(
             if all_a_k.empty:
                 sh_k = self._fetch_qq_kline(client, "sh000001", fqt="", lmt=lmt)
                 sz_k = self._fetch_qq_kline(client, "sz399001", fqt="", lmt=lmt)
-                tot_amt_s = (
-                    sh_k.set_index("trade_date")["amount"].add(sz_k.set_index("trade_date")["amount"], fill_value=0.0)
-                ).sort_index()
+                sh_amt = sh_k.set_index("trade_date")["amount"] if not sh_k.empty else pd.Series(dtype=float)
+                sz_amt = sz_k.set_index("trade_date")["amount"] if not sz_k.empty else pd.Series(dtype=float)
+                tot_amt_s = sh_amt.add(sz_amt, fill_value=0.0).sort_index()
             else:
                 tot_amt_s = all_a_k.set_index("trade_date")["amount"].sort_index()
 
@@ -355,14 +373,19 @@ class LiveMarketSource(
                     else kdf["amount"].fillna(0.0).to_numpy()
                 )
                 c_s = kdf["close"]
-                if sym == "513180.SH":
+                if sym in {"513180.SH", "511090.SH"}:
                     etf_mv = self._fetch_etf_float_mv(client, qq_code)
                     mv_col: Any = (etf_mv * (c_s / last_c)).to_numpy()
-                    hk_b20, hk_b60 = self._compute_hk_tech_breadth(client, list(kdf["trade_date"]), lmt=sym_idx_lmt)
-                    b20_col: Any = hk_b20.reindex(kdf["trade_date"]).to_numpy() if not hk_b20.empty else np.nan
-                    b60_col: Any = hk_b60.reindex(kdf["trade_date"]).to_numpy() if not hk_b60.empty else np.nan
+                    if sym == "513180.SH":
+                        hk_b20, hk_b60 = self._compute_hk_tech_breadth(client, list(kdf["trade_date"]), lmt=sym_idx_lmt)
+                        b20_col: Any = hk_b20.reindex(kdf["trade_date"]).to_numpy() if not hk_b20.empty else np.nan
+                        b60_col: Any = hk_b60.reindex(kdf["trade_date"]).to_numpy() if not hk_b60.empty else np.nan
+                    else:
+                        b20_col = np.nan
+                        b60_col = np.nan
                 else:
-                    mv_col = tot_amt_s.reindex(kdf["trade_date"]).fillna(1.5e12).to_numpy() * 38.0
+                    live_idx_mv = float(sum(live_metrics.get("mv_by_code", {}).values()) or 5.5e13)
+                    mv_col = (live_idx_mv * (c_s / last_c)).to_numpy()
                     b20_col = np.nan
                     b60_col = np.nan
                 idx_frames.append(
@@ -435,21 +458,45 @@ class LiveMarketSource(
                 raw_k = self._fetch_qq_kline(client, qq, fqt="", lmt=sym_lmt)
                 if raw_k.empty:
                     return pd.DataFrame()
-                # Always fetch hfq so ex-dividend days update adj_factor even when T-1 overlap raw close is unchanged (Audit A5)
                 prior_pair = cached_adj_map.get(sym) if cached_adj_map else None
+                prior_dt = str(prior_pair[0]) if prior_pair is not None else None
                 prior_adj = float(prior_pair[1]) if prior_pair is not None else 1.0
-                adj: Any = prior_adj
-                hfq_k = self._fetch_qq_kline(client, qq, fqt="hfq", lmt=sym_lmt)
-                if not hfq_k.empty:
-                    hfq_map = hfq_k.set_index("trade_date")["close"]
-                    hfq_aligned = hfq_map.reindex(raw_k["trade_date"]).ffill().bfill()
-                    if hfq_aligned.notna().any():
-                        adj = hfq_aligned.to_numpy() / np.maximum(raw_k["close"].to_numpy(), 1e-6)
+
+                if "adj_factor" in raw_k.columns:
+                    raw_adj = raw_k["adj_factor"].to_numpy(dtype=float, copy=True)
+                    if prior_dt is not None:
+                        dts_arr = raw_k["trade_date"].astype(str).to_numpy()
+                        ov_hits = np.flatnonzero(dts_arr == prior_dt)
+                        if len(ov_hits) > 0:
+                            ov_i = int(ov_hits[0])
+                            raw_adj = raw_adj * (prior_adj / max(float(raw_adj[ov_i]), 1e-12))
+                        elif len(dts_arr) > 0 and dts_arr[0] > prior_dt:
+                            raw_adj = raw_adj * prior_adj
+                    adj: Any = raw_adj
+                else:
+                    adj = prior_adj
+                    hfq_k = self._fetch_qq_kline(client, qq, fqt="hfq", lmt=sym_lmt)
+                    if not hfq_k.empty:
+                        hfq_map = hfq_k.set_index("trade_date")["close"]
+                        hfq_aligned = hfq_map.reindex(raw_k["trade_date"]).ffill()
+                        if hfq_aligned.notna().any():
+                            raw_cls = np.maximum(raw_k["close"].to_numpy(dtype=float), 1e-6)
+                            calc_adj = hfq_aligned.to_numpy(dtype=float) / raw_cls
+                            adj = np.where(np.isfinite(calc_adj), calc_adj, prior_adj)
+
+                sf = (
+                    raw_k["split_factor"].to_numpy(dtype=float)
+                    if "split_factor" in raw_k.columns
+                    else np.ones(len(raw_k), dtype=float)
+                )
                 code_only = sym.split(".")[0]
                 cur_mv = float(mv_lookup.get(code_only) or (float(raw_k["amount"].iloc[-1]) * 35.0))
                 last_px = max(float(raw_k["close"].iloc[-1]), 1e-6)
-                mv_series = cur_mv * (raw_k["close"] / last_px)
-                prev_c = raw_k["close"].shift(1).bfill()
+                last_sf = max(float(sf[-1]) if len(sf) > 0 else 1.0, 1e-6)
+                mv_series = cur_mv * (raw_k["close"].to_numpy(dtype=float) * sf) / (last_px * last_sf)
+                prev_c = raw_k["close"].shift(1).copy()
+                if not prev_c.empty:
+                    prev_c.iloc[0] = float(raw_k["open"].iloc[0])
                 return pd.DataFrame(
                     {
                         "symbol": sym,

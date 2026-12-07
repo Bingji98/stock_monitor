@@ -7,8 +7,9 @@ and M3.22 (STAR 50 588000 ETF Options) using 100% real exchange option prices an
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date
+from datetime import date, datetime
 import json
+import logging
 import math
 import re
 from typing import Any
@@ -17,11 +18,24 @@ import httpx
 import numpy as np
 import pandas as pd
 
+from stock_monitor.data.calendar import CST_TZ as _CST
 from stock_monitor.data.sources.live_calendar_policy import (
     _cffex_expiry_date,
+    _listed_cffex_yymms,
     _sse_option_expiry_date,
 )
 from stock_monitor.data.sqlite_store import SQLiteStore
+
+logger = logging.getLogger(__name__)
+
+_UND_DIV_YIELD: dict[str, float] = {
+    "510300.SH": 0.026,
+    "510500.SH": 0.018,
+    "588000.SH": 0.005,
+    "000852.SH": 0.011,
+    "IO": 0.026,
+    "MO": 0.011,
+}
 
 
 def _norm_cdf(x: float) -> float:
@@ -39,26 +53,88 @@ def bs_option_price(
     r: float,
     sigma: float,
     is_call: bool,
+    q: float = 0.0,
 ) -> float:
-    """European Black-Scholes option price."""
+    """European Black-Scholes-Merton option price with continuous dividend yield `q`."""
     if S <= 0.0 or K <= 0.0 or T <= 1e-6 or sigma <= 1e-6:
-        return max(0.0, (S - K) if is_call else (K - S))
-    df = math.exp(-r * T)
+        s_disc = S * math.exp(-q * max(T, 0.0))
+        k_disc = K * math.exp(-r * max(T, 0.0))
+        return max(0.0, (s_disc - k_disc) if is_call else (k_disc - s_disc))
+    df_r = math.exp(-r * T)
+    df_q = math.exp(-q * T)
     sq_t = math.sqrt(T)
-    d1 = (math.log(S / K) + (r + 0.5 * sigma * sigma) * T) / (sigma * sq_t)
+    d1 = (math.log(S / K) + (r - q + 0.5 * sigma * sigma) * T) / (sigma * sq_t)
     d2 = d1 - sigma * sq_t
     if is_call:
-        return S * _norm_cdf(d1) - K * df * _norm_cdf(d2)
-    return K * df * _norm_cdf(-d2) - S * _norm_cdf(-d1)
+        return S * df_q * _norm_cdf(d1) - K * df_r * _norm_cdf(d2)
+    return K * df_r * _norm_cdf(-d2) - S * df_q * _norm_cdf(-d1)
 
 
-def bs_delta(S: float, K: float, T: float, r: float, sigma: float, is_call: bool) -> float:
-    """Analytical Black-Scholes Delta."""
-    if S <= 0.0 or K <= 0.0 or T <= 1e-6 or sigma <= 1e-6:
-        return (1.0 if S > K else 0.0) if is_call else (-1.0 if S < K else 0.0)
-    sq_t = math.sqrt(T)
-    d1 = (math.log(S / K) + (r + 0.5 * sigma * sigma) * T) / (sigma * sq_t)
-    return _norm_cdf(d1) if is_call else (_norm_cdf(d1) - 1.0)
+def _bs_delta(
+    spot: float,
+    strike: float,
+    t_years: float,
+    r: float,
+    sigma: float,
+    is_call: bool,
+    q: float = 0.0,
+) -> float:
+    """Analytical Black-Scholes-Merton Delta with continuous dividend yield `q`."""
+    if spot <= 0.0 or strike <= 0.0 or t_years <= 1e-6 or sigma <= 1e-6:
+        return (1.0 if spot > strike else 0.0) if is_call else (-1.0 if spot < strike else 0.0)
+    df_q = math.exp(-q * t_years)
+    sq_t = math.sqrt(t_years)
+    d1 = (math.log(spot / strike) + (r - q + 0.5 * sigma * sigma) * t_years) / (sigma * sq_t)
+    return df_q * _norm_cdf(d1) if is_call else df_q * (_norm_cdf(d1) - 1.0)
+
+
+bs_delta = _bs_delta
+
+
+def _bs_iv(
+    price: float,
+    spot: float,
+    strike: float,
+    t_years: float,
+    r: float = 0.018,
+    is_call: bool = True,
+    q: float = 0.0,
+) -> float | None:
+    """Invert Black-Scholes-Merton implied volatility (decimal, e.g. 0.185) via damped Newton + bisection."""
+    if price <= 0.0 or spot <= 0.0 or strike <= 0.0 or t_years <= 1.0 / 365.0:
+        return None
+    df_r = math.exp(-r * t_years)
+    df_q = math.exp(-q * t_years)
+    s_eff = spot * df_q
+    intrinsic = max(0.0, (s_eff - strike * df_r) if is_call else (strike * df_r - s_eff))
+    if price <= intrinsic + 1e-5 * max(spot, 1.0) * 0.02:
+        return None
+    upper_bound = s_eff if is_call else strike * df_r
+    if price >= upper_bound * 0.98:
+        return None
+
+    lo, hi = 0.025, 2.00
+    sigma = max(0.06, min(1.20, math.sqrt(2.0 * math.pi / t_years) * (price / max(s_eff, 1e-6))))
+    for _ in range(12):
+        px = bs_option_price(spot, strike, t_years, r, sigma, is_call, q=q)
+        diff = px - price
+        if abs(diff) <= 1e-5 * max(1.0, spot * 0.0005):
+            return round(sigma, 6)
+        if diff > 0:
+            hi = min(hi, sigma)
+        else:
+            lo = max(lo, sigma)
+        sq_t = math.sqrt(t_years)
+        d1 = (math.log(spot / strike) + (r - q + 0.5 * sigma * sigma) * t_years) / (sigma * sq_t)
+        vega = s_eff * _norm_pdf(d1) * sq_t
+        if vega > 1e-7:
+            cand = sigma - diff / vega
+            sigma = cand if (lo < cand < hi) else 0.5 * (lo + hi)
+        else:
+            sigma = 0.5 * (lo + hi)
+    if 0.025 < sigma < 1.85:
+        return round(sigma, 6)
+    return None
 
 
 def solve_bs_iv_pct(
@@ -68,40 +144,11 @@ def solve_bs_iv_pct(
     T: float,
     r: float = 0.018,
     is_call: bool = True,
+    q: float = 0.0,
 ) -> float | None:
-    """Invert European Black-Scholes implied volatility (%) via damped Newton + bisection guard."""
-    if price <= 0.0 or S <= 0.0 or K <= 0.0 or T <= 1.0 / 365.0:
-        return None
-    df = math.exp(-r * T)
-    intrinsic = max(0.0, (S - K * df) if is_call else (K * df - S))
-    if price <= intrinsic + 1e-5 * max(S, 1.0) * 0.02:
-        return None
-    upper_bound = S if is_call else K * df
-    if price >= upper_bound * 0.98:
-        return None
-
-    lo, hi = 0.03, 2.00
-    sigma = max(0.06, min(1.20, math.sqrt(2.0 * math.pi / T) * (price / S)))
-    for _ in range(10):
-        px = bs_option_price(S, K, T, r, sigma, is_call)
-        diff = px - price
-        if abs(diff) <= 1e-5 * max(1.0, S * 0.001):
-            return round(sigma * 100.0, 2)
-        if diff > 0:
-            hi = min(hi, sigma)
-        else:
-            lo = max(lo, sigma)
-        sq_t = math.sqrt(T)
-        d1 = (math.log(S / K) + (r + 0.5 * sigma * sigma) * T) / (sigma * sq_t)
-        vega = S * _norm_pdf(d1) * sq_t
-        if vega > 1e-7:
-            cand = sigma - diff / vega
-            sigma = cand if (lo < cand < hi) else 0.5 * (lo + hi)
-        else:
-            sigma = 0.5 * (lo + hi)
-    if 0.03 < sigma < 1.80:
-        return round(sigma * 100.0, 2)
-    return None
+    """Invert European Black-Scholes-Merton implied volatility (%)."""
+    iv_dec = _bs_iv(price=price, spot=S, strike=K, t_years=T, r=r, is_call=is_call, q=q)
+    return round(iv_dec * 100.0, 2) if iv_dec is not None else None
 
 
 def _listed_sse_option_yymms(ref: date | None = None) -> tuple[str, str, str, str]:
@@ -200,6 +247,7 @@ def _parse_cffex_option_day(
                     chosen_ym, chosen_dte = ym, dte
                     break
             if chosen_ym is not None:
+                q_div = _UND_DIV_YIELD.get(pfx, 0.0)
                 t_yr = max(chosen_dte, 5) / 365.0
                 atm_ivs: list[tuple[float, float]] = []
                 c25_ivs: list[float] = []
@@ -207,10 +255,10 @@ def _parse_cffex_option_day(
                 for ym, is_c, strike, _v, oi_v, px_v, dlt in rows:
                     if ym != chosen_ym or px_v <= 0.0:
                         continue
-                    iv = solve_bs_iv_pct(px_v, spot, strike, t_yr, 0.018, is_c)
+                    iv = solve_bs_iv_pct(px_v, spot, strike, t_yr, 0.018, is_c, q=q_div)
                     if iv is None or not (4.0 <= iv <= 135.0):
                         continue
-                    eff_d = dlt if math.isfinite(dlt) else bs_delta(spot, strike, t_yr, 0.018, iv / 100.0, is_c)
+                    eff_d = dlt if math.isfinite(dlt) else _bs_delta(spot, strike, t_yr, 0.018, iv / 100.0, is_c, q=q_div)
                     if 0.32 <= abs(eff_d) <= 0.65:
                         atm_ivs.append((iv, max(oi_v, 1.0)))
                     if is_c and 0.16 <= eff_d <= 0.36:
@@ -339,10 +387,10 @@ class LiveOptionsBackfillMixin:
                 for is_c, strike, exp_dt, c_px, vol in items:
                     if exp_dt != front_exp:
                         continue
-                    iv = solve_bs_iv_pct(c_px, spot, strike, t_yr, 0.018, is_c)
+                    iv = solve_bs_iv_pct(c_px, spot, strike, t_yr, 0.018, is_c, q=0.005)
                     if iv is None or not (5.0 <= iv <= 135.0):
                         continue
-                    dlt = bs_delta(spot, strike, t_yr, 0.018, iv / 100.0, is_c)
+                    dlt = _bs_delta(spot, strike, t_yr, 0.018, iv / 100.0, is_c, q=0.005)
                     if 0.30 <= abs(dlt) <= 0.68:
                         atm_ivs.append((iv, max(vol, 1.0)))
                     if is_c and 0.15 <= dlt <= 0.38:
@@ -416,3 +464,92 @@ class LiveOptionsBackfillMixin:
                         "skew_25d": float(row["skew_25d"]),
                     }
         return result_map
+
+    def _fetch_cffex_mo_live(
+        self,
+        client: httpx.Client,
+        spot_mo: float | None,
+        ref_dt: date | None = None,
+    ) -> dict[str, float]:
+        """Fetch live real-time CFFEX CSI 1000 (`MO`) option chain from Sina `P_OP_mo` quotes."""
+        if spot_mo is None or spot_mo <= 0.0:
+            return {}
+        today = ref_dt or datetime.now(_CST).date()
+        chosen_ym: str | None = None
+        chosen_dte = 30
+        for ym in _listed_cffex_yymms(today):
+            ey, em = 2000 + int(ym[:2]), int(ym[2:])
+            dte = (_cffex_expiry_date(ey, em) - today).days
+            if dte >= 5:
+                chosen_ym, chosen_dte = ym, dte
+                break
+        if chosen_ym is None:
+            return {}
+
+        center = int(round(spot_mo / 100.0) * 100)
+        strikes = [center + 100 * k for k in range(-9, 10) if center + 100 * k >= 2000]
+        q_keys = [f"P_OP_mo{chosen_ym}{cp}{k}" for k in strikes for cp in ("C", "P")]
+        try:
+            txt = self._get_with_retry(client, "https://hq.sinajs.cn/list=" + ",".join(q_keys), retries=2).text
+        except Exception as exc:
+            logger.debug("Live CFFEX MO option chain fetch failed: %s", exc)
+            return {}
+
+        c_vol = p_vol = c_oi = p_oi = 0.0
+        atm_ivs: list[tuple[float, float]] = []
+        c25_ivs: list[float] = []
+        p25_ivs: list[float] = []
+        q_div = _UND_DIV_YIELD["MO"]
+
+        for ln in txt.splitlines():
+            if '="' not in ln:
+                continue
+            rhs = ln.split('="', 1)[1].rstrip('";')
+            if not rhs:
+                continue
+            p = rhs.split(",")
+            if len(p) < 48:
+                continue
+            try:
+                bid = float(p[1] or 0.0)
+                last_px = float(p[2] or 0.0)
+                ask = float(p[3] or 0.0)
+                oi = float(p[5] or 0.0)
+                strike = float(p[7] or 0.0)
+                vol = float(p[41] or 0.0)
+                is_c = p[45].strip().upper() == "C"
+                dte_f = float(p[47] or chosen_dte)
+            except ValueError:
+                continue
+            px = 0.5 * (bid + ask) if (bid > 0.0 and ask > 0.0 and (ask - bid) <= 0.25 * max(ask, 1.0)) else last_px
+            if is_c:
+                c_vol += vol
+                c_oi += oi
+            else:
+                p_vol += vol
+                p_oi += oi
+            if px <= 0.0 or strike <= 0.0:
+                continue
+            t_yr = max(dte_f, 5.0) / 365.0
+            iv = solve_bs_iv_pct(px, spot_mo, strike, t_yr, 0.018, is_c, q=q_div)
+            if iv is None or not (4.0 <= iv <= 135.0):
+                continue
+            dlt = _bs_delta(spot_mo, strike, t_yr, 0.018, iv / 100.0, is_c, q=q_div)
+            if 0.30 <= abs(dlt) <= 0.65:
+                atm_ivs.append((iv, max(oi, 1.0)))
+            if is_c and 0.15 <= dlt <= 0.38:
+                c25_ivs.append(iv)
+            elif (not is_c) and -0.38 <= dlt <= -0.15:
+                p25_ivs.append(iv)
+
+        if not atm_ivs or (c_oi + p_oi) <= 0.0:
+            return {}
+        ivix = sum(v * w for v, w in atm_ivs) / sum(w for _, w in atm_ivs)
+        c25 = float(np.median(c25_ivs)) if c25_ivs else ivix
+        p25 = float(np.median(p25_ivs)) if p25_ivs else ivix
+        return {
+            "ivix": round(float(ivix), 2),
+            "volume_pcr": round(p_vol / max(c_vol, 1.0), 3) if (c_vol + p_vol) > 0 else round(p_oi / max(c_oi, 1.0), 3),
+            "oi_pcr": round(p_oi / max(c_oi, 1.0), 3),
+            "skew_25d": round(c25 - p25, 2),
+        }

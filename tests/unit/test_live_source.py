@@ -73,7 +73,7 @@ class _FakeLiveHTTPClient:
                 lines.append(f'v_sh{code}="{"~".join(p)}";')
             return _FakeResp(text="\n".join(lines))
 
-        if "fqkline/get?param=" in url:
+        if "fqkline/get?param=" in url or "kline/kline?param=" in url:
             param = url.split("param=", 1)[1]
             qq_code = param.split(",")[0]
             is_hfq = param.endswith(",hfq")

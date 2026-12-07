@@ -590,8 +590,8 @@ ENTRIES_M2: tuple[IndicatorDocSpec, ...] = (
             ),
         ),
         formula=BiText(
-            zh="CN_US_Spread_t (%) = Yield_CN10Y_t - Yield_US10Y_{t_causal}   (其中 t_causal 为 A股收盘前已确定的最新美债收盘值)",
-            en="CN_US_Spread_t (%) = Yield_CN10Y_t - Yield_US10Y_{t_causal}   (where t_causal is the latest closed US session prior to 15:00 CST)",
+            zh="CN_US_Spread_t (%) = Yield_CN10Y_t - Yield_US10Y[t_causal]   (其中 t_causal 为 A股收盘前已确定的最新美债收盘值)",
+            en="CN_US_Spread_t (%) = Yield_CN10Y_t - Yield_US10Y[t_causal]   (where t_causal is the latest closed US session prior to 15:00 CST)",
         ),
         signals=SignalPlaybook(
             bullish=BiText(

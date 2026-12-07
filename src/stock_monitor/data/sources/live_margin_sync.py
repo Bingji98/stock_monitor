@@ -4,20 +4,37 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
+import logging
 from typing import Any, Sequence
 
 import httpx
 import numpy as np
 import pandas as pd
 
+from stock_monitor.data.calendar import CST_TZ as _CST
 from stock_monitor.data.sources.live_breadth_backfill import (
     _BREADTH_SAMPLE_TICKERS,
     _DIVIDEND_SAMPLE_TICKERS,
 )
-from stock_monitor.data.sources.live_calendar_policy import _CST
 from stock_monitor.data.sqlite_store import SQLiteStore
-from stock_monitor.operators.breadth import compute_nh_nl_pct, compute_pct_above_ma
+from stock_monitor.operators.breadth import compute_nh_nl_pct
 from stock_monitor.operators.microstructure import compute_mean_pairwise_corr
+
+logger = logging.getLogger(__name__)
+
+
+def _causal_pct_above_ma(closes_df: pd.DataFrame, window: int, bar0_pct: float = 50.0) -> pd.Series:
+    """Strictly causal % above SMA using expanding prefix (min_periods=2) on warmup bars (zero lookahead)."""
+    c = closes_df.astype(float)
+    if c.empty:
+        return pd.Series(dtype=float)
+    ma_df = c.rolling(window=window, min_periods=2).mean()
+    valid = c.notna() & ma_df.notna()
+    cnt = valid.sum(axis=1).astype(float)
+    pct = pd.Series(np.nan, index=c.index, dtype=float)
+    has_v = cnt > 0
+    pct.loc[has_v] = 100.0 * ((c > ma_df) & valid).sum(axis=1).loc[has_v] / cnt.loc[has_v]
+    return pct.ffill().fillna(bar0_pct)
 
 
 class LiveMarginSyncMixin:
@@ -37,17 +54,25 @@ class LiveMarginSyncMixin:
         if eq.empty:
             return
         eq["adj_close"] = eq["close"] * eq["adj_factor"]
+        eq["adj_open"] = eq["open"] * eq["adj_factor"]
         eq["trade_date_str"] = eq["trade_date"].dt.strftime("%Y-%m-%d")
         close_piv = eq.pivot(index="trade_date_str", columns="symbol", values="adj_close").sort_index()
+        open_piv = eq.pivot(index="trade_date_str", columns="symbol", values="adj_open").reindex(close_piv.index)
         amt_piv = eq.pivot(index="trade_date_str", columns="symbol", values="amount").reindex(close_piv.index).fillna(0.0)
         rets_piv = close_piv.pct_change()
 
-        ma20_s = compute_pct_above_ma(close_piv, 20).bfill().fillna(50.0)
-        ma60_s = compute_pct_above_ma(close_piv, 60).bfill().fillna(50.0)
-        ma200_s = compute_pct_above_ma(close_piv, 200).bfill().fillna(50.0)
+        bar0_valid = close_piv.iloc[0].notna() & open_piv.iloc[0].notna() if not close_piv.empty else pd.Series(dtype=bool)
+        bar0_pct = (
+            100.0 * float((close_piv.iloc[0][bar0_valid] >= open_piv.iloc[0][bar0_valid]).mean())
+            if bar0_valid.any()
+            else 50.0
+        )
+        ma20_s = _causal_pct_above_ma(close_piv, 20, bar0_pct)
+        ma60_s = _causal_pct_above_ma(close_piv, 60, bar0_pct)
+        ma200_s = _causal_pct_above_ma(close_piv, 200, bar0_pct)
         nh60_s = compute_nh_nl_pct(close_piv, 60).fillna(0.0)
         nh250_s = compute_nh_nl_pct(close_piv, 250).fillna(0.0)
-        pcorr_s = compute_mean_pairwise_corr(rets_piv, window=40).bfill().fillna(0.30)
+        pcorr_s = compute_mean_pairwise_corr(rets_piv, window=40)
 
         # Backfill real internal MA20/MA60 breadth onto stored CSI Dividend (000922.CSI / H00922.CSI) & All-A (000985.CSI) index bars
         is_incremental = lmt < self.lookback_bars and not tot_amt_s.empty
@@ -56,14 +81,18 @@ class LiveMarginSyncMixin:
         eq_div = store.read_equity_bars(list(_DIVIDEND_SAMPLE_TICKERS))
         if not eq_div.empty:
             eq_div["adj_close"] = eq_div["close"] * eq_div["adj_factor"]
+            eq_div["adj_open"] = eq_div["open"] * eq_div["adj_factor"]
             eq_div["trade_date_str"] = eq_div["trade_date"].dt.strftime("%Y-%m-%d")
             div_piv = eq_div.pivot(index="trade_date_str", columns="symbol", values="adj_close").sort_index()
-            div_ma20_s = compute_pct_above_ma(div_piv, 20).ffill().fillna(55.0)
-            div_ma60_s = compute_pct_above_ma(div_piv, 60).ffill().fillna(55.0)
+            div_open = eq_div.pivot(index="trade_date_str", columns="symbol", values="adj_open").reindex(div_piv.index)
+            dv0 = div_piv.iloc[0].notna() & div_open.iloc[0].notna()
+            div_b0 = 100.0 * float((div_piv.iloc[0][dv0] >= div_open.iloc[0][dv0]).mean()) if dv0.any() else bar0_pct
+            div_ma20_s = _causal_pct_above_ma(div_piv, 20, div_b0)
+            div_ma60_s = _causal_pct_above_ma(div_piv, 60, div_b0)
         else:
             div_cols = [c for c in _DIVIDEND_SAMPLE_TICKERS if c in close_piv.columns]
-            div_ma20_s = compute_pct_above_ma(close_piv[div_cols], 20).ffill().fillna(55.0) if div_cols else ma20_s
-            div_ma60_s = compute_pct_above_ma(close_piv[div_cols], 60).ffill().fillna(55.0) if div_cols else ma60_s
+            div_ma20_s = _causal_pct_above_ma(close_piv[div_cols], 20, bar0_pct) if div_cols else ma20_s
+            div_ma60_s = _causal_pct_above_ma(close_piv[div_cols], 60, bar0_pct) if div_cols else ma60_s
         idx_stored = store.read_index_bars(["000922.CSI", "H00922.CSI", "000985.CSI", "000300.SH"])
         if not idx_stored.empty:
             idx_upd = idx_stored.copy()
@@ -72,10 +101,10 @@ class LiveMarginSyncMixin:
                 idx_upd = idx_upd[idx_upd["trade_date"].isin(target_dates)].copy()
             if not idx_upd.empty:
                 is_div = idx_upd["symbol"].isin({"000922.CSI", "H00922.CSI"})
-                idx_upd.loc[is_div, "ma20_breadth_pct"] = div_ma20_s.reindex(idx_upd.loc[is_div, "trade_date"]).ffill().fillna(55.0).to_numpy()
-                idx_upd.loc[is_div, "ma60_breadth_pct"] = div_ma60_s.reindex(idx_upd.loc[is_div, "trade_date"]).ffill().fillna(55.0).to_numpy()
-                idx_upd.loc[~is_div, "ma20_breadth_pct"] = ma20_s.reindex(idx_upd.loc[~is_div, "trade_date"]).ffill().fillna(50.0).to_numpy()
-                idx_upd.loc[~is_div, "ma60_breadth_pct"] = ma60_s.reindex(idx_upd.loc[~is_div, "trade_date"]).ffill().fillna(50.0).to_numpy()
+                idx_upd.loc[is_div, "ma20_breadth_pct"] = div_ma20_s.reindex(idx_upd.loc[is_div, "trade_date"]).ffill().fillna(bar0_pct).to_numpy()
+                idx_upd.loc[is_div, "ma60_breadth_pct"] = div_ma60_s.reindex(idx_upd.loc[is_div, "trade_date"]).ffill().fillna(bar0_pct).to_numpy()
+                idx_upd.loc[~is_div, "ma20_breadth_pct"] = ma20_s.reindex(idx_upd.loc[~is_div, "trade_date"]).ffill().fillna(bar0_pct).to_numpy()
+                idx_upd.loc[~is_div, "ma60_breadth_pct"] = ma60_s.reindex(idx_upd.loc[~is_div, "trade_date"]).ffill().fillna(bar0_pct).to_numpy()
                 store.upsert_index_bars(idx_upd)
 
         up_frac = (rets_piv > 0).sum(axis=1) / np.maximum(rets_piv.notna().sum(axis=1), 1)
@@ -84,7 +113,7 @@ class LiveMarginSyncMixin:
         cons_s = live_metrics.get("cons_count_series")
         idx_dates = close_piv.index
         if isinstance(cons_s, pd.Series) and not cons_s.empty:
-            tot_cnt_s = cons_s.reindex(idx_dates).ffill().bfill().fillna(tot_cnt_scalar).round().astype(int)
+            tot_cnt_s = cons_s.reindex(idx_dates).ffill().fillna(tot_cnt_scalar).round().astype(int)
         else:
             tot_cnt_s = pd.Series(tot_cnt_scalar, index=idx_dates, dtype=int)
 
@@ -117,21 +146,18 @@ class LiveMarginSyncMixin:
                 break
 
         tot_mkt = tot_amt_s.reindex(idx_dates).ffill()
-        pub_margin_dates: set[str] = set()
+        pub_session_dates: set[str] = set()
         if m_rows:
             mdf = pd.DataFrame(m_rows)
             mdf["dt"] = pd.to_datetime(mdf["DIM_DATE"]).dt.strftime("%Y-%m-%d")
             mdf = mdf.drop_duplicates("dt").set_index("dt").sort_index()
-            pub_margin_dates = set(mdf.index)
             rzmre_pub = pd.to_numeric(mdf["RZMRE"], errors="coerce")
             mkt_on_pub = tot_amt_s.reindex(mdf.index)
-            margin_raw = 100.0 * rzmre_pub / mkt_on_pub.replace(0.0, np.nan)
-            margin_pct_s = margin_raw.reindex(idx_dates).ffill().clip(lower=4.0, upper=16.0)
+            margin_raw = (100.0 * rzmre_pub / mkt_on_pub.replace(0.0, np.nan)).clip(lower=3.0, upper=18.0)
             ltsz_col = mdf["LTSZ"] if "LTSZ" in mdf.columns else pd.Series(np.nan, index=mdf.index)
             rzjme_col = mdf["RZJME"] if "RZJME" in mdf.columns else pd.Series(np.nan, index=mdf.index)
-            ltsz = pd.to_numeric(ltsz_col, errors="coerce").reindex(idx_dates).ffill()
-            ff_turn_s = (100.0 * tot_mkt / ltsz.replace(0.0, np.nan)).clip(lower=0.8, upper=8.5)
-            margin_net_s = pd.to_numeric(rzjme_col, errors="coerce").reindex(idx_dates).ffill() / 1e8
+            ltsz_raw = pd.to_numeric(ltsz_col, errors="coerce")
+            net_raw = pd.to_numeric(rzjme_col, errors="coerce") / 1e8
 
             if "RZYE" in mdf.columns and "RZYEZB" in mdf.columns:
                 mm_df = pd.DataFrame(
@@ -140,12 +166,36 @@ class LiveMarginSyncMixin:
                         "rzye_yi": pd.to_numeric(mdf["RZYE"], errors="coerce").to_numpy() / 1e8,
                         "rzyezb_pct": pd.to_numeric(mdf["RZYEZB"], errors="coerce").to_numpy(),
                         "rzmre_yi": rzmre_pub.to_numpy() / 1e8,
-                        "rzjme_yi": pd.to_numeric(rzjme_col, errors="coerce").fillna(0.0).to_numpy() / 1e8,
-                        "ltsz_yi": pd.to_numeric(ltsz_col, errors="coerce").to_numpy() / 1e8,
+                        "rzjme_yi": net_raw.fillna(0.0).to_numpy(),
+                        "ltsz_yi": ltsz_raw.to_numpy() / 1e8,
                     }
                 ).dropna(subset=["rzye_yi", "rzyezb_pct"])
                 if not mm_df.empty:
                     store.upsert_margin_market(mm_df)
+
+            # Align T+1 ~08:45 CST disclosed market margin strictly onto session T (`obs_dt < session_dt`)
+            left_s = pd.DataFrame({"session_dt": pd.to_datetime(idx_dates), "dt_str": idx_dates}).sort_values("session_dt")
+            right_m = pd.DataFrame(
+                {
+                    "obs_dt": pd.to_datetime(mdf.index),
+                    "margin_pct": margin_raw.to_numpy(),
+                    "margin_net": net_raw.to_numpy(),
+                    "ltsz": ltsz_raw.to_numpy(),
+                }
+            ).sort_values("obs_dt")
+            aligned_m = pd.merge_asof(
+                left_s,
+                right_m,
+                left_on="session_dt",
+                right_on="obs_dt",
+                direction="backward",
+                allow_exact_matches=False,
+            ).set_index("dt_str").reindex(idx_dates)
+            pub_session_dates = set(aligned_m.index[aligned_m["obs_dt"].notna()].tolist())
+            margin_pct_s = aligned_m["margin_pct"].astype(float)
+            margin_net_s = aligned_m["margin_net"].astype(float)
+            ltsz_causal = aligned_m["ltsz"].astype(float).replace(0.0, np.nan)
+            ff_turn_s = (100.0 * tot_mkt / ltsz_causal).clip(lower=0.5, upper=9.5)
         else:
             margin_pct_s = pd.Series(np.nan, index=idx_dates, dtype=float)
             ff_turn_s = pd.Series(np.nan, index=idx_dates, dtype=float)
@@ -171,7 +221,7 @@ class LiveMarginSyncMixin:
 
         # Sample-consistent median Amihud ILLIQ (|decimal return| per 100M RMB turnover, Audit B3)
         sample_illiq = ((rets_piv.abs()) / (amt_piv / 1e8).replace(0.0, np.nan)).clip(upper=2.0).median(axis=1, skipna=True)
-        illiq_hist = sample_illiq.ffill().fillna(0.04)
+        illiq_hist = sample_illiq.ffill()
 
         # Unobserved historical cross-sectional concentration & limit-up metrics stay NaN (NULL), NEVER fake formulas! (Audit B2/B3)
         pareto_cols = ("top1_conc_pct", "top5_conc_pct", "top10_conc_pct", "bottom50_conc_pct")
@@ -222,21 +272,20 @@ class LiveMarginSyncMixin:
                             valid_pc = ex_pc.dropna().index
                             if len(valid_pc) > 0:
                                 pcorr_s.loc[valid_pc] = ex_pc.loc[valid_pc]
-                unrevised = overlap.difference(list(pub_margin_dates)) if not is_incremental else overlap
+                unrevised = overlap.difference(pub_session_dates)
                 if len(unrevised) > 0:
                     margin_pct_s.loc[unrevised] = ex_df.loc[unrevised, "margin_buy_ratio_pct"]
                     ff_turn_s.loc[unrevised] = ex_df.loc[unrevised, "free_float_turnover_pct"]
                     if "margin_net_buy_yi" in ex_df.columns:
                         margin_net_s.loc[unrevised] = ex_df.loc[unrevised, "margin_net_buy_yi"]
-                    etf_flow_s.loc[unrevised] = ex_df.loc[unrevised, "broad_etf_net_flow_yi"]
+                etf_unrev = overlap if is_incremental else overlap.difference(pub_session_dates)
+                if len(etf_unrev) > 0:
+                    etf_flow_s.loc[etf_unrev] = ex_df.loc[etf_unrev, "broad_etf_net_flow_yi"]
                 margin_pct_s = margin_pct_s.combine_first(ex_df["margin_buy_ratio_pct"]).reindex(idx_dates).ffill()
                 ff_turn_s = ff_turn_s.combine_first(ex_df["free_float_turnover_pct"]).reindex(idx_dates).ffill()
                 if "margin_net_buy_yi" in ex_df.columns:
                     margin_net_s = margin_net_s.combine_first(ex_df["margin_net_buy_yi"]).reindex(idx_dates).ffill()
                 etf_flow_s = etf_flow_s.combine_first(ex_df["broad_etf_net_flow_yi"]).reindex(idx_dates)
-
-        margin_pct_s = margin_pct_s.fillna(8.5)
-        ff_turn_s = ff_turn_s.fillna(float(live_metrics.get("turnover_pct", 2.5)))
 
         if latest_date in trin_s.index and live_metrics:
             if not existing_mb.empty and latest_date in ex_df.index:

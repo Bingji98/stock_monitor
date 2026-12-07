@@ -92,7 +92,7 @@ def evaluate_trace_signal(
         return SignalState.NEUTRAL_HOLD
 
     if indicator_id == "M1.06" and k == "illiq":
-        if p >= 90.0:
+        if p >= 92.0:
             return SignalState.BEARISH_EXIT
         if p >= 80.0:
             return SignalState.WARNING
@@ -318,9 +318,7 @@ def evaluate_trace_signal(
 
     # --- Module 5: Barbell & Master Score ---
     if indicator_id == "M5.31":
-        if k == "scissors_60d":
-            return SignalState.WARNING if (p >= 90.0 or p <= 10.0) else SignalState.NEUTRAL_HOLD
-        if k == "ashare_scissors_20d":
+        if k in {"scissors_60d", "ashare_scissors_20d"}:
             return SignalState.WARNING if p >= 90.0 else (SignalState.BULLISH_ENTRY if p <= 10.0 else SignalState.NEUTRAL_HOLD)
 
     if indicator_id == "M5.32" and k == "broad_tech_div":
@@ -328,7 +326,7 @@ def evaluate_trace_signal(
 
     if indicator_id == "M5.33":
         if k == "tl30":
-            return SignalState.BULLISH_ENTRY if p >= 70.0 else (SignalState.WARNING if p <= 20.0 else SignalState.NEUTRAL_HOLD)
+            return SignalState.WARNING if p >= 80.0 else (SignalState.BULLISH_ENTRY if p <= 25.0 else SignalState.NEUTRAL_HOLD)
         if k == "ih_im_basis":
             return SignalState.BULLISH_ENTRY if v <= 0.0 else (SignalState.WARNING if v >= 5.0 else SignalState.NEUTRAL_HOLD)
 
@@ -339,11 +337,14 @@ def evaluate_trace_signal(
             return SignalState.BEARISH_EXIT
         return SignalState.NEUTRAL_HOLD
 
-    if indicator_id == "M5.35" and k in {"vol_tech", "vol_div"}:
-        if p >= 85.0:
-            return SignalState.WARNING
-        if p <= 25.0:
-            return SignalState.BULLISH_ENTRY
-        return SignalState.NEUTRAL_HOLD
+    if indicator_id == "M5.35":
+        if k == "rp_tech":
+            return SignalState.WARNING if v <= 28.0 else SignalState.NEUTRAL_HOLD
+        if k in {"vol_tech", "vol_div"}:
+            if p >= 85.0:
+                return SignalState.WARNING
+            if p <= 25.0:
+                return SignalState.BULLISH_ENTRY
+            return SignalState.NEUTRAL_HOLD
 
     return SignalState.NEUTRAL_HOLD

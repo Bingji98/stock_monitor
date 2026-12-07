@@ -8,13 +8,13 @@ from typing import Any, Sequence
 import numpy as np
 import pandas as pd
 
-from stock_monitor.catalog import INDICATORS_BY_ID
 from stock_monitor.domain.chart_spec import (
     PROMOTED_HERO_PANELS,
     get_indicator_axis_spec,
     make_trace_axis_spec,
 )
 from stock_monitor.domain.enums import SignalState
+from stock_monitor.domain.indicator_meta import INDICATOR_META_BY_ID
 from stock_monitor.domain.signals import IndicatorReading, ScoreCard
 from stock_monitor.domain.trace_spec import evaluate_trace_signal, get_single_curve_labels
 from stock_monitor.operators.normalization import rolling_percentile_causal, rolling_zscore_causal
@@ -131,9 +131,10 @@ def build_indicator_reading(
     extra: dict[str, Any] | None = None,
     allow_static_signal: bool = False,
     sub_series: Sequence[dict[str, Any]] | None = None,
+    cfg: Any = None,
 ) -> IndicatorReading:
     """Build a standardized IndicatorReading with physical AxisSpec & optional multi-series traces."""
-    primary_axis_dict = get_indicator_axis_spec(indicator_id, unit).to_dict(lang="en")
+    primary_axis_dict = get_indicator_axis_spec(indicator_id, cfg if cfg is not None else unit).to_dict(lang="en")
     if series.empty:
         lbl_zh_0, lbl_en_0 = get_single_curve_labels(indicator_id, name)
         ex_empty = dict(extra or {})
@@ -350,42 +351,95 @@ def build_indicator_reading(
     )
 
 
+def compute_series_stats(
+    series: pd.Series,
+    *,
+    pct_window: int = 750,
+    min_periods: int = 30,
+) -> tuple[float | None, float | None, float | None]:
+    """Compute (raw_last, causal_3y_percentile, delta_5d) in a single pass without building a throwaway reading."""
+    if series is None or series.empty:
+        return None, None, None
+    s = series.astype(float)
+    raw = _clean_float(s.iloc[-1])
+    pct_s = rolling_percentile_causal(s, window=pct_window, min_periods=min_periods)
+    pct_val = _clean_float(pct_s.iloc[-1]) if not pct_s.empty else None
+    d5 = _clean_float(s.iloc[-1] - s.iloc[-6]) if len(s) >= 6 else None
+    return raw, pct_val, d5
+
+
+def _vectorized_crowding_score(pct_s: pd.Series, raw_s: pd.Series | None = None) -> pd.Series:
+    """Vectorized mirror of `score_crowding_regime_0_100` across a full percentile series."""
+    arr = pct_s.to_numpy(dtype=float)
+    out = np.full_like(arr, np.nan, dtype=float)
+    valid = np.isfinite(arr)
+    if not valid.any():
+        return pd.Series(out, index=pct_s.index, dtype=float)
+    v = np.clip(arr[valid], 0.0, 100.0)
+    if raw_s is not None and len(raw_s) == len(pct_s):
+        ma20 = raw_s.astype(float).rolling(20, min_periods=2).mean()
+        trend_arr = (raw_s.astype(float) >= ma20).fillna(True).to_numpy(dtype=bool)[valid]
+    else:
+        trend_arr = np.ones(len(v), dtype=bool)
+    res = np.empty_like(v)
+    m_low = v <= 15.0
+    m_mid = (v > 15.0) & (v <= 78.0)
+    m_tap = (v > 78.0) & (v <= 88.0)
+    m_hi = v > 88.0
+    res[m_low] = 85.0 - 0.5 * v[m_low]
+    res[m_mid] = np.where(trend_arr[m_mid], 72.0, 52.0)
+    res[m_tap] = 55.0 - 2.5 * (v[m_tap] - 78.0)
+    res[m_hi] = np.maximum(6.0, 30.0 - 2.0 * (v[m_hi] - 88.0))
+    out[valid] = np.round(np.clip(res, 0.0, 100.0), 2)
+    return pd.Series(out, index=pct_s.index, dtype=float)
+
+
 def reconstruct_module_score_series(
     card: ScoreCard,
     *,
     pct_window: int = 750,
     min_periods: int = 20,
 ) -> pd.Series:
-    """Reconstruct causal 0-100 daily module score history from its constituent readings."""
+    """Reconstruct causal 0-100 daily module score history using exact IndicatorMeta weights & score modes."""
     score_cols: dict[str, pd.Series] = {}
+    weights: dict[str, float] = {}
     for r in card.readings:
         dts = r.extra.get("history_dates") or []
         vals = r.extra.get("history_values") or []
         if len(dts) < 5 or len(dts) != len(vals):
             continue
+        meta = INDICATOR_META_BY_ID.get(r.indicator_id)
+        w = meta.default_weight if meta is not None else 0.10
         s = pd.Series(vals, index=pd.to_datetime(dts), dtype=float)
         eff_min = min(min_periods, max(5, len(s) // 4))
         pct_s = rolling_percentile_causal(s, window=pct_window, min_periods=eff_min)
-        spec = INDICATORS_BY_ID.get(r.indicator_id)
-        pol = spec.polarity if spec is not None else "momentum_up"
-        if pol == "inverse_risk":
+        mode = meta.score_mode if meta is not None else "linear_bull"
+        if mode == "linear_bear":
             sc_s = 100.0 - pct_s
-        elif pol == "sweet_spot":
-            sc_s = (100.0 - 1.75 * (pct_s - 50.0).abs()).clip(0.0, 100.0)
+        elif mode == "crowding_sweet_spot":
+            sc_s = _vectorized_crowding_score(pct_s, s)
+        elif mode == "symmetric_sweet_spot":
+            sc_s = (100.0 - 1.5 * (pct_s - 50.0).abs()).clip(10.0, 100.0)
         else:
             sc_s = pct_s
         score_cols[r.indicator_id] = sc_s
+        weights[r.indicator_id] = w
 
     if not score_cols:
         return pd.Series(dtype=float)
-    panel = pd.DataFrame(score_cols).sort_index()
-    raw_hist = panel.mean(axis=1, skipna=True).dropna()
+
+    # Exclude 0-weight auxiliary cards when positive-weight cards are present
+    pos_ids = [k for k, w in weights.items() if w > 0.0]
+    use_ids = pos_ids if pos_ids else list(score_cols.keys())
+    panel = pd.DataFrame({k: score_cols[k] for k in use_ids}).sort_index()
+    w_vec = np.array([weights[k] if weights[k] > 0.0 else 1.0 for k in use_ids], dtype=float)
+    valid_mask = panel.notna().to_numpy(dtype=float)
+    denom = valid_mask @ w_vec
+    numer = np.nan_to_num(panel.to_numpy(dtype=float), nan=0.0) @ w_vec
+    raw_arr = np.where(denom > 1e-9, numer / np.where(denom > 1e-9, denom, 1.0), np.nan)
+    raw_hist = pd.Series(raw_arr, index=panel.index, dtype=float).dropna()
     if raw_hist.empty:
         return pd.Series(dtype=float)
-    if card.score is not None and not math.isnan(float(card.score)):
-        adjusted = raw_hist.clip(0.0, 100.0).copy()
-        adjusted.iloc[-1] = float(card.score)
-        return adjusted.round(2)
     return raw_hist.clip(0.0, 100.0).round(2)
 
 

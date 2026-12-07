@@ -49,23 +49,27 @@ stock_monitor/
 │   ├── indicators.yaml            # 指标元数据与参数字典
 │   └── universe.yaml              # 核心基准、泛科技7赛道/红利篮子与初始观察池
 ├── src/stock_monitor/
-│   ├── domain/                    # 领域模型、MarketRegime 枚举、unit_registry、constituent_panels 与快照契约校验
-│   ├── operators/                 # 纯向量化数学算子库（宽度、微结构、衍生品、回归 RSRS、趋势 LLT/RRG、因果分位）
-│   ├── factors/                   # 板块合成流水线、个股三级共振流水线、全景流动性序列流水线与评分引擎
+│   ├── domain/                    # 领域模型、indicator_meta、unit_registry、constituent_panels 与快照契约校验（v15）
+│   ├── operators/                 # 纯向量化数学算子库（宽度、微结构、换月无跳空衍生品、回归 RSRS、趋势 LLT/RRG、因果分位）
+│   ├── factors/                   # 板块合成流水线、个股三级共振流水线、全景流动性序列流水线与评分重构引擎
 │   ├── data/
-│   │   ├── sqlite_store.py        # 纯净 V2 SQLite WAL 存储（实盘/演示物理隔离）
-│   │   ├── provider.py            # 统一数据面板提供器、BasketSynthesizer 与 UTC 因果对齐
+│   │   ├── calendar.py            # 交易所日历、UTC 收盘因果对齐与 30s TTL / 休市秒开缓存策略
+│   │   ├── sqlite_store.py        # 纯净 SQLite WAL 存储（实盘/演示物理隔离 + 单调版本保护）
+│   │   ├── provider.py            # 统一数据面板提供器、T-1 因果 BasketSynthesizer 与两融对齐
 │   │   └── sources/
-│   │       ├── live_source.py             # 多源并发实盘同步门面
-│   │       ├── live_calendar_policy.py    # 交易时段 30s TTL / 休市秒开与增量切片策略
-│   │       ├── live_breadth_backfill.py   # 全 A ~5,200 股历史宽度、帕累托前 1%/5%/10%/后50% 与 40D 相关性回填
-│   │       ├── live_margin_sync.py        # 实时全A盘口、120股分层日度宽度与两融同步
-│   │       ├── live_macro_sector_sync.py  # 宽基 ETF 份额、TMT 4×16 行业宽度与国债/离岸宏观同步
-│   │       ├── live_derivatives_sync.py   # 中金所期指/期权、上交所 ETF 期权与商品期货同步
+│   │       ├── live_source.py             # 多源并发实盘同步门面（精确解析除权除息与拆股因子）
+│   │       ├── live_calendar_policy.py    # 股指/商品主力换月日历与增量窗口策略
+│   │       ├── live_breadth_backfill.py   # 全 A ~5,400 股历史宽度、帕累托前 1%/5%/10%/后50% 与 40D 相关性回填
+│   │       ├── live_margin_sync.py        # 实时全A盘口、分层日度宽度与 RPTA_RZRQ_LSHJ T+1 因果两融同步
+│   │       ├── live_macro_sector_sync.py  # 宽基 ETF 份额、TMT 4×16 行业宽度与国债/离岸/原价 A+H 溢价同步
+│   │       ├── live_derivatives_sync.py   # 中金所期指/期权、上交所 ETF 实时 BS 隐波偏度与商品期货同步
+│   │       ├── live_options_backfill.py   # 含分红率 q 的 Black-Scholes 期权反解与中证1000 MO 盘中实时链
 │   │       └── demo_source.py             # 离线极端行情压力测试生成器
 │   ├── modules/                   # 模块 1–5 独立量化评估器
 │   ├── catalog/                   # ★ 指标解释与计算公式单一事实源百科引擎（entries_m1..entries_m5_m6）
-│   ├── engine/runner.py           # 全局快照编排引擎 DashboardEngine
+│   ├── engine/
+│   │   ├── service.py             # 应用服务门面 CockpitService（统一封装 Web/CLI 快照缓存、动态标的 CRUD 与 ui_meta）
+│   │   └── runner.py              # 全局快照编排引擎 DashboardEngine
 │   ├── i18n.py                    # 后端双语本地化引擎（自动派生自 catalog 与 unit_registry）
 │   └── web/
 │       ├── app.py                 # Starlette ASGI REST API 服务（含 /guide 与 /api/v1/catalog）

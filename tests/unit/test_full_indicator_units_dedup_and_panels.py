@@ -352,6 +352,6 @@ def test_constituent_panels_significance_and_pairwise_corr_freshness(tmp_path: P
     )
     mb = store.read_market_breadth()
     assert not mb.empty
-    # Zero-lookahead warmup check (no .bfill() onto day 0) + strong common market factor (> 0.75) post-warmup!
-    assert float(mb["pairwise_corr"].iloc[0]) == pytest.approx(0.30)
+    # Zero-lookahead warmup check (unobserved day 0 stays NULL, zero .bfill() or 0.30 constant) + strong common market factor (> 0.75) post-warmup!
+    assert pd.isna(mb["pairwise_corr"].iloc[0])
     assert float(mb["pairwise_corr"].iloc[-1]) > 0.75

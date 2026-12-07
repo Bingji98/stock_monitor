@@ -88,7 +88,6 @@ class MarketDataProvider:
                         base_tr = float(tr_indexed.loc[tr_last, "close"])
                         if base_p > 0 and base_tr > 0:
                             tail_p = p_indexed.loc[p_indexed.index > tr_last].copy()
-                            scale = tail_p["close"] / base_p
                             tail_tr = tail_p.copy()
                             tail_tr["symbol"] = _TOTAL_RETURN_INDEX_MAP[symbol]
                             for px_col in ("open", "high", "low", "close"):
@@ -150,12 +149,12 @@ class MarketDataProvider:
         high_piv = eq.pivot(index="trade_date", columns="symbol", values="adj_high").reindex(close_piv.index)
         low_piv = eq.pivot(index="trade_date", columns="symbol", values="adj_low").reindex(close_piv.index)
         amt_piv = eq.pivot(index="trade_date", columns="symbol", values="amount").reindex(close_piv.index).fillna(0.0)
-        mv_piv = eq.pivot(index="trade_date", columns="symbol", values="free_float_mv").reindex(close_piv.index).fillna(1.0)
+        mv_piv = eq.pivot(index="trade_date", columns="symbol", values="free_float_mv").reindex(close_piv.index).ffill()
 
         if spec.weighting == "free_float_mv":
-            w_raw = mv_piv.shift(1).bfill()
+            w_raw = mv_piv.shift(1)
         elif spec.weighting == "turnover":
-            w_raw = amt_piv.shift(1).bfill().replace(0.0, 1.0)
+            w_raw = amt_piv.replace(0.0, np.nan).ffill().shift(1)
         else:
             w_raw = pd.DataFrame(1.0, index=close_piv.index, columns=close_piv.columns)
 

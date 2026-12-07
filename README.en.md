@@ -47,23 +47,27 @@ stock_monitor/
 │   ├── indicators.yaml            # Indicator metadata & parameter registry
 │   └── universe.yaml              # Core benchmarks, 7 tech tracks / dividend baskets & initial watchlist
 ├── src/stock_monitor/
-│   ├── domain/                    # Domain DTOs, MarketRegime enum, unit_registry, constituent_panels & contract validator
-│   ├── operators/                 # Pure vectorized math operators (breadth, derivatives, RSRS, LLT, RRG, causal pct)
-│   ├── factors/                   # Basket, Equity, Liquidity pipelines & composite scoring
+│   ├── domain/                    # Domain DTOs, indicator_meta, unit_registry, constituent_panels & contract validator (v15)
+│   ├── operators/                 # Pure vectorized math operators (breadth, roll-safe derivatives, RSRS, LLT, RRG, causal pct)
+│   ├── factors/                   # Basket, Equity, Liquidity pipelines & polarity-exact score reconstruction
 │   ├── data/
-│   │   ├── sqlite_store.py        # Clean V2 SQLite WAL persistence (physically isolated live vs demo DBs)
-│   │   ├── provider.py            # Canonical MarketDataProvider, BasketSynthesizer & UTC causal alignment
+│   │   ├── calendar.py            # Exchange calendars, UTC causal alignment & 30s TTL / off-hours cache policy
+│   │   ├── sqlite_store.py        # Clean SQLite WAL persistence (isolated live vs demo DBs + monotonic schema guard)
+│   │   ├── provider.py            # Canonical MarketDataProvider, T-1 causal BasketSynthesizer & margin alignment
 │   │   └── sources/
-│   │       ├── live_source.py             # Concurrent multi-source live ingestion facade
-│   │       ├── live_calendar_policy.py    # 30s intraday TTL / off-hours cache & incremental window policy
-│   │       ├── live_breadth_backfill.py   # Full ~5,200 A-share breadth, Pareto Top 1%/5%/10%/Bottom 50% & 40D corr backfill
-│   │       ├── live_margin_sync.py        # Live All-A snapshot, 120-stock stratified daily breadth & margin sync
-│   │       ├── live_macro_sector_sync.py  # Broad ETF shares, 4x16 TMT breadth & macro/offshore feeds
-│   │       ├── live_derivatives_sync.py   # CFFEX futures/options, SSE ETF options & commodity futures
+│   │       ├── live_source.py             # Concurrent multi-source live facade (exact corporate-action adj & split factors)
+│   │       ├── live_calendar_policy.py    # Futures/options roll calendars & incremental window sizing
+│   │       ├── live_breadth_backfill.py   # Full ~5,400 A-share breadth, Pareto Top 1%/5%/10%/Bottom 50% & 40D corr backfill
+│   │       ├── live_margin_sync.py        # Live All-A snapshot, stratified daily breadth & T+1 RPTA_RZRQ_LSHJ margin sync
+│   │       ├── live_macro_sector_sync.py  # Broad ETF shares, 4x16 TMT breadth & macro/offshore/raw-parity HSAHP feeds
+│   │       ├── live_derivatives_sync.py   # CFFEX futures/options, live BS SSE ETF options & commodity futures
+│   │       ├── live_options_backfill.py   # Dividend-adjusted Black-Scholes IV solver & intraday CFFEX MO option chain
 │   │       └── demo_source.py             # Offline stress-test scenario generator
 │   ├── modules/                   # Evaluators for Modules 1–5
 │   ├── catalog/                   # ★ Single-source-of-truth Bilingual Indicator Encyclopedia (entries_m1..entries_m5_m6)
-│   ├── engine/runner.py           # DashboardEngine snapshot orchestrator
+│   ├── engine/
+│   │   ├── service.py             # Application service facade CockpitService (TTL policy, universe CRUD & ui_meta)
+│   │   └── runner.py              # DashboardEngine snapshot orchestrator
 │   ├── i18n.py                    # Backend EN/ZH localization engine (derived from catalog & unit_registry)
 │   └── web/
 │       ├── app.py                 # Starlette ASGI REST API (/guide & /api/v1/catalog)

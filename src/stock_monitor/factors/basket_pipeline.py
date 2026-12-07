@@ -53,6 +53,18 @@ def evaluate_sector_basket(
 
     win_pct = cfg.windows.get("percentile_lookback", 750)
     min_p = cfg.windows.get("min_percentile_periods", 60)
+    if len(close) < min_p:
+        return {
+            "symbol": spec.symbol,
+            "name": spec.name,
+            "barbell_role": spec.barbell_role.value,
+            "include_in_barbell": spec.include_in_barbell,
+            "obs_count": int(len(close)),
+            "score": None,
+            "signal": SignalState.WARMUP.value,
+            "rrg_quadrant": "Warmup",
+            "verdict": f"Warmup ({len(close)}/{min_p} bars): awaiting sufficient history.",
+        }
 
     # 1. Turnover crowding share (%) against All-A market turnover
     mkt_amt = (
@@ -94,8 +106,8 @@ def evaluate_sector_basket(
     llt_slope_pct = 100.0 * (llt_s - llt_s.shift(5)) / safe_denom(llt_s.shift(5))
     sharpe_s = compute_sharpe_momentum(close, window=cfg.windows.get("sharpe_window", 20))
     rrg_df = compute_rrg_coordinates(close, bench_close, window=cfg.windows.get("rrg_window", 14))
-    rvol_s = compute_realized_vol_ann(close.pct_change(), window=20)
-    rsi_s = compute_rsi(close, window=14)
+    rvol_s = compute_realized_vol_ann(close.pct_change(), window=int(cfg.windows.get("realized_vol_window", 20)))
+    rsi_s = compute_rsi(close, window=int(cfg.windows.get("rsi_window", 14)))
 
     rsrs_val = float(rsrs_df["right_skewed_rsrs"].dropna().iloc[-1]) if not rsrs_df["right_skewed_rsrs"].dropna().empty else 0.0
     sharpe_val = float(sharpe_s.dropna().iloc[-1]) if not sharpe_s.dropna().empty else 0.0

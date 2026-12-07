@@ -54,9 +54,18 @@ def evaluate_stock_diagnostics(
     mv = bars["free_float_mv"].astype(float) if "free_float_mv" in bars.columns else amt * 35.0
     bench_close = bench_bars["close"].reindex(close.index).ffill()
 
-    ma20 = compute_sma(close, 20)
-    ma60 = compute_sma(close, 60)
-    llt = compute_llt(close, 20)
+    ma_short_w = int(cfg.windows.get("ma_short", 20))
+    ma_mid_w = int(cfg.windows.get("ma_mid", 60))
+    llt_w = int(cfg.windows.get("llt_period", 20))
+    ols_w = int(cfg.windows.get("rsrs_ols_window", 18))
+    z_w = int(cfg.windows.get("rsrs_zscore_window", 250))
+    rsi_w = int(cfg.windows.get("rsi_window", 14))
+    atr_w = int(cfg.windows.get("atr_window", 14))
+    win_pct = int(cfg.windows.get("percentile_lookback", 750))
+
+    ma20 = compute_sma(close, ma_short_w)
+    ma60 = compute_sma(close, ma_mid_w)
+    llt = compute_llt(close, llt_w)
     llt_slope = 100.0 * (llt - llt.shift(5)) / safe_denom(llt.shift(5))
     rs_broad = compute_relative_strength(close, bench_close)
 
@@ -76,12 +85,12 @@ def evaluate_stock_diagnostics(
     else:
         alpha_vs_sec_20d = 0.0
 
-    rsrs_df = compute_right_skewed_rsrs(high, low, ols_window=18, zscore_window=min(250, max(60, len(close) - 20)))
-    bias_20 = compute_bias_pct(close, window=20)
-    rsi_14 = compute_rsi(close, window=14)
+    rsrs_df = compute_right_skewed_rsrs(high, low, ols_window=ols_w, zscore_window=min(z_w, max(60, len(close) - 20)))
+    bias_20 = compute_bias_pct(close, window=ma_short_w)
+    rsi_14 = compute_rsi(close, window=rsi_w)
 
     turnover_pct = 100.0 * amt / safe_denom(mv)
-    turn_pct_3y = rolling_percentile_causal(turnover_pct, window=750, min_periods=40)
+    turn_pct_3y = rolling_percentile_causal(turnover_pct, window=win_pct, min_periods=40)
     illiq_s = compute_amihud_illiq(
         pd.DataFrame({"stk": close.pct_change()}),
         pd.DataFrame({"stk": amt}),
@@ -112,7 +121,7 @@ def evaluate_stock_diagnostics(
     ret_180d = _stk_ret(180)
     ret_250d = _stk_ret(250)
     ret_750d = _stk_ret(750)
-    rmb_atr_s = compute_atr(qfq_high, qfq_low, qfq_close, window=14)
+    rmb_atr_s = compute_atr(qfq_high, qfq_low, qfq_close, window=atr_w)
     cur_atr = float(rmb_atr_s.dropna().iloc[-1]) if not rmb_atr_s.dropna().empty else cur_raw_close * 0.025
     stop_2atr = round(max(0.01, cur_raw_close - 2.0 * cur_atr), 3)
     chandelier_20d = round(max(0.01, float(qfq_high.iloc[-20:].max()) - 2.0 * cur_atr), 3)
@@ -137,7 +146,7 @@ def evaluate_stock_diagnostics(
     if not stk_mrg_df.empty and not stk_mrg_df["rzyezb_pct"].dropna().empty:
         zb_stk = stk_mrg_df["rzyezb_pct"]
         stk_mrg_ratio = round(float(zb_stk.dropna().iloc[-1]), 2)
-        zb_stk_pct = rolling_percentile_causal(zb_stk, window=750, min_periods=40)
+        zb_stk_pct = rolling_percentile_causal(zb_stk, window=win_pct, min_periods=40)
         if not zb_stk_pct.dropna().empty:
             stk_mrg_pct3y = round(float(zb_stk_pct.dropna().iloc[-1]), 1)
         if not stk_mrg_df["rzye_yi"].dropna().empty:

@@ -15,7 +15,8 @@
 
 ```mermaid
 flowchart TD
-    UI["Web Terminal (6 Hero Panels + 39 Orthogonal Matrix Cards) & Click CLI"] --> Engine["Engine Runner (Sync -> Compute -> Snapshot v14)"]
+    UI["Web Terminal (6 Hero Panels + 39 Orthogonal Matrix Cards) & Click CLI"] --> Svc["CockpitService (engine/service.py: TTL Policy, Universe CRUD & ui_meta)"]
+    Svc --> Engine["DashboardEngine (engine/runner.py: Sync -> Compute -> Snapshot v15)"]
     Engine --> Modules["Decision Modules 1-6 (Broad, SmartMoney, Tech, Dividend, Scissors/Regime, Watchlist)"]
     Engine --> LiqPipe["LiquidityPipeline (All-A, Tech, Pareto Top1/5/10/Bot50 & Cap/Board Tiers 750D Series)"]
     Modules --> Factors["Capability-Driven Pipelines (BasketPipeline, EquityPipeline, Scoring)"]
@@ -25,14 +26,14 @@ flowchart TD
     LiqPipe --> Prov
     Prov --> Store["Canonical Storage (SQLite WAL Store — Live/Demo Physically Isolated)"]
     Ingest["LiveMarketSource Facade (CalendarPolicy + BreadthBackfill + MarginSync + MacroSectorSync + DerivativesSync + OptionsBackfill)"] --> Store
-    Ops --> Domain["Domain Schemas, UnitRegistry, ConstituentPanels, PromotedHeroPanels & Contract Validator"]
+    Ops --> Domain["Domain Schemas, IndicatorMeta, UnitRegistry, ConstituentPanels & Contract Validator"]
     Ingest --> Domain
     Prov --> Domain
 ```
 
 **Strict Boundary & Modularity Invariants**:
-1. `modules/`, `factors/`, and `web/` never import ingestion implementation mixins directly; web endpoints read pre-computed snapshots and time-series slices in `< 30ms` with zero server-side chart JSON overhead.
-2. **Contract-Driven Snapshot Validation (`domain/signals.py`)**: `validate_snapshot_contract` dynamically cross-checks `SNAPSHOT_SCHEMA_VERSION` (`14`), `turnover_summary.history`, `trigger_summary`, and `100%` of `core_indicator` IDs in `INDICATORS_CATALOG`, auto-invalidating older SQLite snapshots whenever the V2 schema advances.
+1. `modules/`, `factors/`, and `web/` never import ingestion implementation mixins directly (`web/app.py` and `cli.py` act as thin HTTP/CLI adapters over `CockpitService`), and `factors/scoring.py` depends strictly inward on `domain/indicator_meta.py` (never upward on `catalog/`).
+2. **Contract-Driven Snapshot Validation (`domain/signals.py`)**: `validate_snapshot_contract` dynamically cross-checks `SNAPSHOT_SCHEMA_VERSION` (`15`), `turnover_summary.history`, `trigger_summary`, and `100%` of `core_indicator` IDs in `CORE_INDICATOR_IDS`, auto-invalidating older SQLite snapshots whenever the schema advances while monotonically guarding against stale-process downgrades.
 3. **Sub-710-Line File Discipline**: Every Python, JS, HTML, and CSS source file under `src/stock_monitor/` is modularized at or below 710 lines (`live_source.py` composed of `live_calendar_policy`, `live_breadth_backfill`, `live_margin_sync`, `live_macro_sector_sync`, `live_derivatives_sync`, `live_options_backfill`; `catalog/` split into `entries_m1..m5_m6`; frontend split into `hero_panel.js`, `chart_engine.js`, `i18n.js` + `guide_i18n.js`, and `charts/{turnover_chart,concentration_chart,rrg_chart,scissors_chart,indicator_chart,curve_readout}.js` served via `NoCacheStaticFiles`).
 
 ---

@@ -4,23 +4,25 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
-import json
+import logging
 import math
+import re
 from typing import Any
 
 import httpx
 import numpy as np
 import pandas as pd
 
-from stock_monitor.data.sources.live_calendar_policy import _CST
+from stock_monitor.data.calendar import CST_TZ as _CST
 from stock_monitor.data.sqlite_store import SQLiteStore
 from stock_monitor.domain.constituent_panels import (
     BREADTH_STRATIFIED_PANEL,
     BROAD_ETF_SHARE_CODES,
     DIVIDEND_CONSTITUENT_PANEL,
 )
-from stock_monitor.operators.breadth import compute_nh_nl_pct, compute_pct_above_ma
 from stock_monitor.operators.microstructure import compute_mean_pairwise_corr
+
+logger = logging.getLogger(__name__)
 
 _HEADERS = {
     "User-Agent": (
@@ -34,6 +36,10 @@ _DIVIDEND_SAMPLE_TICKERS: tuple[str, ...] = DIVIDEND_CONSTITUENT_PANEL
 _BROAD_ETF_SHARE_CODES: tuple[tuple[str, str], ...] = BROAD_ETF_SHARE_CODES
 _BREADTH_SAMPLE_TICKERS: tuple[str, ...] = BREADTH_STRATIFIED_PANEL
 
+_RE_CASH_10 = re.compile(r"(?:10\s*)?派\s*([0-9]+(?:\.[0-9]+)?)")
+_RE_SONG_10 = re.compile(r"送\s*([0-9]+(?:\.[0-9]+)?)")
+_RE_ZHUAN_10 = re.compile(r"转(?:增)?\s*([0-9]+(?:\.[0-9]+)?)")
+
 
 def _build_all_a_candidate_qq_codes() -> list[str]:
     codes: list[str] = []
@@ -42,28 +48,116 @@ def _build_all_a_candidate_qq_codes() -> list[str]:
         (range(601000, 602000), "sh"),
         (range(603000, 604000), "sh"),
         (range(605000, 605600), "sh"),
-        (range(688001, 689000), "sh"),
-        (range(1, 1400), "sz"),
+        (range(688001, 689015), "sh"),
+        (range(1, 2000), "sz"),
         (range(2001, 3100), "sz"),
         (range(300001, 301700), "sz"),
+        (range(430001, 430760), "bj"),
+        (range(830770, 840000), "bj"),
+        (range(870001, 874000), "bj"),
+        (range(920000, 921000), "bj"),
     ):
         codes.extend(f"{pfx}{i:06d}" for i in rng)
     return codes
 
 
-def _parse_qq_kline_payload(payload: dict[str, Any], qq_code: str, fqt: str = "") -> pd.DataFrame:
+def _extract_corp_action(raw_info: Any) -> tuple[float, float]:
+    """Parse Tencent `r[6]` corporate-action dict into `(cash_div_per_share, split_multiplier)`."""
+    if not isinstance(raw_info, dict) or not raw_info:
+        return 0.0, 1.0
+    txt = str(raw_info.get("FHcontent") or raw_info.get("fh_content") or "")
+    cash_10 = 0.0
+    fh_sh = raw_info.get("fh_sh")
+    if fh_sh not in (None, "", "0", 0):
+        try:
+            cash_10 = float(fh_sh)
+        except ValueError:
+            cash_10 = 0.0
+    elif txt:
+        m_c = _RE_CASH_10.search(txt)
+        if m_c:
+            cash_10 = float(m_c.group(1))
+
+    song_10 = 0.0
+    if raw_info.get("sg") not in (None, "", "0", 0):
+        try:
+            song_10 = float(raw_info["sg"])
+        except ValueError:
+            song_10 = 0.0
+    elif txt:
+        m_s = _RE_SONG_10.search(txt)
+        if m_s:
+            song_10 = float(m_s.group(1))
+
+    zhuan_10 = 0.0
+    if raw_info.get("zz") not in (None, "", "0", 0):
+        try:
+            zhuan_10 = float(raw_info["zz"])
+        except ValueError:
+            zhuan_10 = 0.0
+    elif txt:
+        m_z = _RE_ZHUAN_10.search(txt)
+        if m_z:
+            zhuan_10 = float(m_z.group(1))
+
+    split_mult = 1.0 + max(0.0, song_10 + zhuan_10) / 10.0
+    div_ps = max(0.0, cash_10) / 10.0
+    return div_ps, split_mult
+
+
+def _recompute_corporate_factors(df: pd.DataFrame) -> pd.DataFrame:
+    """Compute exact multiplicative `adj_factor` and `split_factor` from chronological raw bars."""
+    n = len(df)
+    if n == 0:
+        df["adj_factor"] = pd.Series(dtype=float)
+        df["split_factor"] = pd.Series(dtype=float)
+        return df
+    closes = df["close"].to_numpy(dtype=np.float64)
+    divs = df["_div_ps"].to_numpy(dtype=np.float64)
+    s_steps = df["_split_step"].to_numpy(dtype=np.float64)
+    af = np.ones(n, dtype=np.float64)
+    sf = np.ones(n, dtype=np.float64)
+    for i in range(1, n):
+        s_i = s_steps[i] if s_steps[i] > 0.0 else 1.0
+        d_i = divs[i] if divs[i] > 0.0 else 0.0
+        sf[i] = sf[i - 1] * s_i
+        if (s_i != 1.0 or d_i > 0.0) and closes[i - 1] > d_i + 1e-6:
+            p_ref = (closes[i - 1] - d_i) / s_i
+            af[i] = af[i - 1] * (closes[i - 1] / p_ref)
+        else:
+            af[i] = af[i - 1] * s_i
+    df["adj_factor"] = af
+    df["split_factor"] = sf
+    return df
+
+
+def _parse_qq_kline_payload(
+    payload: dict[str, Any],
+    qq_code: str,
+    fqt: str = "",
+    *,
+    keep_corp_cols: bool = False,
+) -> pd.DataFrame:
     data = (payload.get("data") or {}).get(qq_code)
     if not isinstance(data, dict):
         return pd.DataFrame()
-    key_order = ["hfqday", "day", "qfqday"] if fqt == "hfq" else ["qfqday", "day", "hfqday"]
+    if fqt == "hfq":
+        key_order = ["hfqday", "day", "qfqday"]
+    elif fqt == "qfq":
+        key_order = ["qfqday", "day", "hfqday"]
+    else:
+        key_order = ["day", "qfqday", "hfqday"]
     rows = None
+    used_key = ""
     for k in key_order:
         if isinstance(data.get(k), list) and data[k]:
             rows = data[k]
+            used_key = k
             break
     if not rows:
         return pd.DataFrame()
 
+    is_raw_day = used_key == "day"
     parsed: list[dict[str, Any]] = []
     for r in rows:
         if not isinstance(r, list) or len(r) < 6:
@@ -79,6 +173,7 @@ def _parse_qq_kline_payload(payload: dict[str, Any], qq_code: str, fqt: str = ""
             amt_v = 0.0
         else:
             amt_v = vol_v * c_v * 100.0
+        div_ps, split_step = _extract_corp_action(r[6]) if (is_raw_day and len(r) > 6) else (0.0, 1.0)
         parsed.append(
             {
                 "trade_date": str(r[0]),
@@ -88,24 +183,34 @@ def _parse_qq_kline_payload(payload: dict[str, Any], qq_code: str, fqt: str = ""
                 "low": l_v,
                 "volume": vol_v,
                 "amount": amt_v,
+                "_div_ps": div_ps,
+                "_split_step": split_step,
             }
         )
-    return pd.DataFrame(parsed)
+    df = pd.DataFrame(parsed)
+    if df.empty:
+        return df
+    df = df.sort_values("trade_date").reset_index(drop=True)
+    df = _recompute_corporate_factors(df)
+    if not keep_corp_cols:
+        df = df.drop(columns=["_div_ps", "_split_step"])
+    return df
 
 
 class LiveBreadthBackfillMixin:
     """Mixin providing live 5,200-stock cross-section and 850-day full-market hfq breadth backfill."""
 
     def _fetch_all_a_realtime_snapshot(self, client: httpx.Client) -> pd.DataFrame:
-        """Fetch live real-time snapshot across all ~5,100+ active SH/SZ A-shares in 12 batch calls (~1s)."""
+        """Fetch live real-time snapshot across all ~5,400+ active SH/SZ/BJ A-shares via batch quote requests."""
         candidates = _build_all_a_candidate_qq_codes()
-        chunks = [candidates[i : i + 660] for i in range(0, len(candidates), 660)]
+        chunks = [candidates[i : i + 750] for i in range(0, len(candidates), 750)]
 
         def _fetch_batch(batch_codes: list[str]) -> list[dict[str, Any]]:
             out: list[dict[str, Any]] = []
             try:
                 txt = self._get_with_retry(client, "https://qt.gtimg.cn/q=" + ",".join(batch_codes)).text
-            except Exception:
+            except Exception as exc:
+                logger.debug("Batch snapshot request failed: %s", exc)
                 return out
             for line in txt.splitlines():
                 if '="' not in line:
@@ -145,7 +250,7 @@ class LiveBreadthBackfillMixin:
             return out
 
         rows: list[dict[str, Any]] = []
-        with ThreadPoolExecutor(max_workers=6) as pool:
+        with ThreadPoolExecutor(max_workers=8) as pool:
             for part in pool.map(_fetch_batch, chunks):
                 rows.extend(part)
         return pd.DataFrame(rows)
@@ -291,10 +396,10 @@ class LiveBreadthBackfillMixin:
                 try:
                     r_rec = self._get_with_retry(
                         pool_client,
-                        f"https://proxy.finance.qq.com/ifzqgtimg/appstock/app/newfqkline/get?param={qq},day,,,640,hfq",
+                        f"https://proxy.finance.qq.com/ifzqgtimg/appstock/app/newfqkline/get?param={qq},day,,,850,",
                         retries=2,
                     ).json()
-                    df_rec = _parse_qq_kline_payload(r_rec, qq, fqt="hfq")
+                    df_rec = _parse_qq_kline_payload(r_rec, qq, fqt="", keep_corp_cols=True)
                     if not df_rec.empty:
                         frames_q.append(df_rec)
                         first_rec_dt = str(df_rec["trade_date"].iloc[0])[:10]
@@ -302,14 +407,14 @@ class LiveBreadthBackfillMixin:
                             end_old_dt = (date.fromisoformat(first_rec_dt) + timedelta(days=5)).isoformat()
                             r_old = self._get_with_retry(
                                 pool_client,
-                                f"https://proxy.finance.qq.com/ifzqgtimg/appstock/app/newfqkline/get?param={qq},day,{warmup_start_dt},{end_old_dt},640,hfq",
+                                f"https://proxy.finance.qq.com/ifzqgtimg/appstock/app/newfqkline/get?param={qq},day,{warmup_start_dt},{end_old_dt},640,",
                                 retries=2,
                             ).json()
-                            df_old = _parse_qq_kline_payload(r_old, qq, fqt="hfq")
+                            df_old = _parse_qq_kline_payload(r_old, qq, fqt="", keep_corp_cols=True)
                             if not df_old.empty:
                                 frames_q.append(df_old)
-                except Exception:
-                    pass
+                except Exception as exc:
+                    logger.debug("Two-chunk kline fetch failed for %s: %s", qq, exc)
                 if not frames_q:
                     return qq, pd.DataFrame()
                 merged_q = (
@@ -318,6 +423,7 @@ class LiveBreadthBackfillMixin:
                     .sort_values("trade_date")
                     .reset_index(drop=True)
                 )
+                merged_q = _recompute_corporate_factors(merged_q).drop(columns=["_div_ps", "_split_step"])
                 return qq, merged_q
 
             worker_fn = _fetch_fn if _fetch_fn is not None else _pull_two_chunk
@@ -332,15 +438,16 @@ class LiveBreadthBackfillMixin:
                         continue
                     d_arr = kdf["trade_date"].astype(str).to_numpy()
                     all_dt_set.update(d_arr.tolist())
+                    af_arr = kdf["adj_factor"].to_numpy(dtype=float) if "adj_factor" in kdf.columns else np.ones(len(kdf), dtype=float)
                     pulled.append(
                         (
                             qq_code,
                             lim_lookup.get(qq_code, 0.096),
                             d_arr,
-                            kdf["open"].to_numpy(dtype=float),
-                            kdf["close"].to_numpy(dtype=float),
-                            kdf["high"].to_numpy(dtype=float),
-                            kdf["low"].to_numpy(dtype=float),
+                            kdf["open"].to_numpy(dtype=float) * af_arr,
+                            kdf["close"].to_numpy(dtype=float) * af_arr,
+                            kdf["high"].to_numpy(dtype=float) * af_arr,
+                            kdf["low"].to_numpy(dtype=float) * af_arr,
                             kdf["amount"].to_numpy(dtype=float),
                         )
                     )
@@ -383,15 +490,17 @@ class LiveBreadthBackfillMixin:
         adv_cnt = (active & (ret_mat > 1e-6)).sum(axis=1).astype(int)
         dec_cnt = np.minimum((active & (ret_mat < -1e-6)).sum(axis=1).astype(int), tot_cnt - adv_cnt)
 
-        # Limit-lock-adjusted TRIN across full universe
+        # Limit-lock-adjusted TRIN across full universe (both count and turnover exclude one-word limit locks)
         unlocked = active & (high_mat > low_mat * (1.0 + 1e-6))
         use_mask = np.where(unlocked.any(axis=1)[:, None], unlocked, active)
+        adv_unlk = (use_mask & (ret_mat > 1e-6)).sum(axis=1)
+        dec_unlk = (use_mask & (ret_mat < -1e-6)).sum(axis=1)
         amt_up = np.where(use_mask & (ret_mat > 1e-6), amt_mat, 0.0).sum(axis=1)
         amt_dn = np.where(use_mask & (ret_mat < -1e-6), amt_mat, 0.0).sum(axis=1)
         trin_arr = np.clip(
-            (np.maximum(adv_cnt, 1) / np.maximum(dec_cnt, 1)) / (np.maximum(amt_up, 1.0) / np.maximum(amt_dn, 1.0)),
-            0.35,
-            3.5,
+            (np.maximum(adv_unlk, 1) / np.maximum(dec_unlk, 1)) / (np.maximum(amt_up, 1.0) / np.maximum(amt_dn, 1.0)),
+            0.25,
+            4.5,
         )
 
         # Full-market MA20/60/200 & 60D/250D Net New Highs - New Lows
@@ -436,7 +545,7 @@ class LiveBreadthBackfillMixin:
         zt_cnt = zt_mask.sum(axis=1).astype(int)
         dt_cnt = dt_mask.sum(axis=1).astype(int)
         touch_cnt = touch_zt.sum(axis=1).astype(int)
-        broken_arr = np.where(touch_cnt > 0, 100.0 * np.maximum(touch_cnt - zt_cnt, 0) / np.maximum(touch_cnt, 1), 0.0)
+        broken_arr = np.where(touch_cnt > 0, 100.0 * np.maximum(touch_cnt - zt_cnt, 0) / np.maximum(touch_cnt, 1), np.nan)
         prev_zt = np.roll(zt_mask, 1, axis=0)
         prev_zt[0, :] = False
         prem_arr = np.full(n_t, np.nan, dtype=np.float64)
@@ -494,8 +603,7 @@ class LiveBreadthBackfillMixin:
 
         pcorr_full = compute_mean_pairwise_corr(pd.DataFrame(ret_mat), window=40).to_numpy()[f_idx]
         ex_pcorr = _ex_col("pairwise_corr", np.nan)
-        pcorr_merged = np.where(np.isfinite(pcorr_full), np.round(pcorr_full, 4), ex_pcorr)
-        pcorr_arr = pd.Series(pcorr_merged).ffill().fillna(0.30).to_numpy()
+        pcorr_arr = np.where(np.isfinite(pcorr_full), np.round(pcorr_full, 4), ex_pcorr)
 
         out_df = pd.DataFrame(
             {
@@ -511,14 +619,14 @@ class LiveBreadthBackfillMixin:
                 "trin": np.round(trin_s.to_numpy(), 4),
                 "log_trin": np.round(log_trin_s.to_numpy(), 4),
                 "trin_ma10": np.round(trin_ma10_s.to_numpy(), 4),
-                "free_float_turnover_pct": _ex_col("free_float_turnover_pct", 2.5),
-                "amihud_illiq": pd.Series(illiq_arr[f_idx]).ffill().bfill().fillna(0.04).to_numpy(),
+                "free_float_turnover_pct": _ex_col("free_float_turnover_pct", np.nan),
+                "amihud_illiq": pd.Series(illiq_arr[f_idx]).ffill().to_numpy(),
                 "top1_conc_pct": top1_arr[f_idx],
                 "top5_conc_pct": top5_arr[f_idx],
                 "top10_conc_pct": top10_arr[f_idx],
                 "bottom50_conc_pct": bot50_arr[f_idx],
                 "pairwise_corr": pcorr_arr,
-                "margin_buy_ratio_pct": _ex_col("margin_buy_ratio_pct", 8.5),
+                "margin_buy_ratio_pct": _ex_col("margin_buy_ratio_pct", np.nan),
                 "margin_net_buy_yi": _ex_col("margin_net_buy_yi", np.nan),
                 "broad_etf_net_flow_yi": _ex_col("broad_etf_net_flow_yi", np.nan),
                 "limit_up_count": zt_cnt[f_idx],

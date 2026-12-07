@@ -259,9 +259,11 @@ def test_cr3_failed_hfq_fetch_preserves_prior_adj_factor(tmp_path: Path, monkeyp
     src = LiveMarketSource(lookback_bars=850)
     monkeypatch.setattr(src, "_fetch_all_a_realtime_snapshot", lambda _c: pd.DataFrame())
     monkeypatch.setattr(src, "_fetch_official_valuations", lambda _c, _d, lmt=2: {})
+    monkeypatch.setattr(src, "_ingest_live_etf_shares", lambda *a, **k: None)
     monkeypatch.setattr(src, "_ingest_tmt_sectors", lambda *a, **k: None)
     monkeypatch.setattr(src, "_ingest_macro_and_offshore", lambda *a, **k: None)
     monkeypatch.setattr(src, "_ingest_breadth_and_margin", lambda *a, **k: None)
+    monkeypatch.setattr(src, "_ingest_equity_margin", lambda *a, **k: None)
     monkeypatch.setattr(src, "_ingest_all_futures", lambda *a, **k: None)
     monkeypatch.setattr(src, "_ingest_options", lambda *a, **k: None)
 
@@ -315,7 +317,7 @@ def test_cr4_active_scenario_resets_to_live_and_intraday_tr_chains(tmp_path: Pat
     store.save_cockpit_snapshot(snap.as_of_date, "live", snap.to_dict())
 
     app = create_app(config_dir=Path("config"), db_path=store.db_path)
-    monkeypatch.setattr("stock_monitor.web.app.evaluate_live_cache_policy", lambda *a, **k: (True, "cached_test"))
+    monkeypatch.setattr("stock_monitor.engine.service.evaluate_live_cache_policy", lambda *a, **k: (True, "cached_test"))
     client = TestClient(app)
 
     r_demo = client.get("/api/v1/cockpit?scenario=balanced")

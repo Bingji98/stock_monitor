@@ -1,4 +1,4 @@
-"""Click CLI for A-Share Quantitative Regime & Barbell Rotation Dashboard."""
+"""Thin Click CLI delegating application orchestration to `CockpitService`."""
 
 from __future__ import annotations
 
@@ -7,26 +7,10 @@ from pathlib import Path
 import click
 import uvicorn
 
-from stock_monitor.catalog import INDICATORS_CATALOG
 from stock_monitor.config import load_app_config
-from stock_monitor.data.sqlite_store import SQLiteStore
-from stock_monitor.data.universe_store import UniverseStore
-from stock_monitor.domain.enums import AssetClass, BarbellRole, ExchangeCalendar
-from stock_monitor.domain.market_data import infer_board_type
-from stock_monitor.domain.signals import validate_snapshot_contract
-from stock_monitor.domain.universe import AssetSpec
-from stock_monitor.engine.runner import DashboardEngine
+from stock_monitor.domain.enums import BarbellRole
+from stock_monitor.engine.service import CockpitService
 from stock_monitor.web.app import create_app
-
-
-def _bootstrap(config_dir: str | None, db_path: str | None) -> tuple[SQLiteStore, UniverseStore, DashboardEngine]:
-    cfg = load_app_config(config_dir)
-    resolved_db = Path(db_path) if db_path else (cfg.config_dir.parent / str(cfg.storage.get("sqlite_path", "data/stock_monitor.db")))
-    store = SQLiteStore(resolved_db)
-    store.init_schema()
-    uni = UniverseStore(cfg, store)
-    engine = DashboardEngine(cfg=cfg, store=store, universe=uni)
-    return store, uni, engine
 
 
 @click.group()
@@ -40,14 +24,18 @@ def cli(ctx: click.Context, config_dir: str | None, db_path: str | None) -> None
     ctx.obj["db_path"] = db_path
 
 
+def _svc(ctx: click.Context) -> CockpitService:
+    return CockpitService(config_dir=ctx.obj["config_dir"], db_path=ctx.obj["db_path"])
+
+
 @cli.command("demo-init")
-@click.option("--scenario", type=click.Choice(list(DashboardEngine.available_scenarios().keys())), default="balanced")
+@click.option("--scenario", type=click.Choice(list(CockpitService.available_scenarios().keys())), default="balanced")
 @click.option("--days", type=int, default=320, help="Historical trading days to generate.")
 @click.pass_context
 def demo_init_cmd(ctx: click.Context, scenario: str, days: int) -> None:
     """Seed realistic multi-asset demo market history and compute cockpit snapshot."""
-    _store, _uni, engine = _bootstrap(ctx.obj["config_dir"], ctx.obj["db_path"])
-    snap = engine.seed_demo_and_compute(scenario=scenario, lookback_days=days)
+    svc = _svc(ctx)
+    snap = svc.seed_demo(scenario=scenario, lookback_days=days)
     click.echo(f"Snapshot computed for {snap.as_of_date} [scenario={scenario}]")
     click.echo(f"Headline: {snap.headline}")
     click.echo(
@@ -61,23 +49,11 @@ def demo_init_cmd(ctx: click.Context, scenario: str, days: int) -> None:
 @click.pass_context
 def status_cmd(ctx: click.Context, scenario: str | None) -> None:
     """Display the latest computed 3D Master Cockpit signal, triggers & liquidity summary."""
-    store, _uni, engine = _bootstrap(ctx.obj["config_dir"], ctx.obj["db_path"])
-    core_ids = {s.indicator_id for s in INDICATORS_CATALOG if s.category == "core_indicator"}
-    snap_dict = store.load_latest_cockpit_snapshot(scenario=scenario)
-    if not validate_snapshot_contract(snap_dict, required_indicator_ids=core_ids):
-        row_cnt, _max_dt = store.get_breadth_stats()
-        if scenario == "live":
-            if row_cnt == 0:
-                raise click.ClickException("No live market bars in SQLite. Run `stock-monitor sync` first.")
-            snap_dict = engine.compute_snapshot(scenario="live").to_dict()
-        elif scenario is None and row_cnt > 0:
-            eff_scen = "live" if store.load_latest_cockpit_snapshot(scenario="live") is not None else "balanced"
-            snap_dict = engine.compute_snapshot(scenario=eff_scen).to_dict()
-        else:
-            demo_scen = scenario or "balanced"
-            if demo_scen not in DashboardEngine.available_scenarios():
-                raise click.ClickException(f"Unknown scenario '{demo_scen}'.")
-            snap_dict = engine.seed_demo_and_compute(scenario=demo_scen).to_dict()
+    svc = _svc(ctx)
+    try:
+        snap_dict = svc.get_status_snapshot(scenario=scenario)
+    except ValueError as exc:
+        raise click.ClickException(str(exc)) from exc
 
     trig = snap_dict.get("trigger_summary") or {}
     ts = snap_dict.get("turnover_summary") or {}
@@ -103,8 +79,8 @@ def status_cmd(ctx: click.Context, scenario: str | None) -> None:
 @click.pass_context
 def sync_cmd(ctx: click.Context) -> None:
     """Sync live China A-share, futures, options & macro data into SQLite and compute snapshot."""
-    _store, _uni, engine = _bootstrap(ctx.obj["config_dir"], ctx.obj["db_path"])
-    snap, _telemetry = engine.sync_realtime_and_compute(fast_incremental=False)
+    svc = _svc(ctx)
+    snap, _telemetry = svc.sync_live(fast_incremental=False)
     click.echo(f"Live sync complete ({snap.as_of_date}): {snap.headline}")
 
 
@@ -112,9 +88,9 @@ def sync_cmd(ctx: click.Context) -> None:
 @click.option("--workers", type=click.IntRange(1, 64), default=24, help="Concurrent HTTP workers (1..64) for full-market K-line scan.")
 @click.pass_context
 def backfill_breadth_cmd(ctx: click.Context, workers: int) -> None:
-    """One-time ~75s full-market ~5,200-stock historical backfill for exact Top-5% concentration & breadth."""
-    _store, _uni, engine = _bootstrap(ctx.obj["config_dir"], ctx.obj["db_path"])
-    snap, info = engine.backfill_full_breadth_and_compute(max_workers=workers)
+    """One-time ~75s full-market ~5,200-stock historical backfill for exact Pareto concentration & breadth."""
+    svc = _svc(ctx)
+    snap, info = svc.backfill_breadth(max_workers=workers)
     click.echo(
         f"Full-market breadth backfill complete ({snap.as_of_date}): "
         f"{info.get('backfilled_days', 0)} sessions across {info.get('active_stocks_scanned', 0)} A-shares."
@@ -130,14 +106,14 @@ def universe_group() -> None:
 @click.pass_context
 def universe_list_cmd(ctx: click.Context) -> None:
     """List all configured and runtime-added universe assets."""
-    _store, uni, _engine = _bootstrap(ctx.obj["config_dir"], ctx.obj["db_path"])
-    for a in uni.list_assets():
+    svc = _svc(ctx)
+    for a in svc.universe.list_assets():
         click.echo(f"{a.symbol:<22} | {a.asset_class.value:<14} | {a.barbell_role.value:<10} | {a.name}")
 
 
 @universe_group.command("add-sector")
 @click.option("--symbol", required=True, help="Sector identifier, e.g. SECTOR:ROBOTICS")
-@click.option("--name", required=True, help="English display name")
+@click.option("--name", required=True, help="Display name")
 @click.option("--members", required=True, help="Comma-separated constituent tickers")
 @click.option("--include-in-barbell", is_flag=True, default=False)
 @click.pass_context
@@ -149,31 +125,23 @@ def universe_add_sector_cmd(
     include_in_barbell: bool,
 ) -> None:
     """Register a custom thematic sector basket dynamically."""
-    store, uni, engine = _bootstrap(ctx.obj["config_dir"], ctx.obj["db_path"])
-    sym = symbol.strip().upper()
-    if not sym.startswith("SECTOR:"):
-        sym = f"SECTOR:{sym}"
+    svc = _svc(ctx)
     mem_tuple = tuple(m.strip().upper() for m in members.split(",") if m.strip())
-    spec = AssetSpec(
-        symbol=sym,
-        name=name.strip(),
-        asset_class=AssetClass.SECTOR_BASKET,
-        calendar=ExchangeCalendar.SSE,
-        barbell_role=BarbellRole.OFFENSE if include_in_barbell else BarbellRole.WATCHLIST,
-        include_in_barbell=include_in_barbell,
+    role = BarbellRole.OFFENSE if include_in_barbell else BarbellRole.WATCHLIST
+    spec, _ = svc.add_sector(
+        symbol=symbol,
+        name=name,
         members=mem_tuple,
+        include_in_barbell=include_in_barbell,
+        barbell_role=role,
+        refresh_snapshot=False,
     )
-    uni.upsert_asset(spec)
-    if store.load_latest_cockpit_snapshot(scenario="live") is not None:
-        engine.sync_realtime_and_compute(fast_incremental=False)
-    else:
-        engine.seed_demo_and_compute(scenario="balanced", lookback_days=240)
-    click.echo(f"Added custom sector {sym} ({len(mem_tuple)} members).")
+    click.echo(f"Added custom sector {spec.symbol} ({len(spec.members)} members).")
 
 
 @universe_group.command("add-stock")
 @click.option("--symbol", required=True, help="Stock ticker, e.g. 603019.SH")
-@click.option("--name", required=True, help="English company name")
+@click.option("--name", required=True, help="Company name")
 @click.option("--parent-sector", default=None, help="Optional parent sector symbol")
 @click.pass_context
 def universe_add_stock_cmd(
@@ -183,24 +151,9 @@ def universe_add_stock_cmd(
     parent_sector: str | None,
 ) -> None:
     """Add an individual watchlist stock for 3-level resonance & 2xATR risk tracking."""
-    store, uni, engine = _bootstrap(ctx.obj["config_dir"], ctx.obj["db_path"])
-    sym = symbol.strip().upper()
-    spec = AssetSpec(
-        symbol=sym,
-        name=name.strip(),
-        asset_class=AssetClass.EQUITY,
-        board=infer_board_type(sym),
-        calendar=ExchangeCalendar.SSE,
-        barbell_role=BarbellRole.WATCHLIST,
-        include_in_barbell=False,
-        parent_sector=parent_sector.strip().upper() if parent_sector else None,
-    )
-    uni.upsert_asset(spec)
-    if store.load_latest_cockpit_snapshot(scenario="live") is not None:
-        engine.sync_realtime_and_compute(fast_incremental=False)
-    else:
-        engine.seed_demo_and_compute(scenario="balanced", lookback_days=240)
-    click.echo(f"Added watchlist stock {sym} ({name}).")
+    svc = _svc(ctx)
+    spec, _ = svc.add_stock(symbol=symbol, name=name, parent_sector=parent_sector, refresh_snapshot=False)
+    click.echo(f"Added watchlist stock {spec.symbol} ({spec.name}).")
 
 
 @universe_group.command("remove")
@@ -208,21 +161,22 @@ def universe_add_stock_cmd(
 @click.pass_context
 def universe_remove_cmd(ctx: click.Context, symbol: str) -> None:
     """Remove a custom sector or stock from the universe."""
-    store, uni, engine = _bootstrap(ctx.obj["config_dir"], ctx.obj["db_path"])
-    uni.remove_asset(symbol.strip().upper())
-    scen = "live" if store.load_latest_cockpit_snapshot(scenario="live") is not None else "balanced"
-    engine.compute_snapshot(scenario=scen)
+    svc = _svc(ctx)
+    svc.remove_asset(symbol, refresh_snapshot=False)
     click.echo(f"Removed {symbol.strip().upper()}.")
 
 
 @cli.command("serve")
-@click.option("--host", default="127.0.0.1", help="Bind host.")
-@click.option("--port", type=int, default=8050, help="Bind port.")
-@click.option("--reload/--no-reload", default=True, help="Auto-reload server when Python source files change.")
+@click.option("--host", default=None, help="Bind host (defaults to settings.yaml server.host).")
+@click.option("--port", type=int, default=None, help="Bind port (defaults to settings.yaml server.port).")
+@click.option("--reload/--no-reload", default=True, help="Auto-reload server when Python/YAML files change.")
 @click.pass_context
-def serve_cmd(ctx: click.Context, host: str, port: int, reload: bool) -> None:
+def serve_cmd(ctx: click.Context, host: str | None, port: int | None, reload: bool) -> None:
     """Launch the interactive Quant Cockpit Web Server."""
-    click.echo(f"Starting A-Share Quant Cockpit at http://{host}:{port}")
+    cfg = load_app_config(ctx.obj["config_dir"])
+    eff_host = host or str(cfg.server.get("host", "127.0.0.1"))
+    eff_port = port or int(cfg.server.get("port", 8050))
+    click.echo(f"Starting A-Share Quant Cockpit at http://{eff_host}:{eff_port}")
     if reload and ctx.obj["config_dir"] is None and ctx.obj["db_path"] is None:
         pkg_dir = Path(__file__).resolve().parent
         cfg_dir = pkg_dir.parents[1] / "config"
@@ -230,11 +184,11 @@ def serve_cmd(ctx: click.Context, host: str, port: int, reload: bool) -> None:
         uvicorn.run(
             "stock_monitor.web.app:create_default_app",
             factory=True,
-            host=host,
-            port=port,
+            host=eff_host,
+            port=eff_port,
             reload=True,
             reload_dirs=watch_dirs,
         )
     else:
         app = create_app(config_dir=ctx.obj["config_dir"], db_path=ctx.obj["db_path"])
-        uvicorn.run(app, host=host, port=port)
+        uvicorn.run(app, host=eff_host, port=eff_port)

@@ -19,7 +19,6 @@ thresholds:
     erp_bullish_pct: 80.0
     erp_bearish_pct: 20.0
     pe_bullish_max_pct: 45.0
-    pe_bearish_min_pct: 75.0
     ma20_breadth_ice: 15.0
     ma20_breadth_overheat: 82.0
     trin_ma10_oversold: 1.35
@@ -27,6 +26,7 @@ thresholds:
     turnover_ice: 1.6
     turnover_overheat: 4.8
     top5_conc_crowded: 48.0
+    micro_cap_crowded: 48.0
     margin_buy_cold: 6.8
     margin_buy_hot: 10.8
     margin_cap_cold_pct: 18.0
@@ -40,7 +40,6 @@ thresholds:
     speculation_vol_oi_warn: 1.35
     stock_bond_pos_corr: 0.30
     stock_bond_neg_corr: -0.30
-    commodity_back_bullish_pct: 60.0
 
   tech:
     tmt_crowding_ice_pct: 17.5
