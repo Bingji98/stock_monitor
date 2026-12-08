@@ -230,20 +230,12 @@ def evaluate_trace_signal(
 
     # --- Module 3: Broad Tech & 7-Track Offense ---
     if indicator_id == "M3.17":
-        if k == "broad_tech_share":
-            if v >= 45.0:
-                return SignalState.BEARISH_EXIT
-            if v >= 40.0:
-                return SignalState.WARNING
-            if v <= 22.0:
-                return SignalState.BULLISH_ENTRY
-            return SignalState.NEUTRAL_HOLD
-        if k == "tmt_ma20":
+        if k in {"tmt_ma20", "tmt_ma60"}:
             if v >= 38.5:
                 return SignalState.BEARISH_EXIT
             if v >= 34.0:
                 return SignalState.WARNING
-            if v <= 18.0:
+            if v <= 17.5:
                 return SignalState.BULLISH_ENTRY
             return SignalState.NEUTRAL_HOLD
 

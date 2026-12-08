@@ -135,7 +135,7 @@ def test_dual_layer_tech_universe_7_tracks_and_full_indicator_mapping(tmp_path: 
         for mod in snap.modules.values()
         for r in mod.readings
     }
-    assert [s["key"] for s in by_id["M3.17"].extra["series_list"]] == ["tmt_share", "broad_tech_share", "tmt_ma20"]
+    assert [s["key"] for s in by_id["M3.17"].extra["series_list"]] == ["tmt_share", "tmt_ma20", "tmt_ma60"]
     assert [s["key"] for s in by_id["M3.18"].extra["series_list"]] == ["ma20", "ma60", "tracks_ma20"]
     assert [s["key"] for s in by_id["M3.19"].extra["series_list"]] == ["rs", "rs_ashare", "rs_hk", "bias"]
     assert [s["key"] for s in by_id["M3.21"].extra["series_list"]] == ["broad_sharpe", "leader_sharpe"]

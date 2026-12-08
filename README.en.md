@@ -19,7 +19,7 @@
    - **Strict Incremental Slice Writes**: Incremental sync reads warmup history for rolling windows while writing strictly within fetched `target_dates` and preserving previously recorded live cross-sectional observations.
    - **Intraday Anti-Burst TTL (`30s`) & Off-Hours Instant Load**: Serves cached snapshots in `< 30ms` within 30s intraday or post-close, with manual **`↻ Sync Live Data`** override (`POST /api/v1/sync`).
 4. **Unified Modular Chart Engine, Hero/Matrix Deduplication & Canonical Unit Registry**
-   - The **6 Top Hero Charts** (**All-A Turnover & 5D/20D/60D MAs**, **Tech TMT & Broad Tech Share Corridor + 20D/60D MAs**, **All-A Pareto Top 1%/5%/10% & Bottom 50% Siphon + 40D Pairwise Corr**, **All-A Cap-Tier [300(50)/500/1000/Micro] & ChiNext/STAR50/BSE50 Destination**, **JdK RRG 4-Quadrant Graph + 20D Sharpe**, and **Multi-Horizon 20D/60D/A-Tech Scissors**) absorb all curves from overlapping small cards, leaving **39 orthogonal detail indicator cards** in the bottom matrix (while keeping all 44 core indicators active in backend scoring and `/guide`). Every chart supports **additive/subtractive multi-curve toggling**, **2D curve-snapping hover tooltips (`%` + `RMB` volume)**, and **one-click `⛶ Zoom` + `⤢ Fullscreen (F)`**.
+   - The **6 Top Hero Charts** (**All-A Turnover & 5D/20D/60D MAs**, **Tech (TMT) Share Corridor + 20D/60D MAs**, **All-A Pareto Top 1%/5%/10% & Bottom 50% Siphon + 40D Pairwise Corr**, **All-A Cap-Tier [300(50)/500/1000/Micro] & ChiNext/STAR50/BSE50 Destination**, **JdK RRG 4-Quadrant Graph + 20D Sharpe**, and **Multi-Horizon 20D/60D/A-Tech Scissors**) absorb all curves from overlapping small cards, leaving **39 orthogonal detail indicator cards** in the bottom matrix (while keeping all 44 core indicators active in backend scoring and `/guide`). Every chart supports **additive/subtractive multi-curve toggling**, **2D curve-snapping hover tooltips (`%` + `RMB` volume)**, and **one-click `⛶ Zoom` + `⤢ Fullscreen (F)`**.
    - `domain/unit_registry.py` enforces exact bilingual physical units (`USD / 美元`, `RMB/t / 元/吨`, `RMB/bbl / 元/桶`, `RMB / 元`, `x / 倍`, `pp`, `%/100M / %/亿`), while `domain/constituent_panels.py` provides stratified statistically significant constituent panels (120-stock All-A breadth, 4×16=64 TMT breadth, 16+16=32 Dividend Stable/Cyclical breadth, 20-stock HK Tech breadth, 20-pair A+H `HSAHP`, 8 Broad ETFs).
    - Full **`中文 | EN`** switcher, historical trading-date replay selector, and **`7D / 30D / 90D / 180D / 1Y / 3Y`** lookback window selector.
 
@@ -83,7 +83,7 @@ stock_monitor/
 │               ├── chart_engine.js & chart_modal.js # Two-stage 60fps SVG engine & fullscreen zoom modal
 │               ├── hero_panel.js           # Top regime banner & dual-row liquidity strip renderer
 │               ├── charts/
-│               │   ├── turnover_chart.js      # All-A Turnover MAs & Tech/Broad-Tech Share Corridor
+│               │   ├── turnover_chart.js      # All-A Turnover MAs & Tech (TMT) Share Corridor
 │               │   ├── concentration_chart.js # All-A Pareto Siphon & Cap-Tier / Growth Board Share
 │               │   ├── rrg_chart.js           # 2D multi-trajectory JdK RRG module
 │               │   ├── scissors_chart.js      # Multi-horizon Barbell Return Scissors module

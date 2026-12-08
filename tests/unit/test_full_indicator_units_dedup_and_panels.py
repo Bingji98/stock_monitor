@@ -157,7 +157,6 @@ def test_big_chart_curve_migration_and_matrix_deduplication(tmp_path: Path) -> N
         "all_a_ma5_tn",
         "all_a_ma20_tn",
         "all_a_ma60_tn",
-        "broad_tech_share_pct",
         "tmt_share_ma20_pct",
         "tmt_share_ma60_pct",
         "tech_ma60_yi",
@@ -235,7 +234,11 @@ if (allAPolys.length < 3) throw new Error(`Expected >=3 MA polylines (5D/20D/60D
 const hostTech = new FakeNode("div");
 renderTechTurnoverChart(hostTech, snap.turnover_summary, ctx);
 const techPolys = hostTech.queryAll((n) => n.tagName === "polyline");
-if (techPolys.length < 4) throw new Error(`Expected >=4 polylines (TMT%, BroadTech%, 20D/60D MAs) on Tech chart, got ${{techPolys.length}}`);
+if (techPolys.length < 3) throw new Error(`Expected >=3 polylines (TMT%, 20D/60D MAs) on Tech chart, got ${{techPolys.length}}`);
+const techLegendTexts = hostTech.queryAll((n) => n.tagName === "span").map((n) => n.textContent).join(" ");
+if (techLegendTexts.includes("泛科技") || I18N.zh.hdrTechLiq.includes("泛科技") || I18N.en.hdrTechLiq.includes("Broad Tech")) {{
+  throw new Error("Expected Broad Tech Share removed from Tech TMT turnover share corridor chart!");
+}}
 
 const hostSc = new FakeNode("div");
 renderScissorsChart(hostSc, snap.modules.barbell, ctx);

@@ -128,6 +128,7 @@ export function renderScissorsChart(host, barbellMod, ctx, opts = {}) {
       pts,
       yAtIdx,
       ptsStr: pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" "),
+      polyEl: null,
     };
   });
 
@@ -179,17 +180,17 @@ export function renderScissorsChart(host, barbellMod, ctx, opts = {}) {
             const areaPts = `${tc.pts[0].x.toFixed(1)},${yZero.toFixed(1)} ${tc.ptsStr} ${tc.pts[tc.pts.length - 1].x.toFixed(1)},${yZero.toFixed(1)}`;
             dataLayer.appendChild(svgEl("polygon", { points: areaPts, fill: "rgba(245, 158, 11, 0.11)" }));
           }
-          dataLayer.appendChild(
-            svgEl("polyline", {
-              points: tc.ptsStr,
-              fill: "none",
-              stroke: tc.tr.color,
-              "stroke-width": tIdx === 0 ? "2.2" : "1.75",
-              "stroke-dasharray": tc.tr.key.includes("60d") ? "5,3" : "none",
-              "stroke-linecap": "round",
-              "stroke-linejoin": "round",
-            })
-          );
+          const polyEl = svgEl("polyline", {
+            points: tc.ptsStr,
+            fill: "none",
+            stroke: tc.tr.color,
+            "stroke-width": tIdx === 0 ? "2.2" : "1.75",
+            "stroke-dasharray": tc.tr.key.includes("60d") ? "5,3" : "none",
+            "stroke-linecap": "round",
+            "stroke-linejoin": "round",
+          });
+          tc.polyEl = polyEl;
+          dataLayer.appendChild(polyEl);
         }
         const lastP = tc.pts[tc.pts.length - 1];
         dataLayer.appendChild(
@@ -230,24 +231,49 @@ export function renderScissorsChart(host, barbellMod, ctx, opts = {}) {
 
     hitKey: (hit) => `${hit.ptIdx}:${hit.curveIdx}`,
 
+    onHighlight(hit, { activePath }) {
+      if (!hit || traceCoords.length < 2) {
+        activePath.style.display = "none";
+        traceCoords.forEach((tc) => {
+          if (tc.polyEl) tc.polyEl.setAttribute("opacity", "1");
+        });
+        return;
+      }
+      traceCoords.forEach((tc, cIdx) => {
+        if (tc.polyEl) tc.polyEl.setAttribute("opacity", cIdx === hit.curveIdx ? "1" : "0.3");
+      });
+      const focusTc = traceCoords[hit.curveIdx];
+      if (focusTc && focusTc.pts.length >= 2) {
+        activePath.setAttribute("points", focusTc.ptsStr);
+        activePath.setAttribute("stroke", focusTc.tr.color);
+        activePath.setAttribute("stroke-width", expanded ? "3.2" : "2.7");
+        activePath.setAttribute("stroke-dasharray", focusTc.tr.key.includes("60d") ? "5,3" : "none");
+        activePath.style.display = "";
+      } else {
+        activePath.style.display = "none";
+      }
+    },
+
     describeHit(hit, isPinned) {
       const idx = hit.ptIdx;
       const focusTc = traceCoords[hit.curveIdx] || traceCoords[0];
       const curVal = focusTc ? focusTc.tr.values[idx] : null;
       const hasVal = curVal !== null && curVal !== undefined && Number.isFinite(Number(curVal));
+      const prevVal = focusTc && idx > 0 ? focusTc.tr.values[idx - 1] : null;
+      const hasPrev = prevVal !== null && prevVal !== undefined && Number.isFinite(Number(prevVal));
       const py = focusTc && Number.isFinite(focusTc.yAtIdx[idx]) ? focusTc.yAtIdx[idx] : sy(0);
       const dtStr = sDates.length === effN ? sDates[idx] : resolveSessionDate(idx, effN, availableDates, selectedAsOf);
       const posTag = idx === effN - 1 ? ` (${L.tipLatest})` : idx === 0 ? ` (${L.tipStart})` : "";
 
       const rows = [];
       if (dtStr) rows.push([L.tipDate, `${dtStr}${posTag}`]);
-      traceCoords.forEach((tc) => {
-        const v = tc.tr.values[idx];
-        if (v !== null && v !== undefined && Number.isFinite(Number(v))) {
-          rows.push([tc.tr.label, `${fmtSigned(v, 2)}%`]);
-        }
-      });
-      if (focusTc && focusTc.tr.pct3y !== null && focusTc.tr.pct3y !== undefined) {
+      if (hasVal) {
+        rows.push([L.sparkValueLbl || L.scissorsSpreadLbl, `${fmtSigned(curVal, 2)}%`]);
+      }
+      if (hasVal && hasPrev) {
+        rows.push([L.concTipDodLbl || "DoD", `${fmtSigned(Number(curVal) - Number(prevVal), 2)}pp`]);
+      }
+      if (idx === effN - 1 && focusTc && focusTc.tr.pct3y !== null && focusTc.tr.pct3y !== undefined) {
         rows.push([L.pct3y, `${fmtNum(focusTc.tr.pct3y, 0)}%`]);
       }
       const techAhead = hasVal && Number(curVal) >= 0;

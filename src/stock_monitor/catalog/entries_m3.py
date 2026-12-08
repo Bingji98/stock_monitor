@@ -14,38 +14,38 @@ ENTRIES_M3: tuple[IndicatorDocSpec, ...] = (
         polarity="sweet_spot",
         unit="%",
         name=BiText(
-            zh="TMT与泛科技成交额占比 & 细分拥挤度红绿灯",
-            en="TMT & Broad-Tech Turnover Share & Sub-Sector Crowding Traffic Light",
+            zh="科技(TMT)成交额占比 & 细分拥挤度红绿灯",
+            en="TMT Turnover Share & Sub-Sector Crowding Traffic Light",
         ),
         tagline=BiText(
-            zh="以经验校准的 TMT 四行业 38.5% 红灯线为主轴，同步叠加快捷切换的「泛科技全口径占比（含新能源 399808 + 恒科ETF 513180）」。",
-            en="Preserves the empirically calibrated {tmt_crowding_red_pct}% TMT 4-sector red line while overlaying Broad-Tech (incl. CSI New Energy & HK Tech ETF) share.",
+            zh="以经验校准的 TMT 四行业 38.5% 红灯线与 17.5% 冰点线构建成交占比走廊，叠加 20D/60D 均值与 TMT 成交量柱。",
+            en="Empirically calibrated {tmt_crowding_red_pct}% TMT 4-sector red line and {tmt_crowding_ice_pct}% ice line corridor with 20D/60D moving averages.",
         ),
         data_source=BiText(
-            zh="中证/申万电子、通信(000994)、计算机(000993信息减电子互斥口径)、传媒(399971) + 中证新能源(399808) + 恒生科技ETF(513180)成交额 ÷ 中证全指(000985)成交额",
-            en="Mutually-exclusive TMT (Elec/Comm/Comp/Media) plus CSI New Energy (399808.SZ) & Hang Seng Tech ETF (513180.SH) daily turnover divided by All-A (000985.CSI)",
+            zh="中证/申万电子、通信(000994)、计算机(000993信息减电子互斥口径)、传媒(399971)合计成交额 ÷ 中证全指(000985)成交额",
+            en="Mutually-exclusive TMT 4-sector (Electronics, Communications, Computers, Media) daily turnover divided by All-A (000985.CSI)",
         ),
         meaning=BiText(
             zh=(
                 "A股历史反复验证（2015互联网+、2019半导体、2023 ChatGPT、2024-2026算力与AI行情）："
-                "当 **TMT 四大行业合计成交额占全 A 比例突破 {tmt_crowding_red_pct}%~42%** 时，意味着场内跟风买盘已悉数进场，极易引发剧烈踩踏回调。"
-                "为防止新增新能源与恒科成交额污染 38.5% 经典阈值，系统严格保留 `TMT占比` 为主判定曲线，并新增 `泛科技占比（TMT + 中证新能源 + 恒科ETF）` 供全景吸金强度对比。"
+                "当 **TMT 四大行业合计成交额占全 A 比例突破 {tmt_crowding_red_pct}%~42%** 时，意味着场内跟风买盘已悉数进场，极易引发剧烈踩踏回调；"
+                "而跌破 **{tmt_crowding_ice_pct}%** 时则标志科技筹码充分出清，搭配 20D/60D 占比均值可直观识别趋势升温与过热拐点。"
             ),
             en=(
-                "Whenever combined TMT turnover exceeds {tmt_crowding_red_pct}%–42% of All-A, marginal buyers are exhausted. "
-                "To keep the empirical {tmt_crowding_red_pct}% red line exact, TMT Share remains the primary trigger trace while Broad Tech Share (adding CSI New Energy + HK Tech ETF) tracks full-spectrum growth liquidity."
+                "Whenever combined TMT turnover exceeds {tmt_crowding_red_pct}%–42% of All-A, marginal buyers are exhausted, "
+                "whereas readings below {tmt_crowding_ice_pct}% mark contrarian washout floors alongside 20D/60D share moving averages."
             ),
         ),
         formula=BiText(
             zh=(
                 "TMT_Share_t (%) = 100 × (Amt_Elec + Amt_Comm + Amt_Comp + Amt_Media)_t / Amt_AllA_t\n"
-                "Broad_Tech_Share_t (%) = 100 × (Amt_TMT + Amt_399808 + Amt_513180)_t / Amt_AllA_t\n"
-                "• 非线性打分算子 score_crowding_regime_0_100：冰点区(<15%分位)逆向加分，主升舒适区(30%~82%分位)顺势加分，>={sector_crowding_red_percentile}%分位强制红灯扣分！"
+                "TMT_MA20_t = SMA_20(TMT_Share_t),   TMT_MA60_t = SMA_60(TMT_Share_t)\n"
+                "• 非线性打分算子 score_crowding_regime_0_100：冰点区(<=15%分位)逆向加分，主升舒适区(15%~78%分位)顺势加分，>={sector_crowding_red_percentile}%分位强制红灯扣分！"
             ),
             en=(
                 "TMT_Share_t (%) = 100 × (Amt_Elec + Amt_Comm + Amt_Comp + Amt_Media)_t / Amt_AllA_t\n"
-                "Broad_Tech_Share_t (%) = 100 × (Amt_TMT + Amt_399808 + Amt_513180)_t / Amt_AllA_t\n"
-                "• Non-linear regime scorer rewards contrarian ice bottoms (<15th pct) and healthy trends (30th–82nd pct), while penalizing >={sector_crowding_red_percentile}th pct euphoria."
+                "TMT_MA20_t = SMA_20(TMT_Share_t),   TMT_MA60_t = SMA_60(TMT_Share_t)\n"
+                "• Non-linear regime scorer rewards contrarian ice bottoms (<=15th pct) and healthy trends (15th–78th pct), while penalizing >={sector_crowding_red_percentile}th pct euphoria."
             ),
         ),
         signals=SignalPlaybook(

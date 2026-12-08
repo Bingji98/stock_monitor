@@ -1,17 +1,18 @@
 /**
  * Modular Chart 5: All-A Pareto Concentration & Index Cap/Board Share Charts (`concentration_chart.js`)
  * ====================================================================================================
- * Powers the 2nd row of the Top Liquidity Observatory (Plan A):
+ * Powers the 2nd row of the Top Liquidity Observatory:
  *   1. `renderParetoConcentrationChart` (`#pareto-conc-chart`):
- *      - Top pane: Top 1% / Top 5% / Top 10% & Bottom 50% cumulative stock turnover shares (%) + 48% alert line
- *      - Bottom pane: 40D Mean Pairwise Stock Correlation (ρ) + 0.60 systemic lockstep line (absorbs M1.07)
+ *      - Strict head-to-tail selection order: Top 1% → Top 5% → Top 10% → Bottom 50% (+ 40D Pairwise Corr ρ)
+ *      - 2D nearest-curve hover snapping, polyline highlight/dimming, and single-curve focused tooltip.
  *   2. `renderIndexTierShareChart` (`#index-tier-chart`):
- *      - Mutually exclusive 4-tier market-cap partition (CSI 300 [w/ SSE 50], CSI 500, CSI 1000, Micro-Cap Residual)
- *      - Flagship 20cm/30cm growth boards (ChiNext, STAR 50, BSE 50) with 2D curve snapping & % + 亿元 tooltips.
+ *      - Strict head-to-tail cap & board selection order:
+ *        SSE 50 → CSI 300 → CSI 500 → CSI 1000 → Micro-Cap Residual → ChiNext → STAR 50 → BSE 50
+ *      - 2D nearest-curve hover snapping, polyline highlight/dimming, and single-curve focused tooltip (% + 亿元).
  */
 
 import { mountInteractiveChart, nearestIndexOnX } from "../chart_engine.js";
-import { el, fmtNum, resolveSessionDate, svgEl } from "../dom.js";
+import { el, fmtNum, fmtSigned, resolveSessionDate, svgEl } from "../dom.js";
 
 let paretoSelectedKeys = null; // null === [ALL]
 let tierSelectedKeys = null;   // null === [ALL]
@@ -56,7 +57,20 @@ function buildContiguousRuns(values, sx, sy) {
     if (cur.length >= 2) runs.push(cur);
     else singles.push(cur[0]);
   }
-  return { runs, singles, yAtIdx };
+  return { runs, singles, yAtIdx, polyEls: [] };
+}
+
+function findRunPtsStrAt(runs, idx) {
+  for (const run of runs) {
+    if (idx >= run[0].idx && idx <= run[run.length - 1].idx) {
+      return run.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
+    }
+  }
+  if (runs.length) {
+    const last = runs[runs.length - 1];
+    return last.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
+  }
+  return "";
 }
 
 function resolveDateAt(idx, n, winDates, availableDates, selectedAsOf) {
@@ -64,13 +78,49 @@ function resolveDateAt(idx, n, winDates, availableDates, selectedAsOf) {
   return resolveSessionDate(idx, n, availableDates, selectedAsOf);
 }
 
-function fmtShareAndYi(pctVal, allATnVal, isEn) {
-  if (!isValidNum(pctVal)) return "—";
-  const pctStr = `${fmtNum(pctVal, 2)}%`;
-  if (!isValidNum(allATnVal) || Number(allATnVal) <= 0) return pctStr;
+function fmtYiAmt(pctVal, allATnVal, isEn) {
+  if (!isValidNum(pctVal) || !isValidNum(allATnVal) || Number(allATnVal) <= 0) return null;
   const yi = Number(pctVal) * Number(allATnVal) * 100.0;
-  const amtStr = isEn ? `${fmtNum(yi / 10.0, 1)}B` : `${Math.round(yi).toLocaleString("en-US")}亿`;
-  return `${pctStr} (${amtStr})`;
+  return isEn ? `${fmtNum(yi / 10.0, 1)}B` : `${Math.round(yi).toLocaleString("en-US")}亿`;
+}
+
+function resolveNearestValidIdx(targets, rawIdx, n) {
+  if (targets.some((g) => g.yAtIdx[rawIdx] !== null)) return rawIdx;
+  let best = -1;
+  let bestGap = Infinity;
+  for (let i = 0; i < n; i += 1) {
+    if (targets.some((g) => g.yAtIdx[i] !== null)) {
+      const gap = Math.abs(i - rawIdx);
+      if (gap < bestGap) {
+        bestGap = gap;
+        best = i;
+      }
+    }
+  }
+  return best;
+}
+
+function highlightFocusedTarget(targets, focusIdx, hitIdx, activePath, expanded) {
+  if (focusIdx === null || focusIdx < 0 || targets.length < 2) {
+    activePath.style.display = "none";
+    targets.forEach((g) => g.polyEls.forEach((p) => p.setAttribute("opacity", "1")));
+    return;
+  }
+  targets.forEach((g, idx) => {
+    const op = idx === focusIdx ? "1" : "0.28";
+    g.polyEls.forEach((p) => p.setAttribute("opacity", op));
+  });
+  const focusG = targets[focusIdx];
+  const ptsStr = focusG ? findRunPtsStrAt(focusG.runs, hitIdx) : "";
+  if (focusG && ptsStr) {
+    activePath.setAttribute("points", ptsStr);
+    activePath.setAttribute("stroke", focusG.tr.color);
+    activePath.setAttribute("stroke-width", expanded ? "3.2" : "2.65");
+    activePath.setAttribute("stroke-dasharray", focusG.tr.dash || "none");
+    activePath.style.display = "";
+  } else {
+    activePath.style.display = "none";
+  }
 }
 
 function buildMultiSelectLegend(traces, selectedSet, setSelected, L, rerender) {
@@ -144,13 +194,23 @@ export function renderParetoConcentrationChart(host, turnoverSummary, ctx, opts 
   const padB = H - botY1;
   const plotW = W - padL - padR;
 
+  // Strict head-to-tail order: Top 1% -> Top 5% -> Top 10% -> Bottom 50%
   const topTraces = [
-    { key: "top10", label: L.concLegTop10 || (isEn ? "Top 10%" : "前10%占比"), color: "#a78bfa", dash: "4,3", width: "1.65", values: sliceNullable(hist.top10_conc_pct, cut, n) },
-    { key: "top5", label: L.concLegTop5 || (isEn ? "Top 5%" : "前5%集中度"), color: "#38bdf8", dash: "none", width: "2.25", area: true, values: sliceNullable(hist.top5_conc_pct, cut, n) },
-    { key: "top1", label: L.concLegTop1 || (isEn ? "Top 1%" : "前1%龙头"), color: "#f43f5e", dash: "none", width: "1.85", values: sliceNullable(hist.top1_conc_pct, cut, n) },
-    { key: "bot50", label: L.concLegBot50 || (isEn ? "Bottom 50%" : "后50%长尾"), color: "#10b981", dash: "none", width: "1.8", values: sliceNullable(hist.bottom50_conc_pct, cut, n) },
+    { key: "top1", label: L.concLegTop1 || (isEn ? "Top 1% (~52)" : "前1%龙头(~52只)"), color: "#f43f5e", dash: "none", width: "1.95", values: sliceNullable(hist.top1_conc_pct, cut, n) },
+    { key: "top5", label: L.concLegTop5 || (isEn ? "Top 5% (~260)" : "前5%集中度(~260只)"), color: "#38bdf8", dash: "none", width: "2.25", area: true, values: sliceNullable(hist.top5_conc_pct, cut, n) },
+    { key: "top10", label: L.concLegTop10 || (isEn ? "Top 10% (~520)" : "前10%占比(~520只)"), color: "#a78bfa", dash: "4,3", width: "1.75", values: sliceNullable(hist.top10_conc_pct, cut, n) },
+    { key: "bot50", label: L.concLegBot50 || (isEn ? "Bottom 50% (~2600)" : "后50%长尾(~2600只)"), color: "#10b981", dash: "none", width: "1.85", values: sliceNullable(hist.bottom50_conc_pct, cut, n) },
   ];
   const corrValues = sliceNullable(hist.pairwise_corr, cut, n);
+  const corrTrace = {
+    key: "corr",
+    label: L.concLegCorr || (isEn ? "40D Corr ρ" : "40D个股相关性ρ"),
+    color: "#f59e0b",
+    dash: "none",
+    width: "1.85",
+    isCorr: true,
+    values: corrValues,
+  };
 
   const anyData = topTraces.some((t) => t.values.some(isValidNum)) || corrValues.some(isValidNum);
   if (!anyData) {
@@ -173,7 +233,8 @@ export function renderParetoConcentrationChart(host, turnoverSummary, ctx, opts 
   const syCorr = (v) => botY0 + (1.0 - Math.max(0.0, v) / Math.max(0.2, cMax)) * (botY1 - botY0);
 
   const topGeom = activeTop.map((tr) => ({ tr, ...buildContiguousRuns(tr.values, sx, syTop) }));
-  const corrGeom = buildContiguousRuns(corrValues, sx, syCorr);
+  const corrGeom = { tr: corrTrace, ...buildContiguousRuns(corrValues, sx, syCorr) };
+  const hoverTargets = [...topGeom, ...(corrPool.length ? [corrGeom] : [])];
 
   const legend = buildMultiSelectLegend(
     topTraces,
@@ -187,7 +248,7 @@ export function renderParetoConcentrationChart(host, turnoverSummary, ctx, opts 
   corrDot.style.background = "#f59e0b";
   corrChip.appendChild(corrDot);
   const lastCorr = lastFiniteVal(corrValues);
-  corrChip.appendChild(el("span", "", `${L.concLegCorr || (isEn ? "40D Corr ρ" : "40D相关性ρ")}${lastCorr !== null ? ` ${fmtNum(lastCorr, 2)}` : ""}`));
+  corrChip.appendChild(el("span", "", `${corrTrace.label}${lastCorr !== null ? ` ${fmtNum(lastCorr, 2)}` : ""}`));
   legend.appendChild(corrChip);
 
   const hintNode = el("div", "rrg-guide-note", L.concParetoHint || "");
@@ -227,14 +288,23 @@ export function renderParetoConcentrationChart(host, turnoverSummary, ctx, opts 
         bgLayer.appendChild(lbl);
       });
 
-      topGeom.forEach(({ tr, runs, singles }) => {
+      // Render translucent area fills before polylines so Top-1% line stays crisp above Top-5% area
+      topGeom.forEach(({ tr, runs }) => {
+        if (!tr.area) return;
         runs.forEach((run) => {
           const ptsStr = run.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
-          if (tr.area) {
-            const areaStr = `${run[0].x.toFixed(1)},${topY1} ${ptsStr} ${run[run.length - 1].x.toFixed(1)},${topY1}`;
-            dataLayer.appendChild(svgEl("polygon", { points: areaStr, fill: "rgba(56, 189, 248, 0.11)" }));
-          }
-          dataLayer.appendChild(svgEl("polyline", { points: ptsStr, fill: "none", stroke: tr.color, "stroke-width": tr.width, "stroke-dasharray": tr.dash }));
+          const areaStr = `${run[0].x.toFixed(1)},${topY1} ${ptsStr} ${run[run.length - 1].x.toFixed(1)},${topY1}`;
+          dataLayer.appendChild(svgEl("polygon", { points: areaStr, fill: "rgba(56, 189, 248, 0.11)" }));
+        });
+      });
+
+      topGeom.forEach((g) => {
+        const { tr, runs, singles } = g;
+        runs.forEach((run) => {
+          const ptsStr = run.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
+          const polyEl = svgEl("polyline", { points: ptsStr, fill: "none", stroke: tr.color, "stroke-width": tr.width, "stroke-dasharray": tr.dash });
+          g.polyEls.push(polyEl);
+          dataLayer.appendChild(polyEl);
           const lastP = run[run.length - 1];
           dataLayer.appendChild(svgEl("circle", { cx: lastP.x.toFixed(1), cy: lastP.y.toFixed(1), r: tr.area ? "4.2" : "3.2", fill: tr.color, stroke: "#0b1120", "stroke-width": "1.3" }));
         });
@@ -245,7 +315,9 @@ export function renderParetoConcentrationChart(host, turnoverSummary, ctx, opts 
 
       corrGeom.runs.forEach((run) => {
         const ptsStr = run.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
-        dataLayer.appendChild(svgEl("polyline", { points: ptsStr, fill: "none", stroke: "#f59e0b", "stroke-width": "1.85" }));
+        const polyEl = svgEl("polyline", { points: ptsStr, fill: "none", stroke: "#f59e0b", "stroke-width": "1.85" });
+        corrGeom.polyEls.push(polyEl);
+        dataLayer.appendChild(polyEl);
         const lastP = run[run.length - 1];
         dataLayer.appendChild(svgEl("circle", { cx: lastP.x.toFixed(1), cy: lastP.y.toFixed(1), r: "3.4", fill: "#f59e0b", stroke: "#0b1120", "stroke-width": "1.2" }));
       });
@@ -266,10 +338,12 @@ export function renderParetoConcentrationChart(host, turnoverSummary, ctx, opts 
 
     hitTest(svgX, svgY) {
       if (svgX < padL - 10 || svgX > W - padR + 10 || svgY < topY0 - 8 || svgY > botY1 + 12) return null;
-      const idx = nearestIndexOnX(svgX, padL, plotW, n);
+      const rawIdx = nearestIndexOnX(svgX, padL, plotW, n);
+      const idx = resolveNearestValidIdx(hoverTargets, rawIdx, n);
+      if (idx < 0) return null;
       let focusIdx = 0;
       let bestDist = Infinity;
-      topGeom.forEach((g, gIdx) => {
+      hoverTargets.forEach((g, gIdx) => {
         const y = g.yAtIdx[idx];
         if (y !== null && Math.abs(y - svgY) < bestDist) {
           bestDist = Math.abs(y - svgY);
@@ -281,42 +355,54 @@ export function renderParetoConcentrationChart(host, turnoverSummary, ctx, opts 
 
     hitKey: (hit) => `${hit.idx}:${hit.focusIdx}`,
 
+    onHighlight(hit, { activePath }) {
+      highlightFocusedTarget(hoverTargets, hit ? hit.focusIdx : null, hit ? hit.idx : 0, activePath, expanded);
+    },
+
     describeHit(hit, isPinned) {
       const i = hit.idx;
       const dt = resolveDateAt(i, n, dates, availableDates, selectedAsOf);
       const posTag = i === n - 1 ? ` (${L.tipLatest})` : i === 0 ? ` (${L.tipStart})` : "";
       const tn = allATn[i];
-      const byKey = Object.fromEntries(topTraces.map((t) => [t.key, t.values[i]]));
-      const corrV = corrValues[i];
-      const focusG = topGeom[hit.focusIdx] || topGeom[0];
-      const py = focusG && isValidNum(focusG.yAtIdx[i]) ? focusG.yAtIdx[i] : (topY0 + topY1) / 2;
+      const focusG = hoverTargets[hit.focusIdx] || hoverTargets[0];
+      const tr = focusG.tr;
+      const curVal = tr.values[i];
+      const prevVal = i > 0 ? tr.values[i - 1] : null;
+      const py = isValidNum(focusG.yAtIdx[i]) ? focusG.yAtIdx[i] : (topY0 + topY1) / 2;
 
       const rows = [[L.tipDate, `${dt}${posTag}`]];
-      topTraces.forEach((t) => {
-        if (isValidNum(t.values[i])) {
-          rows.push([t.label, fmtShareAndYi(t.values[i], tn, isEn)]);
+      let badgeText = "";
+      let badgeColor = tr.color;
+
+      if (tr.isCorr) {
+        if (isValidNum(curVal)) {
+          rows.push([L.sparkValueLbl || (isEn ? "Reading" : "当前读数"), `${fmtNum(curVal, 3)} ρ`]);
+          if (isValidNum(prevVal)) {
+            rows.push([L.concTipDodLbl || (isEn ? "DoD Change" : "较前日变动"), `${fmtSigned(curVal - prevVal, 3)} ρ`]);
+          }
+          if (curVal >= 0.6) {
+            badgeText = L.concVerdictLockstep || "⚠️ 系统性同跌踩踏预警";
+            badgeColor = "#f59e0b";
+          }
         }
-      });
-      if (isValidNum(corrV)) {
-        rows.push([L.concLegCorr || (isEn ? "40D Pairwise Corr" : "40D个股相关性"), `${fmtNum(corrV, 3)} ρ`]);
+      } else if (isValidNum(curVal)) {
+        rows.push([L.concTipShareLbl || (isEn ? "Turnover Share" : "贡献成交占比"), `${fmtNum(curVal, 2)}%`]);
+        const yiStr = fmtYiAmt(curVal, tn, isEn);
+        if (yiStr) {
+          rows.push([L.concTipAmtLbl || (isEn ? "Turnover" : "对应成交额"), yiStr]);
+        }
+        if (isValidNum(prevVal)) {
+          rows.push([L.concTipDodLbl || (isEn ? "DoD Change" : "较前日变动"), `${fmtSigned(curVal - prevVal, 2)}pp`]);
+        }
+        if (tr.key === "top5") {
+          badgeText = curVal >= top5Red ? (L.concVerdictSiphon || "⚠️ 头部极致虹吸预警") : (L.concVerdictHealthy || "🟢 筹码分布均衡健康");
+          badgeColor = curVal >= top5Red ? "#ef4444" : "#10b981";
+        }
       }
 
-      const v5 = byKey.top5;
-      const hasParetoObs = isValidNum(v5) || isValidNum(corrV);
-      const crowded = isValidNum(v5) && v5 >= top5Red;
-      const lockstep = isValidNum(corrV) && corrV >= 0.6;
-      const badgeText = !hasParetoObs
-        ? (L.signals && L.signals.warmup) || "WARMUP"
-        : crowded
-          ? (L.concVerdictSiphon || "⚠️ 头部极致虹吸预警")
-          : lockstep
-            ? (L.concVerdictLockstep || "⚠️ 系统性同跌踩踏预警")
-            : (L.concVerdictHealthy || "🟢 筹码分布均衡健康");
-      const badgeColor = !hasParetoObs ? "#94a3b8" : crowded ? "#ef4444" : lockstep ? "#f59e0b" : "#10b981";
-
       return {
-        color: focusG ? focusG.tr.color : "#38bdf8",
-        title: L.concTipParetoTitle || (isEn ? "All-A Pareto Turnover Concentration" : "全A帕累托成交集中度明细"),
+        color: tr.color,
+        title: tr.label,
         rows,
         badgeText,
         badgeColor,
@@ -344,7 +430,6 @@ export function renderIndexTierShareChart(host, turnoverSummary, ctx, opts = {})
   const dates = allDates.slice(cut);
   const allATn = sliceNullable(hist.all_a_turnover_tn, cut, n);
   const microRed = Number(hist.micro_red_line_pct || 48.0);
-  const divShare = sliceNullable(hist.div_share_pct, cut, n);
 
   const expanded = !!opts.expanded;
   const mDims = opts.modalDims || null;
@@ -357,15 +442,16 @@ export function renderIndexTierShareChart(host, turnoverSummary, ctx, opts = {})
   const plotW = W - padL - padR;
   const plotH = H - padT - padB;
 
+  // Strict head-to-tail cap-tier & board order: SSE 50 -> CSI 300 -> CSI 500 -> CSI 1000 -> Micro-Cap -> ChiNext -> STAR 50 -> BSE 50
   const traces = [
-    { key: "micro", label: L.tierLegMicro || (isEn ? "Micro-Cap" : "微盘及2000+"), color: "#fb7185", dash: "none", width: "2.2", values: sliceNullable(hist.micro_cap_share_pct, cut, n) },
+    { key: "sse50", label: L.tierLeg50 || (isEn ? "SSE 50 (subset)" : "上证50(内嵌)"), color: "#f59e0b", dash: "4,3", width: "1.7", values: sliceNullable(hist.sse50_share_pct, cut, n) },
     { key: "csi300", label: L.tierLeg300 || (isEn ? "CSI 300" : "沪深300"), color: "#38bdf8", dash: "none", width: "2.15", values: sliceNullable(hist.csi300_share_pct, cut, n) },
+    { key: "csi500", label: L.tierLeg500 || (isEn ? "CSI 500" : "中证500"), color: "#10b981", dash: "none", width: "1.85", values: sliceNullable(hist.csi500_share_pct, cut, n) },
     { key: "csi1000", label: L.tierLeg1000 || (isEn ? "CSI 1000" : "中证1000"), color: "#a78bfa", dash: "none", width: "1.9", values: sliceNullable(hist.csi1000_share_pct, cut, n) },
-    { key: "csi500", label: L.tierLeg500 || (isEn ? "CSI 500" : "中证500"), color: "#10b981", dash: "none", width: "1.8", values: sliceNullable(hist.csi500_share_pct, cut, n) },
-    { key: "sse50", label: L.tierLeg50 || (isEn ? "SSE 50" : "上证50"), color: "#f59e0b", dash: "4,3", width: "1.6", values: sliceNullable(hist.sse50_share_pct, cut, n) },
-    { key: "chinext", label: L.tierLegChiNext || (isEn ? "ChiNext" : "创业板指"), color: "#22d3ee", dash: "none", width: "1.7", values: sliceNullable(hist.chinext_share_pct, cut, n) },
-    { key: "star50", label: L.tierLegStar50 || (isEn ? "STAR 50" : "科创50"), color: "#c084fc", dash: "3,2", width: "1.65", values: sliceNullable(hist.star50_share_pct, cut, n) },
-    { key: "bse50", label: L.tierLegBse50 || (isEn ? "BSE 50" : "北证50"), color: "#f97316", dash: "none", width: "1.65", decimals: 2, values: sliceNullable(hist.bse50_share_pct, cut, n) },
+    { key: "micro", label: L.tierLegMicro || (isEn ? "Micro-Cap Residual" : "微盘及2000+残差"), color: "#fb7185", dash: "none", width: "2.15", values: sliceNullable(hist.micro_cap_share_pct, cut, n) },
+    { key: "chinext", label: L.tierLegChiNext || (isEn ? "ChiNext" : "创业板指"), color: "#22d3ee", dash: "none", width: "1.75", values: sliceNullable(hist.chinext_share_pct, cut, n) },
+    { key: "star50", label: L.tierLegStar50 || (isEn ? "STAR 50" : "科创50"), color: "#c084fc", dash: "3,2", width: "1.7", values: sliceNullable(hist.star50_share_pct, cut, n) },
+    { key: "bse50", label: L.tierLegBse50 || (isEn ? "BSE 50 (30cm)" : "北证50(30cm)"), color: "#f97316", dash: "none", width: "1.7", decimals: 2, values: sliceNullable(hist.bse50_share_pct, cut, n) },
   ];
 
   const hasAnyTier = traces.some((t) => t.values.some(isValidNum));
@@ -422,10 +508,13 @@ export function renderIndexTierShareChart(host, turnoverSummary, ctx, opts = {})
         bgLayer.appendChild(lbl);
       });
 
-      geomList.forEach(({ tr, runs, singles }) => {
+      geomList.forEach((g) => {
+        const { tr, runs, singles } = g;
         runs.forEach((run) => {
           const ptsStr = run.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
-          dataLayer.appendChild(svgEl("polyline", { points: ptsStr, fill: "none", stroke: tr.color, "stroke-width": tr.width, "stroke-dasharray": tr.dash }));
+          const polyEl = svgEl("polyline", { points: ptsStr, fill: "none", stroke: tr.color, "stroke-width": tr.width, "stroke-dasharray": tr.dash });
+          g.polyEls.push(polyEl);
+          dataLayer.appendChild(polyEl);
           const lastP = run[run.length - 1];
           dataLayer.appendChild(svgEl("circle", { cx: lastP.x.toFixed(1), cy: lastP.y.toFixed(1), r: "3.5", fill: tr.color, stroke: "#0b1120", "stroke-width": "1.3" }));
         });
@@ -447,7 +536,9 @@ export function renderIndexTierShareChart(host, turnoverSummary, ctx, opts = {})
 
     hitTest(svgX, svgY) {
       if (svgX < padL - 10 || svgX > W - padR + 10 || svgY < padT - 8 || svgY > H - padB + 12) return null;
-      const idx = nearestIndexOnX(svgX, padL, plotW, n);
+      const rawIdx = nearestIndexOnX(svgX, padL, plotW, n);
+      const idx = resolveNearestValidIdx(geomList, rawIdx, n);
+      if (idx < 0) return null;
       let curveIdx = 0;
       let bestDist = Infinity;
       geomList.forEach((g, gIdx) => {
@@ -462,43 +553,49 @@ export function renderIndexTierShareChart(host, turnoverSummary, ctx, opts = {})
 
     hitKey: (hit) => `${hit.idx}:${hit.curveIdx}`,
 
+    onHighlight(hit, { activePath }) {
+      highlightFocusedTarget(geomList, hit ? hit.curveIdx : null, hit ? hit.idx : 0, activePath, expanded);
+    },
+
     describeHit(hit, isPinned) {
       const i = hit.idx;
       const dt = resolveDateAt(i, n, dates, availableDates, selectedAsOf);
       const posTag = i === n - 1 ? ` (${L.tipLatest})` : i === 0 ? ` (${L.tipStart})` : "";
       const tn = allATn[i];
       const focusG = geomList[hit.curveIdx] || geomList[0];
-      const py = focusG && isValidNum(focusG.yAtIdx[i]) ? focusG.yAtIdx[i] : padT + plotH / 2;
+      const tr = focusG.tr;
+      const curVal = tr.values[i];
+      const prevVal = i > 0 ? tr.values[i - 1] : null;
+      const py = isValidNum(focusG.yAtIdx[i]) ? focusG.yAtIdx[i] : padT + plotH / 2;
 
       const rows = [[L.tipDate, `${dt}${posTag}`]];
-      activeTraces.forEach((t) => {
-        if (isValidNum(t.values[i])) {
-          rows.push([t.label, fmtShareAndYi(t.values[i], tn, isEn)]);
+      if (isValidNum(curVal)) {
+        rows.push([L.concTipTierTitle || (isEn ? "Share of All-A" : "占全A成交比重"), `${fmtNum(curVal, 2)}%`]);
+        const yiStr = fmtYiAmt(curVal, tn, isEn);
+        if (yiStr) {
+          rows.push([L.concTipAmtLbl || (isEn ? "Turnover" : "对应成交额"), yiStr]);
         }
-      });
-      if (isValidNum(divShare[i])) {
-        rows.push([L.tierLegDiv || (isEn ? "CSI Dividend" : "中证红利"), fmtShareAndYi(divShare[i], tn, isEn)]);
+        if (isValidNum(prevVal)) {
+          rows.push([L.concTipDodLbl || (isEn ? "DoD Change" : "较前日变动"), `${fmtSigned(curVal - prevVal, 2)}pp`]);
+        }
       }
 
-      const byKey = Object.fromEntries(traces.map((t) => [t.key, t.values[i]]));
-      const hasTierObs = isValidNum(byKey.micro) || isValidNum(byKey.csi300) || isValidNum(byKey.bse50);
-      const microHot = isValidNum(byKey.micro) && byKey.micro >= microRed;
-      const megaSupport = isValidNum(byKey.csi300) && byKey.csi300 >= 32.0;
-      const bseMania = isValidNum(byKey.bse50) && byKey.bse50 >= 2.5;
-      const badgeText = !hasTierObs
-        ? (L.signals && L.signals.warmup) || "WARMUP"
-        : microHot
-          ? (L.tierVerdictMicroHot || "⚠️ 微盘过热拥挤 (>=48%)")
-          : bseMania
-            ? (L.tierVerdictBseHot || "🔥 北证30cm游资亢奋 (>=2.5%)")
-            : megaSupport
-              ? (L.tierVerdictMega || "🛡️ 大盘权重虹吸 (>=32%)")
-              : (L.tierVerdictBalanced || "⚖️ 大小盘分层轮动均衡");
-      const badgeColor = !hasTierObs ? "#94a3b8" : microHot ? "#ef4444" : bseMania ? "#f97316" : megaSupport ? "#38bdf8" : "#10b981";
+      let badgeText = "";
+      let badgeColor = tr.color;
+      if (tr.key === "micro" && isValidNum(curVal) && curVal >= microRed) {
+        badgeText = L.tierVerdictMicroHot || "⚠️ 微盘投机过热拥挤";
+        badgeColor = "#ef4444";
+      } else if (tr.key === "bse50" && isValidNum(curVal) && curVal >= 2.5) {
+        badgeText = L.tierVerdictBseHot || "🔥 北证30cm游资亢奋";
+        badgeColor = "#f97316";
+      } else if (tr.key === "csi300" && isValidNum(curVal) && curVal >= 32.0) {
+        badgeText = L.tierVerdictMega || "🛡️ 大盘蓝筹权重虹吸";
+        badgeColor = "#38bdf8";
+      }
 
       return {
-        color: focusG ? focusG.tr.color : "#38bdf8",
-        title: focusG ? `${focusG.tr.label} · ${L.concTipTierTitle || (isEn ? "Turnover Share" : "占全A成交去向")}` : (L.concTipTierTitle || "成交去向"),
+        color: tr.color,
+        title: tr.label,
         rows,
         badgeText,
         badgeColor,

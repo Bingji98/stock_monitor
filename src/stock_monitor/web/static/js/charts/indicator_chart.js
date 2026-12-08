@@ -489,18 +489,9 @@ export function renderIndicatorStage(stageHost, reading, ctx, opts = {}) {
           const diff = Number(finiteVals[finiteVals.length - 1]) - Number(curRaw);
           rows.push([L.sparkVsLatestLbl, fmtSignedCurveMetric(diff, focusTc.tr.unit)]);
         }
-      }
-
-      if (traceCoords.length >= 2) {
-        traceCoords.forEach((tc, tIdx) => {
-          if (tIdx === hit.traceIdx) return;
-          const v = tc.tr.values[idx];
-          if (v !== null && v !== undefined && Number.isFinite(Number(v))) {
-            const peerItem = readoutByKey.get(tc.tr.key);
-            const peerLbl = (peerItem && peerItem.label) || tc.tr.label;
-            rows.push([peerLbl, fmtCurveMetric(v, tc.tr.unit)]);
-          }
-        });
+        if (idx === count - 1 && focusItem && focusItem.pct !== null && focusItem.pct !== undefined && Number.isFinite(Number(focusItem.pct))) {
+          rows.push([L.pct3y, `${Math.round(Number(focusItem.pct))}%`]);
+        }
       }
 
       const showStateBadge = idx === count - 1 && focusItem && focusItem.signalText;

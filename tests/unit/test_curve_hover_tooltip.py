@@ -310,6 +310,255 @@ console.log(JSON.stringify({
     # 5. Scissors chart shows the plotted 20D spread label rather than the dual "20日 / 60日" indicator header
     assert "[M5.31]" not in out["tipSc"]["title"]
     assert "60日" not in out["tipSc"]["title"]
+    assert all("60D" not in r[0] for r in out["tipSc"]["rows"])
+    assert all("IH基差" not in r[0] for r in out["tipNearFirst"]["rows"])
 
     # 6. Warmup-null companion curve at idx=0 never steals snap from the plotted curve
     assert out["tipWarm"]["title"] == "20日剪刀差"
+
+
+def test_hero_charts_head_to_tail_order_and_single_curve_hover_snapping() -> None:
+    """Verify head-to-tail legend pill order & single-curve 2D hover snapping across all top hero charts."""
+    node_script = r"""
+import { renderParetoConcentrationChart, renderIndexTierShareChart } from "./src/stock_monitor/web/static/js/charts/concentration_chart.js";
+import { renderAllATurnoverChart, renderTechTurnoverChart } from "./src/stock_monitor/web/static/js/charts/turnover_chart.js";
+import { I18N } from "./src/stock_monitor/web/static/js/i18n.js";
+
+class FakeClassList {
+  constructor(el) { this.el = el; this.set = new Set(); }
+  _sync() { this.el._className = Array.from(this.set).join(" "); }
+  add(...names) { names.forEach((n) => n && this.set.add(n)); this._sync(); }
+  remove(...names) { names.forEach((n) => this.set.delete(n)); this._sync(); }
+  toggle(n, force) {
+    const on = force !== undefined ? !!force : !this.set.has(n);
+    if (on) this.set.add(n); else this.set.delete(n);
+    this._sync();
+    return on;
+  }
+  contains(n) { return this.set.has(n); }
+}
+
+class FakeNode {
+  constructor(tag) {
+    this.tagName = String(tag).toLowerCase();
+    this.children = [];
+    this.attrs = {};
+    this.style = {};
+    this.listeners = {};
+    this._className = "";
+    this.classList = new FakeClassList(this);
+    this._textContent = "";
+    this.offsetWidth = 240;
+    this.offsetHeight = 120;
+  }
+  get className() { return this._className; }
+  set className(v) {
+    this._className = String(v || "");
+    this.classList.set = new Set(this._className.split(/\s+/).filter(Boolean));
+  }
+  get textContent() {
+    if (this.children.length === 0) return this._textContent;
+    return this._textContent + this.children.map((c) => c.textContent).join("");
+  }
+  set textContent(v) {
+    this.children = [];
+    this._textContent = String(v ?? "");
+  }
+  appendChild(c) { this.children.push(c); return c; }
+  replaceChildren(...nodes) { this.children = [...nodes]; }
+  setAttribute(k, v) {
+    this.attrs[k] = String(v);
+    if (k === "class") this.className = String(v);
+  }
+  getAttribute(k) { return this.attrs[k] ?? null; }
+  addEventListener(ev, fn) { (this.listeners[ev] ||= []).push(fn); }
+  dispatch(ev, payload = {}) {
+    (this.listeners[ev] || []).forEach((fn) => fn({ stopPropagation() {}, preventDefault() {}, ...payload }));
+  }
+  getBoundingClientRect() {
+    const vb = (this.attrs.viewBox || "").split(/\s+/).map(Number);
+    const w = vb[2] || Number(this.attrs.width) || 640;
+    const h = vb[3] || Number(this.attrs.height) || 292;
+    return { left: 0, top: 0, width: w, height: h, right: w, bottom: h };
+  }
+  queryAll(pred, out = []) {
+    if (pred(this)) out.push(this);
+    this.children.forEach((c) => c.queryAll(pred, out));
+    return out;
+  }
+}
+
+let rafQueue = [];
+globalThis.window = { innerWidth: 1440, innerHeight: 900 };
+globalThis.requestAnimationFrame = (cb) => { rafQueue.push(cb); return rafQueue.length; };
+globalThis.cancelAnimationFrame = () => { rafQueue = []; };
+function flushRaf() { while (rafQueue.length) rafQueue.shift()(); }
+globalThis.document = {
+  body: new FakeNode("body"),
+  createElement: (t) => new FakeNode(t),
+  createElementNS: (_ns, t) => new FakeNode(t),
+  addEventListener: () => {},
+};
+
+function readTip(host) {
+  const tip = host.queryAll((n) => n.classList.contains("chart-tooltip"))[0];
+  const titleEl = tip.queryAll((n) => n.classList.contains("chart-tooltip-title"))[0];
+  const rows = tip
+    .queryAll((n) => n.classList.contains("chart-tooltip-row") && n.style.display !== "none")
+    .map((r) => [r.children[0].textContent, r.children[1].textContent]);
+  return { title: titleEl.children[1].textContent, borderColor: tip.style.borderColor, rows };
+}
+
+function lastPtOfStroke(svg, strokeCol) {
+  const poly = svg.queryAll((n) => n.tagName === "polyline" && n.getAttribute("stroke") === strokeCol)[0];
+  const pts = poly.getAttribute("points").trim().split(/\s+/);
+  const [xs, ys] = pts[pts.length - 1].split(",");
+  return { x: Number(xs), y: Number(ys), poly };
+}
+
+const dates = ["2026-12-04", "2026-12-05", "2026-12-08"];
+const ts = {
+  is_intraday_projected: false,
+  history: {
+    dates,
+    all_a_turnover_tn: [1.65, 1.72, 1.85],
+    all_a_ma5_tn: [1.60, 1.66, 1.74],
+    all_a_ma20_tn: [1.42, 1.44, 1.46],
+    all_a_ma60_tn: [1.20, 1.21, 1.22],
+    tech_turnover_yi: [4500, 4800, 5200],
+    tech_ma20_yi: [4100, 4150, 4200],
+    tech_ma60_yi: [3500, 3550, 3600],
+    tmt_share_pct: [27.2, 27.9, 31.5],
+    tmt_share_ma20_pct: [24.0, 24.3, 24.6],
+    tmt_share_ma60_pct: [20.5, 20.6, 20.8],
+    star50_turnover_yi: [1100, 1180, 1250],
+    top1_conc_pct: [11.5, 12.1, 12.8],
+    top5_conc_pct: [36.0, 37.2, 38.4],
+    top10_conc_pct: [52.0, 53.1, 54.5],
+    bottom50_conc_pct: [7.8, 7.5, 7.2],
+    pairwise_corr: [0.31, 0.34, 0.36],
+    sse50_share_pct: [8.2, 8.5, 8.8],
+    csi300_share_pct: [25.5, 26.2, 27.0],
+    csi500_share_pct: [16.0, 16.4, 16.8],
+    csi1000_share_pct: [21.0, 21.3, 21.6],
+    micro_cap_share_pct: [37.5, 36.1, 34.6],
+    chinext_share_pct: [12.0, 12.5, 13.0],
+    star50_share_pct: [6.0, 6.2, 6.5],
+    bse50_share_pct: [1.5, 1.7, 1.9],
+    tmt_red_line_pct: 38.5,
+    tmt_ice_line_pct: 17.5,
+    top5_red_line_pct: 48.0,
+    micro_red_line_pct: 48.0,
+  },
+};
+const ctx = { L: I18N.zh, lang: "zh", lookbackWin: 30, availableDates: dates, selectedAsOf: "2026-12-08" };
+
+// 1. Pareto chart legend order & curve snapping
+const hostP = new FakeNode("div");
+renderParetoConcentrationChart(hostP, ts, ctx);
+const legP = hostP.queryAll((n) => n.classList.contains("rrg-legend"))[0].children.map((c) => c.textContent);
+const svgP = hostP.queryAll((n) => n.tagName === "svg")[0];
+const ptTop1 = lastPtOfStroke(svgP, "#f43f5e");
+const ptTop10 = lastPtOfStroke(svgP, "#a78bfa");
+const ptCorr = lastPtOfStroke(svgP, "#f59e0b");
+
+svgP.dispatch("mousemove", { clientX: ptTop1.x, clientY: ptTop1.y });
+flushRaf();
+const tipTop1 = readTip(hostP);
+const top10DimmedWhenTop1Hovered = ptTop10.poly.getAttribute("opacity");
+
+svgP.dispatch("mousemove", { clientX: ptCorr.x, clientY: ptCorr.y });
+flushRaf();
+const tipCorr = readTip(hostP);
+
+// 2. Index Tier chart legend order & curve snapping
+const hostT = new FakeNode("div");
+renderIndexTierShareChart(hostT, ts, ctx);
+const legT = hostT.queryAll((n) => n.classList.contains("rrg-legend"))[0].children.map((c) => c.textContent);
+const svgT = hostT.queryAll((n) => n.tagName === "svg")[0];
+const ptSse50 = lastPtOfStroke(svgT, "#f59e0b");
+const ptCsi300 = lastPtOfStroke(svgT, "#38bdf8");
+
+svgT.dispatch("mousemove", { clientX: ptSse50.x, clientY: ptSse50.y });
+flushRaf();
+const tipSse50 = readTip(hostT);
+
+svgT.dispatch("mousemove", { clientX: ptCsi300.x, clientY: ptCsi300.y });
+flushRaf();
+const tipCsi300 = readTip(hostT);
+
+// 3. Tech & All-A turnover charts curve snapping
+const hostTech = new FakeNode("div");
+renderTechTurnoverChart(hostTech, ts, ctx);
+const svgTech = hostTech.queryAll((n) => n.tagName === "svg")[0];
+const ptTechSh = lastPtOfStroke(svgTech, "#a78bfa");
+const ptTechShMa60 = svgTech.queryAll((n) => n.tagName === "polyline" && n.getAttribute("stroke") === "#fb7185")[0];
+const [tx60, ty60] = ptTechShMa60.getAttribute("points").trim().split(/\s+/).pop().split(",").map(Number);
+
+svgTech.dispatch("mousemove", { clientX: ptTechSh.x, clientY: ptTechSh.y });
+flushRaf();
+const tipTechSh = readTip(hostTech);
+
+svgTech.dispatch("mousemove", { clientX: tx60, clientY: ty60 });
+flushRaf();
+const tipTechMa60 = readTip(hostTech);
+
+const hostAllA = new FakeNode("div");
+renderAllATurnoverChart(hostAllA, ts, ctx);
+const svgAllA = hostAllA.queryAll((n) => n.tagName === "svg")[0];
+const ptAllAMa60 = lastPtOfStroke(svgAllA, "#fb7185");
+svgAllA.dispatch("mousemove", { clientX: ptAllAMa60.x, clientY: ptAllAMa60.y });
+flushRaf();
+const tipAllAMa60 = readTip(hostAllA);
+
+console.log(JSON.stringify({
+  legP, legT,
+  tipTop1, top10DimmedWhenTop1Hovered, tipCorr,
+  tipSse50, tipCsi300,
+  tipTechSh, tipTechMa60, tipAllAMa60,
+}));
+"""
+    res = subprocess.run(
+        ["node", "--input-type=module", "-e", node_script],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    out = json.loads(res.stdout.strip())
+
+    # 1. Pareto legend strictly Head -> Tail: 全部 -> 前1% -> 前5% -> 前10% -> 后50% -> 40D相关性
+    leg_p = out["legP"]
+    assert leg_p[0] == "全部"
+    assert leg_p[1].startswith("前1%")
+    assert leg_p[2].startswith("前5%")
+    assert leg_p[3].startswith("前10%")
+    assert leg_p[4].startswith("后50%")
+    assert leg_p[5].startswith("40D")
+
+    # 2. Index Tier legend strictly Head -> Tail: 全部 -> 上证50 -> 沪深300 -> 中证500 -> 中证1000 -> 微盘 -> 创业板 -> 科创50 -> 北证50
+    leg_t = out["legT"]
+    assert leg_t[0] == "全部"
+    assert leg_t[1].startswith("上证50")
+    assert leg_t[2].startswith("沪深300")
+    assert leg_t[3].startswith("中证500")
+    assert leg_t[4].startswith("中证1000")
+    assert leg_t[5].startswith("微盘")
+    assert leg_t[6].startswith("创业板指")
+    assert leg_t[7].startswith("科创50")
+    assert leg_t[8].startswith("北证50")
+
+    # 3. Single-curve 2D hover snapping & non-hovered polyline dimming (never dumps peer curves!)
+    assert out["tipTop1"]["title"].startswith("前1%")
+    assert out["top10DimmedWhenTop1Hovered"] == "0.28"
+    assert all(not r[0].startswith(("前5%", "前10%", "后50%")) for r in out["tipTop1"]["rows"])
+    assert out["tipCorr"]["title"].startswith("40D")
+
+    assert out["tipSse50"]["title"].startswith("上证50")
+    assert all(not r[0].startswith(("沪深300", "中证500", "微盘")) for r in out["tipSse50"]["rows"])
+    assert out["tipCsi300"]["title"] == "沪深300"
+    assert all(not r[0].startswith(("上证50", "中证1000", "微盘")) for r in out["tipCsi300"]["rows"])
+
+    assert out["tipTechSh"]["title"].startswith("科技TMT占全A比重")
+    assert out["tipTechMa60"]["title"] == "TMT占比 60D均值"
+    assert out["tipAllAMa60"]["title"] == "全A 60日均量线"

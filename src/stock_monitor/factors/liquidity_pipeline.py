@@ -118,13 +118,6 @@ def build_liquidity_summary(
     eff_tech_yi = _to_iso_index(t_tech["effective_tn_series"]) * 10000.0
     tmt_share_s = _to_iso_index(tmt_share_raw)
 
-    broad_sh_raw = tech_meta.get("broad_tech_share_series")
-    broad_share_s = (
-        _to_iso_index(broad_sh_raw)
-        if isinstance(broad_sh_raw, pd.Series) and not broad_sh_raw.empty
-        else tmt_share_s
-    )
-
     star_df = provider.get_asset_bars("000688.SH")
     star_amt = star_df["amount"] if (not star_df.empty and "amount" in star_df.columns) else pd.Series(dtype=float)
     t_star = compute_turnover_volume_profile(star_amt, now_cst=now_cst)
@@ -146,7 +139,6 @@ def build_liquidity_summary(
         sh_s = tmt_share_s.reindex(idx).ffill().fillna(0.0)
         sh_ma20_s = sh_s.rolling(20, min_periods=1).mean()
         sh_ma60_s = sh_s.rolling(60, min_periods=1).mean()
-        broad_sh_s = broad_share_s.reindex(idx).ffill().fillna(sh_s)
         star_s = eff_star_yi.reindex(idx).ffill().fillna(0.0)
 
         # 1. Pareto Cross-Sectional Concentration (unobserved dates stay None — zero synthetic fill!)
@@ -184,7 +176,6 @@ def build_liquidity_summary(
             "tmt_share_pct": [round(float(v), 2) for v in sh_s],
             "tmt_share_ma20_pct": [round(float(v), 2) for v in sh_ma20_s],
             "tmt_share_ma60_pct": [round(float(v), 2) for v in sh_ma60_s],
-            "broad_tech_share_pct": [round(float(v), 2) for v in broad_sh_s],
             "star50_turnover_yi": [round(float(v), 1) for v in star_s],
             "top1_conc_pct": top1_list,
             "top5_conc_pct": top5_list,

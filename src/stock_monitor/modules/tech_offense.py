@@ -151,10 +151,9 @@ def evaluate_tech_offense_module(
     else:
         c_sig = SignalState.NEUTRAL_HOLD
         c_txt = f"TMT turnover share healthy at {cur_tmt:.1f}% ({sub_shares})."
-    cur_broad_sh = float(broad_tech_share_s.dropna().iloc[-1]) if not broad_tech_share_s.dropna().empty else cur_tmt
     r_crowd = build_indicator_reading(
         indicator_id="M3.17",
-        name="TMT & Broad-Tech Turnover Share & Crowding",
+        name="TMT Turnover Share & Sub-Sector Crowding",
         module="tech_offense",
         series=tmt_share_s,
         unit="%",
@@ -164,13 +163,12 @@ def evaluate_tech_offense_module(
         interpretation=c_txt,
         extra={
             "sub_sector_shares_pct": sub_shares,
-            "broad_tech_share_pct": round(cur_broad_sh, 2),
             "is_overcrowded": tmt_overcrowded,
         },
         sub_series=[
-            {"key": "tmt_share", "label_zh": "TMT占比", "label_en": "TMT Share", "unit": "%", "color": "#38bdf8", "series": tmt_share_s},
-            {"key": "broad_tech_share", "label_zh": "泛科技占比", "label_en": "Broad Tech %", "unit": "%", "color": "#a78bfa", "series": broad_tech_share_s},
+            {"key": "tmt_share", "label_zh": "TMT占比", "label_en": "TMT Share", "unit": "%", "color": "#a78bfa", "series": tmt_share_s},
             {"key": "tmt_ma20", "label_zh": "TMT 20D均值", "label_en": "TMT 20D Mean", "unit": "%", "color": "#f59e0b", "series": tmt_share_s.rolling(int(cfg.windows.get("ma_short", 20)), min_periods=5).mean() if not tmt_share_s.empty else pd.Series(dtype=float)},
+            {"key": "tmt_ma60", "label_zh": "TMT 60D均值", "label_en": "TMT 60D Mean", "unit": "%", "color": "#fb7185", "series": tmt_share_s.rolling(int(cfg.windows.get("ma_mid", 60)), min_periods=15).mean() if not tmt_share_s.empty else pd.Series(dtype=float)},
         ],
         cfg=cfg,
     )

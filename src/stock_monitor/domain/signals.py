@@ -170,7 +170,6 @@ def validate_snapshot_contract(
     for req_h in (
         "all_a_ma5_tn",
         "all_a_ma60_tn",
-        "broad_tech_share_pct",
         "tmt_share_ma20_pct",
         "top5_conc_pct",
         "csi300_share_pct",
