@@ -27,6 +27,57 @@ _ALLOWED_TABLES: frozenset[str] = frozenset(
         "margin_equity_daily",
     }
 )
+_TABLE_PK_COLS: dict[str, tuple[str, ...]] = {
+    "equity_bars": ("symbol", "trade_date"),
+    "index_bars": ("symbol", "trade_date"),
+    "market_breadth_daily": ("trade_date",),
+    "sw_sector_daily": ("sector_name", "trade_date"),
+    "futures_daily": ("symbol", "trade_date"),
+    "options_daily": ("underlying", "trade_date"),
+    "macro_offshore_daily": ("series_id", "trade_date"),
+    "etf_shares_daily": ("symbol", "trade_date"),
+    "margin_market_daily": ("trade_date",),
+    "margin_equity_daily": ("symbol", "trade_date"),
+}
+_COALESCE_NULLABLE_COLS: dict[str, frozenset[str]] = {
+    "index_bars": frozenset({"pe_ttm", "div_yield_ttm", "ma20_breadth_pct", "ma60_breadth_pct"}),
+    "sw_sector_daily": frozenset({"ma20_pct", "ma60_pct"}),
+    "futures_daily": frozenset({"far_expected_div_pts", "front_contract", "far_contract", "top20_long", "top20_short", "seat_obs_date"}),
+    "options_daily": frozenset({"ivix", "volume_pcr", "oi_pcr", "skew_25d"}),
+    "margin_market_daily": frozenset({"ltsz_yi"}),
+    "margin_equity_daily": frozenset({"rzyezb_pct", "rzmre_yi", "rzjme_yi"}),
+}
+_MB_RANK_CORE_COLS: frozenset[str] = frozenset(
+    {
+        "adv_count",
+        "dec_count",
+        "total_count",
+        "ma20_pct",
+        "ma60_pct",
+        "ma200_pct",
+        "nh60_nl60_pct",
+        "nh250_nl250_pct",
+        "breadth_source",
+    }
+)
+_MB_RANK_NULLABLE_COLS: frozenset[str] = frozenset(
+    {
+        "trin",
+        "log_trin",
+        "trin_ma10",
+        "amihud_illiq",
+        "top1_conc_pct",
+        "top5_conc_pct",
+        "top10_conc_pct",
+        "mid10_50_conc_pct",
+        "bottom50_conc_pct",
+        "pairwise_corr",
+        "limit_up_count",
+        "limit_down_count",
+        "broken_limit_rate_pct",
+        "prev_limit_up_prem_pct",
+    }
+)
 _IDENT_RE = re.compile(r"^[a-z_][a-z0-9_]*$")
 
 
@@ -103,6 +154,7 @@ class SQLiteStore:
             top1_conc_pct REAL,
             top5_conc_pct REAL,
             top10_conc_pct REAL,
+            mid10_50_conc_pct REAL,
             bottom50_conc_pct REAL,
             pairwise_corr REAL,
             margin_buy_ratio_pct REAL,
@@ -198,9 +250,54 @@ class SQLiteStore:
             created_at TEXT NOT NULL,
             PRIMARY KEY (as_of_date, scenario)
         );
+
+        CREATE TABLE IF NOT EXISTS daily_limit_up_roster (
+            trade_date TEXT PRIMARY KEY,
+            codes_json TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
         """
         with self._connect() as conn:
             conn.executescript(ddl)
+
+    def _build_upsert_sql(self, table: str, cols: list[str]) -> str:
+        pk_cols = _TABLE_PK_COLS[table]
+        placeholders = ", ".join(["?"] * len(cols))
+        col_sql = ", ".join(cols)
+        pk_sql = ", ".join(pk_cols)
+        update_cols = [c for c in cols if c not in pk_cols]
+        if not update_cols:
+            return f"INSERT OR IGNORE INTO {table} ({col_sql}) VALUES ({placeholders})"
+
+        if table == "market_breadth_daily":
+            excl_rank = "(CASE COALESCE(excluded.breadth_source, 'stratified_120') WHEN 'full_all_a' THEN 3 WHEN 'live_all_a' THEN 2 ELSE 1 END)"
+            curr_rank = "(CASE COALESCE(market_breadth_daily.breadth_source, 'stratified_120') WHEN 'full_all_a' THEN 3 WHEN 'live_all_a' THEN 2 ELSE 1 END)"
+            set_clauses: list[str] = []
+            for col in update_cols:
+                if col in _MB_RANK_CORE_COLS:
+                    set_clauses.append(
+                        f"{col} = CASE WHEN {excl_rank} >= {curr_rank} "
+                        f"THEN COALESCE(excluded.{col}, {table}.{col}) ELSE {table}.{col} END"
+                    )
+                elif col in _MB_RANK_NULLABLE_COLS:
+                    set_clauses.append(
+                        f"{col} = CASE WHEN {excl_rank} >= {curr_rank} "
+                        f"THEN COALESCE(excluded.{col}, {table}.{col}) "
+                        f"ELSE COALESCE({table}.{col}, excluded.{col}) END"
+                    )
+                else:
+                    set_clauses.append(f"{col} = COALESCE(excluded.{col}, {table}.{col})")
+        else:
+            nullable_set = _COALESCE_NULLABLE_COLS.get(table, frozenset())
+            set_clauses = [
+                f"{col} = COALESCE(excluded.{col}, {table}.{col})"
+                if col in nullable_set
+                else f"{col} = excluded.{col}"
+                for col in update_cols
+            ]
+
+        set_sql = ", ".join(set_clauses)
+        return f"INSERT INTO {table} ({col_sql}) VALUES ({placeholders}) ON CONFLICT ({pk_sql}) DO UPDATE SET {set_sql}"
 
     def _upsert_df(self, table: str, df: pd.DataFrame) -> None:
         if table not in _ALLOWED_TABLES:
@@ -211,12 +308,12 @@ class SQLiteStore:
         for col in cols:
             if not _IDENT_RE.match(col):
                 raise ValueError(f"Invalid SQL column identifier: {col}")
-        placeholders = ", ".join(["?"] * len(cols))
-        col_sql = ", ".join(cols)
-        sql = f"INSERT OR REPLACE INTO {table} ({col_sql}) VALUES ({placeholders})"
+        pk_cols = _TABLE_PK_COLS[table]
+        work = df.drop_duplicates(subset=list(pk_cols), keep="last")
+        sql = self._build_upsert_sql(table, cols)
         records = [
             tuple(None if pd.isna(v) else (v.item() if hasattr(v, "item") else v) for v in row)
-            for row in df.itertuples(index=False, name=None)
+            for row in work.itertuples(index=False, name=None)
         ]
         with self._connect() as conn:
             conn.executemany(sql, records)
@@ -387,6 +484,78 @@ class SQLiteStore:
             for sym, dt, adj in rows
             if dt is not None and adj is not None
         }
+
+    def get_equity_continuity_context(
+        self,
+        min_date_for_window: str | None = None,
+    ) -> tuple[dict[str, int], dict[str, dict[str, float]], dict[str, dict[str, float]]]:
+        """Return `(bar_counts, close_by_sym_dt, prev_close_by_sym_dt)` for zero-seam incremental equity syncs."""
+        with self._connect() as conn:
+            cnt_rows = conn.execute("SELECT symbol, COUNT(*) FROM equity_bars GROUP BY symbol").fetchall()
+            if min_date_for_window:
+                win_rows = conn.execute(
+                    "SELECT symbol, trade_date, close, prev_close FROM equity_bars WHERE trade_date >= ? ORDER BY trade_date ASC",
+                    (min_date_for_window,),
+                ).fetchall()
+            else:
+                win_rows = []
+        counts = {str(sym): int(cnt) for sym, cnt in cnt_rows}
+        closes: dict[str, dict[str, float]] = {}
+        prevs: dict[str, dict[str, float]] = {}
+        for sym, dt, cls_v, prv_v in win_rows:
+            s_key = str(sym)
+            d_key = str(dt)[:10]
+            if cls_v is not None:
+                closes.setdefault(s_key, {})[d_key] = float(cls_v)
+            if prv_v is not None:
+                prevs.setdefault(s_key, {})[d_key] = float(prv_v)
+        return counts, closes, prevs
+
+    def upsert_limit_up_roster(self, trade_date: str, codes: Sequence[str]) -> None:
+        """Persist active limit-up stock codes for `trade_date` so `T+1` next-day premium resolves in O(1)."""
+        clean_codes = sorted({str(c).strip().split(".")[0] for c in codes if str(c).strip()})
+        now = datetime.now(timezone.utc).isoformat()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO daily_limit_up_roster (trade_date, codes_json, updated_at)
+                VALUES (?, ?, ?)
+                ON CONFLICT (trade_date) DO UPDATE SET
+                    codes_json = excluded.codes_json,
+                    updated_at = excluded.updated_at
+                """,
+                (str(trade_date)[:10], json.dumps(clean_codes, ensure_ascii=False), now),
+            )
+
+    def read_prev_limit_up_roster(self, before_trade_date: str) -> tuple[str | None, list[str]]:
+        """Read the most recent stored limit-up roster strictly prior to `before_trade_date`."""
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT trade_date, codes_json
+                FROM daily_limit_up_roster
+                WHERE trade_date < ?
+                ORDER BY trade_date DESC
+                LIMIT 1
+                """,
+                (str(before_trade_date)[:10],),
+            ).fetchone()
+        if not row:
+            return None, []
+        return str(row[0])[:10], [str(c) for c in json.loads(row[1])]
+
+    def get_latest_sse_anchor_date(self) -> str | None:
+        """Return the latest completed SSE trading date across `market_breadth_daily` and core SSE `index_bars`."""
+        with self._connect() as conn:
+            mb_row = conn.execute("SELECT MAX(trade_date) FROM market_breadth_daily").fetchone()
+            if mb_row and mb_row[0]:
+                return str(mb_row[0])[:10]
+            idx_row = conn.execute(
+                "SELECT MAX(trade_date) FROM index_bars WHERE symbol IN ('000300.SH', '000985.CSI')"
+            ).fetchone()
+            if idx_row and idx_row[0]:
+                return str(idx_row[0])[:10]
+        return None
 
     def read_equity_bars(self, symbols: Sequence[str] | None = None) -> pd.DataFrame:
         with self._connect() as conn:

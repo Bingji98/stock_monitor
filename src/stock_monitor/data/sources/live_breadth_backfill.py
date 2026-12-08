@@ -14,6 +14,10 @@ import numpy as np
 import pandas as pd
 
 from stock_monitor.data.calendar import CST_TZ as _CST
+from stock_monitor.data.continuity import (
+    compute_mid10_50_conc_pct,
+    deduplicate_active_all_a_snapshot,
+)
 from stock_monitor.data.sqlite_store import SQLiteStore
 from stock_monitor.domain.constituent_panels import (
     BREADTH_STRATIFIED_PANEL,
@@ -243,6 +247,7 @@ class LiveBreadthBackfillMixin:
                             "free_float_mv": float(p[44] or 0.0) * 1e8,
                             "zt_px": float(p[47] or 0.0),
                             "dt_px": float(p[48] or 0.0),
+                            "quote_date": re.sub(r"\D", "", str(p[30]))[:8] if len(p) > 30 else "",
                         }
                     )
                 except ValueError:
@@ -253,11 +258,12 @@ class LiveBreadthBackfillMixin:
         with ThreadPoolExecutor(max_workers=8) as pool:
             for part in pool.map(_fetch_batch, chunks):
                 rows.extend(part)
-        return pd.DataFrame(rows)
+        return deduplicate_active_all_a_snapshot(pd.DataFrame(rows))
 
     def _compute_live_cross_section(self, snap_a: pd.DataFrame) -> dict[str, Any]:
+        snap_a = deduplicate_active_all_a_snapshot(snap_a)
         if snap_a.empty:
-            return {"total_count": 5100, "median_pe": 17.5, "div_yield_est": 5.05, "mv_by_code": {}}
+            return {"total_count": 5100, "median_pe": None, "mv_by_code": {}, "zt_codes": []}
 
         n_tot = len(snap_a)
         chg = snap_a["chg_pct"]
@@ -303,6 +309,7 @@ class LiveBreadthBackfillMixin:
         top5_pct = 100.0 * float(sorted_amts[-k5:].sum()) / denom_amt
         top10_pct = 100.0 * float(sorted_amts[-k10:].sum()) / denom_amt
         bot50_pct = 100.0 * float(sorted_amts[:kb50].sum()) / denom_amt
+        mid10_50_pct = compute_mid10_50_conc_pct(round(top10_pct, 2), round(bot50_pct, 2), ndigits=2)
 
         illiq_vals = (chg.abs() / 100.0) / (amt / 1e8).replace(0.0, np.nan)
         illiq = float(illiq_vals.clip(upper=2.0).median())
@@ -312,16 +319,12 @@ class LiveBreadthBackfillMixin:
         valid_mask = (pe > 0) & (pe < 500) & (mv_col > 0)
         if valid_mask.any():
             # Aggregate float-cap weighted harmonic PE: Sum(MV) / Sum(MV / PE)
-            agg_pe = float(mv_col[valid_mask].sum() / (mv_col[valid_mask] / pe[valid_mask]).sum())
+            agg_pe: float | None = round(float(mv_col[valid_mask].sum() / (mv_col[valid_mask] / pe[valid_mask]).sum()), 2)
         else:
-            agg_pe = 16.5
+            agg_pe = None
         mv_map = dict(zip(snap_a["code"].astype(str), snap_a["free_float_mv"].astype(float)))
-
-        div_codes = {s.split(".")[0] for s in _DIVIDEND_SAMPLE_TICKERS}
-        div_pes = pe[snap_a["code"].isin(div_codes) & (pe > 0)]
-        div_dy = float(np.clip(32.0 / max(float(div_pes.mean()), 4.5), 3.6, 6.8)) if not div_pes.empty else 4.45
-
         st_codes = set(snap_a.loc[is_st, "code"].astype(str))
+        zt_codes = sorted(snap_a.loc[is_zt & (~is_st), "code"].astype(str).tolist())
         return {
             "total_count": n_tot,
             "adv_count": n_up,
@@ -331,15 +334,16 @@ class LiveBreadthBackfillMixin:
             "top1_conc_pct": round(top1_pct, 2),
             "top5_conc_pct": round(top5_pct, 2),
             "top10_conc_pct": round(top10_pct, 2),
+            "mid10_50_conc_pct": mid10_50_pct,
             "bottom50_conc_pct": round(bot50_pct, 2),
             "amihud_illiq": round(illiq, 6),
             "limit_up_count": zt_cnt,
             "limit_down_count": dt_cnt,
             "broken_limit_rate_pct": round(100.0 * broken_cnt / touched_cnt, 2) if touched_cnt > 0 else None,
-            "median_pe": round(agg_pe, 2),
-            "div_yield_est": round(div_dy, 2),
+            "median_pe": agg_pe,
             "mv_by_code": mv_map,
             "st_codes": st_codes,
+            "zt_codes": zt_codes,
         }
 
     def backfill_full_market_breadth(
@@ -533,10 +537,11 @@ class LiveBreadthBackfillMixin:
             / denom_cnt
         )
 
-        # Exact Top-1% / 5% / 10% & Bottom-50% Turnover Concentration, Median Amihud ILLIQ, and Limit-Up Ecosystem per session
+        # Exact Top-1% / 5% / 10% / 10%-50% & Bottom-50% Turnover Concentration, Median Amihud ILLIQ, and Limit-Up Ecosystem
         top1_arr = np.full(n_t, np.nan, dtype=np.float64)
         top5_arr = np.full(n_t, np.nan, dtype=np.float64)
         top10_arr = np.full(n_t, np.nan, dtype=np.float64)
+        mid10_50_arr = np.full(n_t, np.nan, dtype=np.float64)
         bot50_arr = np.full(n_t, np.nan, dtype=np.float64)
         illiq_arr = np.full(n_t, np.nan, dtype=np.float64)
         zt_mask = active & (ret_mat >= lim_vec[None, :])
@@ -568,6 +573,7 @@ class LiveBreadthBackfillMixin:
                 top5_arr[r_i] = round(100.0 * float(s_row[-k5:].sum()) / s_tot, 4)
                 top10_arr[r_i] = round(100.0 * float(s_row[-k10:].sum()) / s_tot, 4)
                 bot50_arr[r_i] = round(100.0 * float(s_row[:kb50].sum()) / s_tot, 4)
+                mid10_50_arr[r_i] = round(max(0.0, 100.0 - top10_arr[r_i] - bot50_arr[r_i]), 4)
 
             row_rets = ret_mat[r_i, act_row]
             valid_il = np.isfinite(row_rets) & (row_amts >= 1e6)
@@ -624,6 +630,7 @@ class LiveBreadthBackfillMixin:
                 "top1_conc_pct": top1_arr[f_idx],
                 "top5_conc_pct": top5_arr[f_idx],
                 "top10_conc_pct": top10_arr[f_idx],
+                "mid10_50_conc_pct": mid10_50_arr[f_idx],
                 "bottom50_conc_pct": bot50_arr[f_idx],
                 "pairwise_corr": pcorr_arr,
                 "margin_buy_ratio_pct": _ex_col("margin_buy_ratio_pct", np.nan),

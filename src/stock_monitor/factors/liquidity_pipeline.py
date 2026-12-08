@@ -6,7 +6,7 @@ Synthesizes:
      powering all 4 Top Liquidity Observatory charts:
        - `#all-a-turnover-chart` (All-A Turnover + 5D / 20D / 60D MAs + Tech Slice)
        - `#tech-turnover-chart` (TMT Share + Broad-Tech Share + 20D / 60D MAs)
-       - `#pareto-conc-chart` (Top 1% / 5% / 10% & Bottom 50% Pareto Concentration + 40D Pairwise Corr)
+       - `#pareto-conc-chart` (Top 5% / Top 10% / 10%-50% Mid-Tier / Bottom 50% Tail + 40D Pairwise Corr)
        - `#index-tier-chart` (SSE 50 / CSI 300 / CSI 500 / CSI 1000 / Micro-Cap & ChiNext / STAR 50 / BSE 50 / Dividend %)
 """
 
@@ -141,11 +141,21 @@ def build_liquidity_summary(
         sh_ma60_s = sh_s.rolling(60, min_periods=1).mean()
         star_s = eff_star_yi.reindex(idx).ffill().fillna(0.0)
 
-        # 1. Pareto Cross-Sectional Concentration (unobserved dates stay None — zero synthetic fill!)
-        top1_list = _nullable_list(mb["top1_conc_pct"], idx, 2) if (not mb.empty and "top1_conc_pct" in mb.columns) else [None] * len(idx)
+        # 1. Pareto Cross-Sectional 100%-Partition Concentration (Top 10% + [10%..50%] + Bottom 50% == 100%, Top 5% nested)
         top5_list = _nullable_list(mb["top5_conc_pct"], idx, 2) if (not mb.empty and "top5_conc_pct" in mb.columns) else [None] * len(idx)
         top10_list = _nullable_list(mb["top10_conc_pct"], idx, 2) if (not mb.empty and "top10_conc_pct" in mb.columns) else [None] * len(idx)
         bot50_list = _nullable_list(mb["bottom50_conc_pct"], idx, 2) if (not mb.empty and "bottom50_conc_pct" in mb.columns) else [None] * len(idx)
+        raw_mid_list = (
+            _nullable_list(mb["mid10_50_conc_pct"], idx, 2)
+            if (not mb.empty and "mid10_50_conc_pct" in mb.columns)
+            else [None] * len(idx)
+        )
+        mid10_50_list: list[float | None] = []
+        for raw_m, t10, b50 in zip(raw_mid_list, top10_list, bot50_list):
+            if t10 is not None and b50 is not None:
+                mid10_50_list.append(round(float(np.clip(100.0 - t10 - b50, 0.0, 100.0)), 2))
+            else:
+                mid10_50_list.append(raw_m)
         pcorr_list = _nullable_list(mb["pairwise_corr"], idx, 3) if (not mb.empty and "pairwise_corr" in mb.columns) else [None] * len(idx)
 
         # 2. Index Cap-Tier & Growth-Board Turnover Shares (% of All-A)
@@ -177,9 +187,9 @@ def build_liquidity_summary(
             "tmt_share_ma20_pct": [round(float(v), 2) for v in sh_ma20_s],
             "tmt_share_ma60_pct": [round(float(v), 2) for v in sh_ma60_s],
             "star50_turnover_yi": [round(float(v), 1) for v in star_s],
-            "top1_conc_pct": top1_list,
             "top5_conc_pct": top5_list,
             "top10_conc_pct": top10_list,
+            "mid10_50_conc_pct": mid10_50_list,
             "bottom50_conc_pct": bot50_list,
             "pairwise_corr": pcorr_list,
             **tier_lists,
@@ -190,9 +200,9 @@ def build_liquidity_summary(
             "micro_red_line_pct": micro_red,
         }
         conc_summary = {
-            "top1_conc_pct": _last_valid(top1_list),
             "top5_conc_pct": _last_valid(top5_list),
             "top10_conc_pct": _last_valid(top10_list),
+            "mid10_50_conc_pct": _last_valid(mid10_50_list),
             "bottom50_conc_pct": _last_valid(bot50_list),
             "pairwise_corr": _last_valid(pcorr_list),
             "sse50_share_pct": _last_valid(tier_lists["sse50_share_pct"]),

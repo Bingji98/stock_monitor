@@ -1,0 +1,109 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 465" width="1160" height="465" role="img" aria-label="Barbell Quantitative Indicator Matrix and 100%-Partition Liquidity Observatory">
+  <defs>
+    <linearGradient id="bgEdge" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#080d1a"/>
+      <stop offset="100%" stop-color="#0b1325"/>
+    </linearGradient>
+    <linearGradient id="offGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#fb7185" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#a78bfa" stop-opacity="0.06"/>
+    </linearGradient>
+    <linearGradient id="midGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#f59e0b" stop-opacity="0.08"/>
+    </linearGradient>
+    <linearGradient id="defGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#10b981" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#38bdf8" stop-opacity="0.06"/>
+    </linearGradient>
+  </defs>
+
+  <rect x="2" y="2" width="1156" height="461" rx="16" fill="url(#bgEdge)" stroke="#1e293b" stroke-width="1.5"/>
+
+  <text x="32" y="38" fill="#f8fafc" font-family="system-ui, -apple-system, 'PingFang SC', 'Segoe UI', sans-serif" font-size="18.5" font-weight="700">科技进攻 × 全市场流动性中枢 × 红利防守 · 哑铃量化观测矩阵 (6 Modules · 51 Items)</text>
+  <text x="32" y="59" fill="#94a3b8" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="12.5">顶部 6 张全景交互主图吸收重复维度 + 底部 39 张正交细分指标卡 + 5 条红利显式进退规则（只输出纯客观信号与状态，零主观仓位拍脑袋）</text>
+  <line x1="28" y1="73" x2="1132" y2="73" stroke="#1e293b" stroke-width="1"/>
+
+  <!-- LEFT WING: DUAL-LAYER TECH OFFENSE -->
+  <rect x="28" y="90" width="346" height="350" rx="12" fill="#0f172a" stroke="#fb7185" stroke-width="1.25"/>
+  <rect x="28" y="90" width="346" height="28" rx="12" fill="url(#offGrad)"/>
+  <text x="44" y="109" fill="#fda4af" font-family="system-ui, 'PingFang SC', sans-serif" font-size="12.5" font-weight="700">进攻翼 · 双层泛科技与 7 赛道 (M3 + M6)</text>
+
+  <rect x="42" y="128" width="318" height="66" rx="7" fill="#141d32" stroke="#1e293b"/>
+  <text x="54" y="147" fill="#f8fafc" font-family="system-ui, 'PingFang SC', sans-serif" font-size="11.8" font-weight="700">无幸存者偏差官方宽基顶层基准</text>
+  <text x="54" y="165" fill="#fda4af" font-family="'JetBrains Mono', monospace" font-size="10.2">45% 全指信息(000993) + 20% 全指通信(000994)</text>
+  <text x="54" y="181" fill="#cbd5e1" font-family="'JetBrains Mono', monospace" font-size="10.2">+ 20% 中证新能(399808) + 15% 恒科ETF(513180)</text>
+
+  <rect x="42" y="204" width="318" height="72" rx="7" fill="#141d32" stroke="#1e293b"/>
+  <text x="54" y="223" fill="#f8fafc" font-family="system-ui, 'PingFang SC', sans-serif" font-size="11.8" font-weight="700">中层 7 大零重叠硬科技轮动赛道</text>
+  <text x="54" y="241" fill="#94a3b8" font-family="system-ui, 'PingFang SC', sans-serif" font-size="10.8">算力基建 · 国产替代 · 半导体 · AI软件信创</text>
+  <text x="54" y="257" fill="#94a3b8" font-family="system-ui, 'PingFang SC', sans-serif" font-size="10.8">机器人智驾 · 新能源硬科技 · 港股恒科 (单票≤15%)</text>
+
+  <rect x="42" y="286" width="318" height="138" rx="7" fill="#141d32" stroke="#1e293b"/>
+  <text x="54" y="306" fill="#38bdf8" font-family="system-ui, 'PingFang SC', sans-serif" font-size="11.8" font-weight="700">机构级进攻拥挤度与趋势算子优势</text>
+  <text x="54" y="326" fill="#cbd5e1" font-family="system-ui, 'PingFang SC', sans-serif" font-size="11">• TMT 成交占比走廊 (38.5% 红灯线 / 17.5% 冰点线)</text>
+  <text x="54" y="345" fill="#cbd5e1" font-family="system-ui, 'PingFang SC', sans-serif" font-size="11">• 符号安全右偏 RSRS (修复负斜率×R² 假阳性缺陷)</text>
+  <text x="54" y="364" fill="#cbd5e1" font-family="system-ui, 'PingFang SC', sans-serif" font-size="11">• 2D JdK RRG 相对旋转轨迹 + 科创50 期权 25D 偏度</text>
+  <text x="54" y="383" fill="#cbd5e1" font-family="system-ui, 'PingFang SC', sans-serif" font-size="11">• 60 股科技融资余额比 &amp;「价滞杠杆增」背离预警</text>
+  <text x="54" y="402" fill="#cbd5e1" font-family="system-ui, 'PingFang SC', sans-serif" font-size="11">• 自选个股「大盘×赛道×个股」共振 &amp; 2×ATR 参考位</text>
+
+  <!-- CENTER SPINE: 100%-PARTITION LIQUIDITY & SMART MONEY -->
+  <rect x="392" y="90" width="376" height="350" rx="12" fill="#0f172a" stroke="#38bdf8" stroke-width="1.35"/>
+  <rect x="392" y="90" width="376" height="28" rx="12" fill="url(#midGrad)"/>
+  <text x="408" y="109" fill="#38bdf8" font-family="system-ui, 'PingFang SC', sans-serif" font-size="12.5" font-weight="700">全景中枢 · 100% 完备流动性截面 &amp; 聪明钱 (M1+M2+M5)</text>
+
+  <!-- 100% Pareto Partition Visual Bar -->
+  <rect x="406" y="128" width="348" height="94" rx="7" fill="#131e33" stroke="#1e3a5f"/>
+  <text x="418" y="147" fill="#f8fafc" font-family="system-ui, 'PingFang SC', sans-serif" font-size="11.8" font-weight="700">全A帕累托 100% 完备成交分层 (#pareto-conc-chart)</text>
+  <!-- Stacked Bar: Top 10% (59.6% -> 190px, with Top 5% nested 142px), Mid 10%-50% (33.3% -> 106px), Bottom 50% (7.1% -> 28px) -->
+  <rect x="418" y="158" width="190" height="24" rx="4" fill="#a78bfa"/>
+  <rect x="418" y="158" width="140" height="24" rx="4" fill="#38bdf8"/>
+  <rect x="610" y="158" width="104" height="24" rx="3" fill="#fb7185"/>
+  <rect x="716" y="158" width="26" height="24" rx="3" fill="#10b981"/>
+  <text x="488" y="174" text-anchor="middle" fill="#08101f" font-family="'JetBrains Mono', monospace" font-size="10.2" font-weight="700">前5%核心 (内嵌)</text>
+  <text x="583" y="174" text-anchor="middle" fill="#08101f" font-family="'JetBrains Mono', monospace" font-size="9.5" font-weight="700">前10%</text>
+  <text x="662" y="174" text-anchor="middle" fill="#08101f" font-family="'JetBrains Mono', monospace" font-size="10" font-weight="700">10%-50%中坚</text>
+  <text x="418" y="201" fill="#94a3b8" font-family="'JetBrains Mono', monospace" font-size="10.2">前10%(~520只) + 10%-50%(~2080只) + 后50%长尾(~2600只) ≡ 100%</text>
+  <text x="418" y="215" fill="#fbbf24" font-family="'JetBrains Mono', monospace" font-size="10">+ 下窗联立 40D 个股平均相关性 ρ (&gt;0.60 全场无差别踩踏锁死)</text>
+
+  <!-- 100% Cap-Tier Visual Bar -->
+  <rect x="406" y="232" width="348" height="72" rx="7" fill="#131e33" stroke="#1e3a5f"/>
+  <text x="418" y="251" fill="#f8fafc" font-family="system-ui, 'PingFang SC', sans-serif" font-size="11.8" font-weight="700">全A市值阶梯去向 100% 守恒 (#index-tier-chart)</text>
+  <rect x="418" y="261" width="90" height="18" rx="3" fill="#38bdf8"/>
+  <rect x="418" y="261" width="32" height="18" rx="3" fill="#f59e0b"/>
+  <rect x="510" y="261" width="56" height="18" rx="3" fill="#10b981"/>
+  <rect x="568" y="261" width="68" height="18" rx="3" fill="#a78bfa"/>
+  <rect x="638" y="261" width="104" height="18" rx="3" fill="#fb7185"/>
+  <text x="418" y="295" fill="#94a3b8" font-family="'JetBrains Mono', monospace" font-size="10">沪深300(含50) + 中证500 + 中证1000 + 微盘残差 ≡ 100% (+双创北证)</text>
+
+  <!-- Smart Money & Scissors -->
+  <rect x="406" y="314" width="348" height="110" rx="7" fill="#131e33" stroke="#1e293b"/>
+  <text x="418" y="334" fill="#c4b5fd" font-family="system-ui, 'PingFang SC', sans-serif" font-size="11.8" font-weight="700">衍生品聪明钱与哑铃风险预算</text>
+  <text x="418" y="353" fill="#cbd5e1" font-family="system-ui, 'PingFang SC', sans-serif" font-size="11">• 盘中 U 型成交分布预计全天万亿量能 &amp; 剔一字板 Log-TRIN</text>
+  <text x="418" y="371" fill="#cbd5e1" font-family="system-ui, 'PingFang SC', sans-serif" font-size="11">• IH/IF/IC/IM 季节分红修正真基差 + 前 20 席位净空比</text>
+  <text x="418" y="389" fill="#cbd5e1" font-family="system-ui, 'PingFang SC', sans-serif" font-size="11">• 沪深300 IO / 中证1000 MO 波动率溢价 VRP 与隐波剪刀差</text>
+  <text x="418" y="407" fill="#cbd5e1" font-family="system-ui, 'PingFang SC', sans-serif" font-size="11">• 1:1 欧拉协方差风险贡献占比 &amp; 20D/60D 多周期超额剪刀差</text>
+
+  <!-- RIGHT WING: TOTAL-RETURN DIVIDEND DEFENSE -->
+  <rect x="786" y="90" width="346" height="350" rx="12" fill="#0f172a" stroke="#10b981" stroke-width="1.25"/>
+  <rect x="786" y="90" width="346" height="28" rx="12" fill="url(#defGrad)"/>
+  <text x="802" y="109" fill="#34d399" font-family="system-ui, 'PingFang SC', sans-serif" font-size="12.5" font-weight="700">防守翼 · 中证红利全收益与排雷清单 (M4)</text>
+
+  <rect x="800" y="128" width="318" height="66" rx="7" fill="#141d32" stroke="#1e293b"/>
+  <text x="812" y="147" fill="#f8fafc" font-family="system-ui, 'PingFang SC', sans-serif" font-size="11.8" font-weight="700">价格指数 vs 全收益指数严格分离</text>
+  <text x="812" y="165" fill="#34d399" font-family="'JetBrains Mono', monospace" font-size="10.2">000922(价格) × H00922(全收益) 244日实现分红点</text>
+  <text x="812" y="181" fill="#94a3b8" font-family="system-ui, 'PingFang SC', sans-serif" font-size="10.5">彻底消除 5–7 月密集除息造成的“假破位/假股息断崖”</text>
+
+  <rect x="800" y="204" width="318" height="106" rx="7" fill="#141d32" stroke="#1e293b"/>
+  <text x="812" y="223" fill="#f8fafc" font-family="system-ui, 'PingFang SC', sans-serif" font-size="11.8" font-weight="700">多维赔率与周期基本面排雷</text>
+  <text x="812" y="242" fill="#cbd5e1" font-family="system-ui, 'PingFang SC', sans-serif" font-size="11">• 红利股息率 - 10Y/30Y 国债收益率双利差走廊</text>
+  <text x="812" y="260" fill="#cbd5e1" font-family="system-ui, 'PingFang SC', sans-serif" font-size="11">• 16 稳健类(水电银行) vs 16 周期类(煤油)内部宽度劈叉</text>
+  <text x="812" y="278" fill="#cbd5e1" font-family="system-ui, 'PingFang SC', sans-serif" font-size="11">• 焦煤/焦炭/原油 (JM/J/SC) 期货破位高股息陷阱排雷</text>
+  <text x="812" y="296" fill="#cbd5e1" font-family="system-ui, 'PingFang SC', sans-serif" font-size="11">• 20 对 A+H 原价汇率折算溢价 &amp; 250D 全收益黄金坑</text>
+
+  <rect x="800" y="320" width="318" height="104" rx="7" fill="#102320" stroke="#10b981" stroke-width="1"/>
+  <text x="812" y="340" fill="#34d399" font-family="system-ui, 'PingFang SC', sans-serif" font-size="11.8" font-weight="700">5 条显式客观进退清单 (Rule Checklist)</text>
+  <text x="812" y="359" fill="#cbd5e1" font-family="'JetBrains Mono', monospace" font-size="10.2">R1 股息-30Y国债高赔率击球区   R2 黄金坑右侧抄底</text>
+  <text x="812" y="377" fill="#cbd5e1" font-family="'JetBrains Mono', monospace" font-size="10.2">R3 成交占比拥挤过热止盈       R4 波动飙升+RSI顶背离</text>
+  <text x="812" y="395" fill="#fbbf24" font-family="'JetBrains Mono', monospace" font-size="10.2">R5 煤油商品期货破位一票否决 (Value-Trap Guard)</text>
+</svg>

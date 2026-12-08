@@ -8,6 +8,7 @@ import numpy as np
 import pandas as pd
 
 from stock_monitor.data.calendar import align_series_causal
+from stock_monitor.data.continuity import scale_lagging_valuation_tail
 from stock_monitor.data.sqlite_store import SQLiteStore
 from stock_monitor.data.universe_store import UniverseStore
 from stock_monitor.domain.enums import AssetClass, ExchangeCalendar
@@ -34,16 +35,30 @@ class MarketDataProvider:
         self.universe = universe
         self.max_staleness_days = max_staleness_days
         self.as_of_ts: pd.Timestamp | None = pd.Timestamp(as_of_date) if as_of_date else None
+        self._resolved_sse_ceiling: pd.Timestamp | None = None
+
+    @property
+    def effective_as_of_ts(self) -> pd.Timestamp | None:
+        """Authoritative SSE session ceiling preventing post-midnight T+1 offshore/FX bars from leaking forward."""
+        if self.as_of_ts is not None:
+            return self.as_of_ts
+        if self._resolved_sse_ceiling is None:
+            anchor_dt = self.store.get_latest_sse_anchor_date()
+            if anchor_dt:
+                self._resolved_sse_ceiling = pd.Timestamp(anchor_dt)
+        return self._resolved_sse_ceiling
 
     def _clip_index(self, df: pd.DataFrame) -> pd.DataFrame:
-        if self.as_of_ts is None or df.empty:
+        ceil_ts = self.effective_as_of_ts
+        if ceil_ts is None or df.empty:
             return df
-        return df.loc[df.index <= self.as_of_ts]
+        return df.loc[df.index <= ceil_ts]
 
     def _clip_col(self, df: pd.DataFrame) -> pd.DataFrame:
-        if self.as_of_ts is None or df.empty:
+        ceil_ts = self.effective_as_of_ts
+        if ceil_ts is None or df.empty:
             return df
-        return df.loc[df["trade_date"] <= self.as_of_ts]
+        return df.loc[df["trade_date"] <= ceil_ts]
 
     def get_sse_dates(self) -> pd.DatetimeIndex:
         mb = self._clip_index(self.store.read_market_breadth())
@@ -92,10 +107,25 @@ class MarketDataProvider:
                             tail_tr["symbol"] = _TOTAL_RETURN_INDEX_MAP[symbol]
                             for px_col in ("open", "high", "low", "close"):
                                 tail_tr[px_col] = base_tr * (tail_p[px_col] / base_p)
+                            if "div_yield_ttm" in tr_indexed.columns and pd.notna(tr_indexed.loc[tr_last, "div_yield_ttm"]):
+                                base_dy = float(tr_indexed.loc[tr_last, "div_yield_ttm"])
+                                tail_tr["div_yield_ttm"] = base_dy * (base_p / tail_p["close"].replace(0.0, np.nan))
+                            if "pe_ttm" in tr_indexed.columns and pd.notna(tr_indexed.loc[tr_last, "pe_ttm"]):
+                                base_pe = float(tr_indexed.loc[tr_last, "pe_ttm"])
+                                tail_tr["pe_ttm"] = base_pe * (tail_p["close"] / base_p)
                             tr_indexed = pd.concat([tr_indexed, tail_tr]).sort_index()
                     for col in ("amount", "pe_ttm", "div_yield_ttm", "ma20_breadth_pct", "ma60_breadth_pct"):
                         if col in p_indexed.columns and (col not in tr_indexed.columns or tr_indexed[col].isna().all()):
                             tr_indexed[col] = p_indexed[col].reindex(tr_indexed.index)
+                    tr_dts = tr_indexed.index.strftime("%Y-%m-%d")
+                    for v_col, inv in (("div_yield_ttm", True), ("pe_ttm", False)):
+                        if v_col in tr_indexed.columns and tr_indexed[v_col].notna().any() and tr_indexed[v_col].isna().any():
+                            p_src = p_indexed[v_col] if (v_col in p_indexed.columns) else None
+                            p_src_str = pd.Series(p_src.to_numpy(), index=p_indexed.index.strftime("%Y-%m-%d")) if p_src is not None else None
+                            tr_src_str = pd.Series(tr_indexed[v_col].to_numpy(), index=tr_dts)
+                            scaled = scale_lagging_valuation_tail(tr_dts, tr_indexed["close"], tr_src_str, p_src_str, inverse_price=inv)
+                            if scaled is not None:
+                                tr_indexed[v_col] = scaled
                 return tr_indexed
 
         if not idx_df.empty and (spec is None or spec.asset_class != AssetClass.SECTOR_BASKET or not spec.members):

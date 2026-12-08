@@ -1,0 +1,114 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 430" width="1160" height="430" role="img" aria-label="Zero-Cliff Data Continuity and Multi-Calendar Causal Alignment Pipeline">
+  <defs>
+    <linearGradient id="bgPipe" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#070c17"/>
+      <stop offset="100%" stop-color="#0c1527"/>
+    </linearGradient>
+    <marker id="arrG" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#10b981"/>
+    </marker>
+    <marker id="arrC" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#38bdf8"/>
+    </marker>
+  </defs>
+
+  <rect x="2" y="2" width="1156" height="426" rx="16" fill="url(#bgPipe)" stroke="#1e293b" stroke-width="1.5"/>
+
+  <text x="32" y="38" fill="#f8fafc" font-family="system-ui, -apple-system, 'PingFang SC', 'Segoe UI', sans-serif" font-size="18.5" font-weight="700">零断层数据连续性引擎与跨时区因果对齐流水线 (Zero-Cliff Data Continuity &amp; Causal Pipeline)</text>
+  <text x="32" y="59" fill="#94a3b8" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="12.5">从框架底层根治 T+0 行情与 T+1 估值/两融/结算滞后引发的“断崖跳变”、“增量窗口覆盖”与“跨日未来函数泄露”</text>
+  <line x1="28" y1="73" x2="1132" y2="73" stroke="#1e293b" stroke-width="1"/>
+
+  <!-- STAGE 1: Heterogeneous Clocks -->
+  <rect x="28" y="92" width="256" height="310" rx="11" fill="#0f172a" stroke="#334155" stroke-width="1.2"/>
+  <text x="44" y="116" fill="#38bdf8" font-family="'JetBrains Mono', monospace" font-size="11.5" font-weight="700">STAGE 1 · 异构时点原始流</text>
+
+  <rect x="42" y="130" width="228" height="74" rx="7" fill="#131e33" stroke="#1e3a5f"/>
+  <text x="54" y="149" fill="#38bdf8" font-family="system-ui, 'PingFang SC', sans-serif" font-size="12" font-weight="700">T+0 实时盘口 (15:00 CST)</text>
+  <text x="54" y="167" fill="#cbd5e1" font-family="'JetBrains Mono', monospace" font-size="10.2">• 全A 5,200+ 活跃股票快照</text>
+  <text x="54" y="183" fill="#94a3b8" font-family="'JetBrains Mono', monospace" font-size="10.2">• 宽基/行业K线 · 期指/ETF期权链</text>
+
+  <rect x="42" y="216" width="228" height="82" rx="7" fill="#131e33" stroke="#4c1d95"/>
+  <text x="54" y="235" fill="#c4b5fd" font-family="system-ui, 'PingFang SC', sans-serif" font-size="12" font-weight="700">T+1 晚间/次晨结算源</text>
+  <text x="54" y="253" fill="#cbd5e1" font-family="'JetBrains Mono', monospace" font-size="10.2">• 中证官方 PE_TTM &amp; H00922全收益</text>
+  <text x="54" y="269" fill="#cbd5e1" font-family="'JetBrains Mono', monospace" font-size="10.2">• 交易所两融 (T+1 08:45 CST)</text>
+  <text x="54" y="285" fill="#94a3b8" font-family="'JetBrains Mono', monospace" font-size="10.2">• 中金所 IO/MO 结算单 &amp; 席位XML</text>
+
+  <rect x="42" y="310" width="228" height="76" rx="7" fill="#131e33" stroke="#78350f"/>
+  <text x="54" y="329" fill="#fbbf24" font-family="system-ui, 'PingFang SC', sans-serif" font-size="12" font-weight="700">跨时区离岸源 (UTC / 24h)</text>
+  <text x="54" y="347" fill="#cbd5e1" font-family="'JetBrains Mono', monospace" font-size="10.2">• 美股 SOXX/QQQ/US10Y (21:00 UTC)</text>
+  <text x="54" y="363" fill="#94a3b8" font-family="'JetBrains Mono', monospace" font-size="10.2">• 港股 HSTECH · 夜盘 A50 / CNH</text>
+
+  <!-- Arrow S1 -> S2 -->
+  <line x1="284" y1="247" x2="314" y2="247" stroke="#38bdf8" stroke-width="2" marker-end="url(#arrC)"/>
+
+  <!-- STAGE 2: DataContinuityEngine -->
+  <rect x="318" y="92" width="320" height="310" rx="11" fill="#0d1d24" stroke="#10b981" stroke-width="1.4"/>
+  <text x="334" y="116" fill="#34d399" font-family="'JetBrains Mono', monospace" font-size="11.5" font-weight="700">STAGE 2 · DataContinuityEngine</text>
+
+  <rect x="332" y="130" width="292" height="62" rx="7" fill="#112830" stroke="#1e3a3a"/>
+  <text x="344" y="148" fill="#f8fafc" font-family="system-ui, 'PingFang SC', sans-serif" font-size="11.8" font-weight="700">① 滞后估值因果价格比缩放 (0魔法数)</text>
+  <text x="344" y="166" fill="#34d399" font-family="'JetBrains Mono', monospace" font-size="10.3">DivYield(t) = DY(t*) × Close(t*) / Close(t)</text>
+  <text x="344" y="181" fill="#94a3b8" font-family="'JetBrains Mono', monospace" font-size="10">PE / FloatMV(t) = V(t*) × Close(t) / Close(t*)</text>
+
+  <rect x="332" y="200" width="292" height="58" rx="7" fill="#112830" stroke="#1e3a3a"/>
+  <text x="344" y="218" fill="#f8fafc" font-family="system-ui, 'PingFang SC', sans-serif" font-size="11.8" font-weight="700">② 增量窗口缝合 &amp; 北交所别名去重</text>
+  <text x="344" y="235" fill="#cbd5e1" font-family="'JetBrains Mono', monospace" font-size="10.2">• SQLite 锚点缝合首日 prev_close 与 adj_factor</text>
+  <text x="344" y="249" fill="#94a3b8" font-family="'JetBrains Mono', monospace" font-size="10.2">• 合并北证 43/83/87→920 重复代码 (口径恒一)</text>
+
+  <rect x="332" y="266" width="292" height="58" rx="7" fill="#112830" stroke="#1e3a3a"/>
+  <text x="344" y="284" fill="#f8fafc" font-family="system-ui, 'PingFang SC', sans-serif" font-size="11.8" font-weight="700">③ 经验贝叶斯宽度收缩 &amp; O(1) 涨停溢价</text>
+  <text x="344" y="301" fill="#cbd5e1" font-family="'JetBrains Mono', monospace" font-size="10.2">• 全A涨跌方向约束 120股样本 NH-NL 增量噪声</text>
+  <text x="344" y="315" fill="#94a3b8" font-family="'JetBrains Mono', monospace" font-size="10.2">• T-1 涨停名录直算次日溢价率 (&lt;1ms 零额外请求)</text>
+
+  <rect x="332" y="332" width="292" height="54" rx="7" fill="#112830" stroke="#1e3a3a"/>
+  <text x="344" y="350" fill="#f8fafc" font-family="system-ui, 'PingFang SC', sans-serif" font-size="11.8" font-weight="700">④ 期权同源锁定 (IO/MO &amp; 4月全链 588000)</text>
+  <text x="344" y="368" fill="#94a3b8" font-family="'JetBrains Mono', monospace" font-size="10.2">已结算中金所 IO 不被 ETF 当月 PCR 覆盖；自动补齐缺日</text>
+
+  <!-- Arrow S2 -> S3 -->
+  <line x1="638" y1="247" x2="668" y2="247" stroke="#10b981" stroke-width="2" marker-end="url(#arrG)"/>
+
+  <!-- STAGE 3: Non-Destructive SQLite WAL -->
+  <rect x="672" y="92" width="236" height="310" rx="11" fill="#0f172a" stroke="#38bdf8" stroke-width="1.3"/>
+  <text x="688" y="116" fill="#38bdf8" font-family="'JetBrains Mono', monospace" font-size="11.5" font-weight="700">STAGE 3 · 非破坏性落库</text>
+
+  <rect x="686" y="132" width="208" height="84" rx="7" fill="#131e33" stroke="#1e293b"/>
+  <text x="698" y="151" fill="#f8fafc" font-family="system-ui, 'PingFang SC', sans-serif" font-size="11.8" font-weight="700">ON CONFLICT COALESCE</text>
+  <text x="698" y="169" fill="#38bdf8" font-family="'JetBrains Mono', monospace" font-size="10">COALESCE(excluded.c, db.c)</text>
+  <text x="698" y="186" fill="#94a3b8" font-family="system-ui, 'PingFang SC', sans-serif" font-size="10.5">任何增量同步的 NULL/超时</text>
+  <text x="698" y="202" fill="#94a3b8" font-family="system-ui, 'PingFang SC', sans-serif" font-size="10.5">绝不擦除已入库权威观测值</text>
+
+  <rect x="686" y="226" width="208" height="84" rx="7" fill="#131e33" stroke="#1e293b"/>
+  <text x="698" y="245" fill="#f8fafc" font-family="system-ui, 'PingFang SC', sans-serif" font-size="11.8" font-weight="700">数据源保真度单调锁</text>
+  <text x="698" y="264" fill="#10b981" font-family="'JetBrains Mono', monospace" font-size="10.2">Rank 3: full_all_a (5200股)</text>
+  <text x="698" y="280" fill="#38bdf8" font-family="'JetBrains Mono', monospace" font-size="10.2">Rank 2: live_all_a (实时全A)</text>
+  <text x="698" y="296" fill="#94a3b8" font-family="'JetBrains Mono', monospace" font-size="10.2">Rank 1: stratified_120</text>
+
+  <rect x="686" y="320" width="208" height="66" rx="7" fill="#131e33" stroke="#1e293b"/>
+  <text x="698" y="339" fill="#f8fafc" font-family="system-ui, 'PingFang SC', sans-serif" font-size="11.8" font-weight="700">实盘 / 演示库物理隔离</text>
+  <text x="698" y="357" fill="#94a3b8" font-family="'JetBrains Mono', monospace" font-size="10">stock_monitor.db vs</text>
+  <text x="698" y="372" fill="#94a3b8" font-family="'JetBrains Mono', monospace" font-size="10">stock_monitor_demo_*.db</text>
+
+  <!-- Arrow S3 -> S4 -->
+  <line x1="908" y1="247" x2="938" y2="247" stroke="#38bdf8" stroke-width="2" marker-end="url(#arrC)"/>
+
+  <!-- STAGE 4: Causal Provider Output -->
+  <rect x="942" y="92" width="190" height="310" rx="11" fill="#0f172a" stroke="#a78bfa" stroke-width="1.3"/>
+  <text x="956" y="116" fill="#c4b5fd" font-family="'JetBrains Mono', monospace" font-size="11.5" font-weight="700">STAGE 4 · 严格因果输出</text>
+
+  <rect x="954" y="132" width="166" height="82" rx="7" fill="#161b33" stroke="#312e81"/>
+  <text x="964" y="152" fill="#e2e8f0" font-family="system-ui, 'PingFang SC', sans-serif" font-size="11.5" font-weight="700">UTC 收盘时间轴对齐</text>
+  <text x="964" y="170" fill="#94a3b8" font-family="'JetBrains Mono', monospace" font-size="10">US(T-1 21:00Z)</text>
+  <text x="964" y="185" fill="#94a3b8" font-family="'JetBrains Mono', monospace" font-size="10">──▶ SSE(T 07:00Z)</text>
+  <text x="964" y="200" fill="#34d399" font-family="'JetBrains Mono', monospace" font-size="10">0 Lookahead Bias</text>
+
+  <rect x="954" y="226" width="166" height="78" rx="7" fill="#161b33" stroke="#312e81"/>
+  <text x="964" y="246" fill="#e2e8f0" font-family="system-ui, 'PingFang SC', sans-serif" font-size="11.5" font-weight="700">午夜跨日自动封顶</text>
+  <text x="964" y="264" fill="#fb7185" font-family="'JetBrains Mono', monospace" font-size="10">effective_as_of_ts</text>
+  <text x="964" y="280" fill="#94a3b8" font-family="system-ui, 'PingFang SC', sans-serif" font-size="10.2">自动截断 00:00 后离岸</text>
+  <text x="964" y="294" fill="#94a3b8" font-family="system-ui, 'PingFang SC', sans-serif" font-size="10.2">T+1 夜盘抢跑数据</text>
+
+  <rect x="954" y="316" width="166" height="70" rx="7" fill="#161b33" stroke="#312e81"/>
+  <text x="964" y="336" fill="#e2e8f0" font-family="system-ui, 'PingFang SC', sans-serif" font-size="11.5" font-weight="700">诚实缺失表达</text>
+  <text x="964" y="354" fill="#94a3b8" font-family="system-ui, 'PingFang SC', sans-serif" font-size="10.2">未观测期权/炸板显式</text>
+  <text x="964" y="369" fill="#38bdf8" font-family="'JetBrains Mono', monospace" font-size="10">NULL / WARMUP</text>
+</svg>

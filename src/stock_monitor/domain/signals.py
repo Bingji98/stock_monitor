@@ -114,7 +114,7 @@ class ScoreCard:
         }
 
 
-SNAPSHOT_SCHEMA_VERSION = 15
+SNAPSHOT_SCHEMA_VERSION = 16
 
 
 @dataclass(frozen=True)
@@ -172,6 +172,7 @@ def validate_snapshot_contract(
         "all_a_ma60_tn",
         "tmt_share_ma20_pct",
         "top5_conc_pct",
+        "mid10_50_conc_pct",
         "csi300_share_pct",
         "micro_cap_share_pct",
     ):

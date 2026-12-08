@@ -325,7 +325,7 @@ class LiveOptionsBackfillMixin:
                     if len(parts) < 47:
                         continue
                     adj_flag = parts[43].strip()
-                    if adj_flag and adj_flag != "M":
+                    if adj_flag not in {"", "M", "A", "B"}:
                         continue
                     try:
                         strike = float(parts[7])
@@ -453,7 +453,7 @@ class LiveOptionsBackfillMixin:
                         result_map[(und, dt_s)] = vals
 
         missing_588 = [d for d in dts[-220:] if d not in have_588]
-        if len(have_588) < 30 and missing_588:
+        if missing_588:
             df_588 = self._fetch_sse_588000_history(client, missing_588)
             if not df_588.empty:
                 for row in df_588.to_dict("records"):

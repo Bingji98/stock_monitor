@@ -28,6 +28,11 @@ from stock_monitor.data.calendar import (
     is_a_share_trading_session,
     latest_completed_trading_day,
 )
+from stock_monitor.data.continuity import (
+    compute_prev_limit_up_premium_from_roster,
+    scale_lagging_valuation_tail,
+    stitch_incremental_equity_prev_close,
+)
 from stock_monitor.data.sources.live_breadth_backfill import (
     LiveBreadthBackfillMixin,
     _BREADTH_SAMPLE_TICKERS,
@@ -100,9 +105,10 @@ class LiveMarketSource(
             f"?indexCode={index_code}&startDate={start_ymd}&endDate={end_ymd}"
         )
         try:
-            rj = self._get_with_retry(client, url, retries=2).json()
+            rj = self._get_with_retry(client, url, retries=3).json()
             rows = rj.get("data") or []
-        except Exception:
+        except Exception as exc:
+            logger.warning("CSIndex perf fetch failed for %s (%s..%s): %s", index_code, start_ymd, end_ymd, exc)
             return pd.DataFrame()
         if not rows:
             return pd.DataFrame()
@@ -126,8 +132,8 @@ class LiveMarketSource(
     def _fetch_official_valuations(self, client: httpx.Client, latest_date: str, lmt: int) -> dict[str, pd.DataFrame]:
         """Fetch official daily PE_TTM (000985, 000300, 000922) and exact realized DivYield_TTM (H00922/000922)."""
         end_dt = date.fromisoformat(latest_date[:10])
-        # Always pull >= 400 calendar days even on incremental sync so 244-session trailing dividend sum is exact
-        cal_days = max(430, int(max(lmt, self.lookback_bars) * 1.65) + 390)
+        # Pull lmt + ~265 trading sessions (~420 cal days) so 244-session trailing dividend sum is exact without 5Y payload timeouts
+        cal_days = max(430, int(lmt * 1.65) + 420)
         start_ymd = (end_dt - timedelta(days=cal_days)).strftime("%Y%m%d")
         end_ymd = end_dt.strftime("%Y%m%d")
         pe_start_ymd = (end_dt - timedelta(days=max(90, int(lmt * 1.65) + 15))).strftime("%Y%m%d")
@@ -237,7 +243,7 @@ class LiveMarketSource(
             return df
         return df.iloc[-(lmt or self.lookback_bars) :].reset_index(drop=True)
 
-    def _fetch_etf_float_mv(self, client: httpx.Client, qq_code: str, fallback_mv: float = 3.95e10) -> float:
+    def _fetch_etf_float_mv(self, client: httpx.Client, qq_code: str, fallback_mv: float | None = None) -> float | None:
         """Fetch live ETF circulating market value (RMB) from Tencent `qt.gtimg.cn` field 44 (in 100M RMB)."""
         try:
             txt = self._get_with_retry(client, f"https://qt.gtimg.cn/q={qq_code}", retries=2).text
@@ -318,6 +324,15 @@ class LiveMarketSource(
 
             sse_dates = list(tot_amt_s.index)
             latest_date = sse_dates[-1] if sse_dates else datetime.now().strftime("%Y-%m-%d")
+            prev_session_dt = sse_dates[-2] if len(sse_dates) >= 2 else None
+
+            prev_zt_dt, prev_zt_codes = store.read_prev_limit_up_roster(latest_date)
+            if prev_zt_codes and (prev_session_dt is None or prev_zt_dt == prev_session_dt):
+                live_prem = compute_prev_limit_up_premium_from_roster(snap_a, prev_zt_codes)
+                if live_prem is not None:
+                    live_metrics["prev_limit_up_prem_pct"] = live_prem
+            if not snap_a.empty:
+                store.upsert_limit_up_roster(latest_date, live_metrics.get("zt_codes") or [])
 
             # 2b. Official CSIndex daily PE_TTM (000985, 000300, 000922) & exact TTM Dividend Yield (H00922/000922)
             csi_vals = self._fetch_official_valuations(client, latest_date, lmt=lmt)
@@ -325,13 +340,33 @@ class LiveMarketSource(
                 live_metrics["cons_count_series"] = csi_vals["000985.CSI"]["cons_count"]
 
             idx_frames: list[pd.DataFrame] = []
-            live_all_a_pe = live_metrics.get("median_pe", 16.5)
-            live_div_dy = live_metrics.get("div_yield_est", 4.45)
+            live_all_a_pe = live_metrics.get("median_pe")
             ex_idx_counts: dict[str, int] = {}
-            if fast_incremental:
-                ex_idx_df = store.read_index_bars(list(_INDEX_QQ_CODES.keys()))
-                if not ex_idx_df.empty:
-                    ex_idx_counts = ex_idx_df["symbol"].value_counts().to_dict()
+            ex_idx_df = store.read_index_bars(list(_INDEX_QQ_CODES.keys()) + ["H00922.CSI"])
+            if not ex_idx_df.empty:
+                ex_idx_counts = ex_idx_df["symbol"].value_counts().to_dict()
+
+            def _stored_idx_series(sym_key: str, col_name: str) -> tuple[pd.Series, dict[str, float]]:
+                if ex_idx_df.empty or col_name not in ex_idx_df.columns:
+                    return pd.Series(dtype=float), {}
+                pref_syms = ["H00922.CSI", "000922.CSI"] if (sym_key == "000922.CSI" and col_name == "div_yield_ttm") else [sym_key]
+                merged = pd.Series(dtype=float)
+                px_map: dict[str, float] = {}
+                for p_sym in pref_syms:
+                    sub = ex_idx_df[ex_idx_df["symbol"] == p_sym]
+                    if sub.empty:
+                        continue
+                    sub_dt = sub.assign(_dt=pd.to_datetime(sub["trade_date"]).dt.strftime("%Y-%m-%d")).drop_duplicates("_dt", keep="last").set_index("_dt")
+                    if p_sym == sym_key and "close" in sub_dt.columns:
+                        px_map = sub_dt["close"].astype(float).dropna().to_dict()
+                    s_cur = pd.to_numeric(sub_dt[col_name], errors="coerce").dropna()
+                    merged = s_cur if merged.empty else merged.combine_first(s_cur)
+                if not px_map:
+                    sub0 = ex_idx_df[ex_idx_df["symbol"] == sym_key]
+                    if not sub0.empty:
+                        px_map = sub0.assign(_dt=pd.to_datetime(sub0["trade_date"]).dt.strftime("%Y-%m-%d")).drop_duplicates("_dt", keep="last").set_index("_dt")["close"].astype(float).dropna().to_dict()
+                return merged.sort_index(), px_map
+
             for sym, qq_code in _INDEX_QQ_CODES.items():
                 sym_idx_lmt = (
                     self.lookback_bars
@@ -353,18 +388,29 @@ class LiveMarketSource(
                     continue
                 last_c = max(float(kdf["close"].iloc[-1]), 1e-6)
                 v_df = csi_vals.get(sym)
-                if v_df is not None and "pe_ttm" in v_df.columns and v_df["pe_ttm"].notna().any():
-                    pe_col: Any = v_df["pe_ttm"].reindex(kdf["trade_date"]).ffill().to_numpy()
-                elif sym in {"000985.CSI", "000300.SH"}:
-                    pe_col = (live_all_a_pe * (kdf["close"] / last_c)).to_numpy()
+                fresh_pe = v_df["pe_ttm"] if (v_df is not None and "pe_ttm" in v_df.columns) else None
+                st_pe, px_map_sym = _stored_idx_series(sym, "pe_ttm")
+                pe_arr = (
+                    scale_lagging_valuation_tail(
+                        kdf["trade_date"], kdf["close"], fresh_pe, st_pe, inverse_price=False, stored_close_by_date=px_map_sym
+                    )
+                    if sym in {"000985.CSI", "000300.SH", "000922.CSI"}
+                    else None
+                )
+                if pe_arr is not None:
+                    pe_col: Any = pe_arr
+                elif sym in {"000985.CSI", "000300.SH"} and live_all_a_pe is not None:
+                    pe_col = (float(live_all_a_pe) * (kdf["close"] / last_c)).to_numpy()
                 else:
                     pe_col = np.nan
 
                 if sym == "000922.CSI":
-                    if v_df is not None and "div_yield_ttm" in v_df.columns and v_df["div_yield_ttm"].notna().any():
-                        dy_col: Any = v_df["div_yield_ttm"].reindex(kdf["trade_date"]).ffill().to_numpy()
-                    else:
-                        dy_col = (live_div_dy * (last_c / kdf["close"].replace(0.0, np.nan))).to_numpy()
+                    fresh_dy = v_df["div_yield_ttm"] if (v_df is not None and "div_yield_ttm" in v_df.columns) else None
+                    st_dy, px_map_div = _stored_idx_series("000922.CSI", "div_yield_ttm")
+                    dy_arr = scale_lagging_valuation_tail(
+                        kdf["trade_date"], kdf["close"], fresh_dy, st_dy, inverse_price=True, stored_close_by_date=px_map_div
+                    )
+                    dy_col: Any = dy_arr if dy_arr is not None else np.nan
                 else:
                     dy_col = np.nan
                 amt_col = (
@@ -373,9 +419,17 @@ class LiveMarketSource(
                     else kdf["amount"].fillna(0.0).to_numpy()
                 )
                 c_s = kdf["close"]
+                st_mv, px_map_mv = _stored_idx_series(sym, "free_float_mv")
+                st_mv = st_mv[st_mv > 0.0]
                 if sym in {"513180.SH", "511090.SH"}:
                     etf_mv = self._fetch_etf_float_mv(client, qq_code)
-                    mv_col: Any = (etf_mv * (c_s / last_c)).to_numpy()
+                    if etf_mv is not None:
+                        mv_col: Any = (etf_mv * (c_s / last_c)).to_numpy()
+                    else:
+                        mv_scaled = scale_lagging_valuation_tail(
+                            kdf["trade_date"], c_s, None, st_mv, inverse_price=False, stored_close_by_date=px_map_mv
+                        )
+                        mv_col = mv_scaled if mv_scaled is not None else (float(amt_col[-1]) * 18.0 * (c_s / last_c)).to_numpy()
                     if sym == "513180.SH":
                         hk_b20, hk_b60 = self._compute_hk_tech_breadth(client, list(kdf["trade_date"]), lmt=sym_idx_lmt)
                         b20_col: Any = hk_b20.reindex(kdf["trade_date"]).to_numpy() if not hk_b20.empty else np.nan
@@ -384,8 +438,14 @@ class LiveMarketSource(
                         b20_col = np.nan
                         b60_col = np.nan
                 else:
-                    live_idx_mv = float(sum(live_metrics.get("mv_by_code", {}).values()) or 5.5e13)
-                    mv_col = (live_idx_mv * (c_s / last_c)).to_numpy()
+                    obs_mv_sum = float(sum(live_metrics.get("mv_by_code", {}).values()))
+                    if obs_mv_sum > 0.0:
+                        mv_col = (obs_mv_sum * (c_s / last_c)).to_numpy()
+                    else:
+                        mv_scaled = scale_lagging_valuation_tail(
+                            kdf["trade_date"], c_s, None, st_mv, inverse_price=False, stored_close_by_date=px_map_mv
+                        )
+                        mv_col = mv_scaled if mv_scaled is not None else np.zeros(len(c_s), dtype=float)
                     b20_col = np.nan
                     b60_col = np.nan
                 idx_frames.append(
@@ -410,6 +470,7 @@ class LiveMarketSource(
                     tr_v = csi_vals["H00922.CSI"].reindex(kdf["trade_date"]).dropna(subset=["close"])
                     if not tr_v.empty:
                         tr_c = tr_v["close"]
+                        mv_by_dt = pd.Series(mv_col, index=kdf["trade_date"].astype(str))
                         idx_frames.append(
                             pd.DataFrame(
                                 {
@@ -422,7 +483,7 @@ class LiveMarketSource(
                                     "amount": tr_v["amount"].fillna(pd.Series(amt_col, index=kdf["trade_date"])).fillna(0.0).to_numpy(),
                                     "pe_ttm": tr_v["pe_ttm"].to_numpy(),
                                     "div_yield_ttm": tr_v["div_yield_ttm"].to_numpy(),
-                                    "free_float_mv": tot_amt_s.reindex(tr_v.index).fillna(1.5e12).to_numpy() * 38.0,
+                                    "free_float_mv": mv_by_dt.reindex(tr_v.index.astype(str)).ffill().fillna(0.0).to_numpy(),
                                     "ma20_breadth_pct": np.nan,
                                     "ma60_breadth_pct": np.nan,
                                 }
@@ -447,14 +508,24 @@ class LiveMarketSource(
 
             mv_lookup = live_metrics.get("mv_by_code", {})
             st_codes = live_metrics.get("st_codes", set())
+            min_eq_win_dt = (
+                (date.fromisoformat(latest_date[:10]) - timedelta(days=int(lmt * 2.5) + 30)).isoformat()
+                if fast_incremental
+                else None
+            )
+            eq_counts, eq_closes_map, eq_prevs_map = (
+                store.get_equity_continuity_context(min_date_for_window=min_eq_win_dt)
+                if fast_incremental
+                else ({}, {}, {})
+            )
 
             def _pull_equity(sym: str) -> pd.DataFrame:
                 qq = _ticker_to_qq_code(sym)
-                sym_lmt = (
-                    self.lookback_bars
-                    if (fast_incremental and cached_adj_map and sym not in cached_adj_map)
-                    else lmt
+                needs_full_warmup = fast_incremental and (
+                    (bool(cached_adj_map) and sym not in cached_adj_map)
+                    or (bool(eq_counts) and eq_counts.get(sym, 0) < 260)
                 )
+                sym_lmt = self.lookback_bars if needs_full_warmup else lmt
                 raw_k = self._fetch_qq_kline(client, qq, fqt="", lmt=sym_lmt)
                 if raw_k.empty:
                     return pd.DataFrame()
@@ -494,9 +565,11 @@ class LiveMarketSource(
                 last_px = max(float(raw_k["close"].iloc[-1]), 1e-6)
                 last_sf = max(float(sf[-1]) if len(sf) > 0 else 1.0, 1e-6)
                 mv_series = cur_mv * (raw_k["close"].to_numpy(dtype=float) * sf) / (last_px * last_sf)
-                prev_c = raw_k["close"].shift(1).copy()
-                if not prev_c.empty:
-                    prev_c.iloc[0] = float(raw_k["open"].iloc[0])
+                prev_c = stitch_incremental_equity_prev_close(
+                    raw_k,
+                    stored_close_by_date=eq_closes_map.get(sym),
+                    stored_prev_close_by_date=eq_prevs_map.get(sym),
+                )
                 return pd.DataFrame(
                     {
                         "symbol": sym,

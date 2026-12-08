@@ -1,121 +1,144 @@
-# A-Share Live Quant Regime & Barbell Rotation Cockpit (`stock_monitor`)
+<div align="center">
 
-**Language / 语言**: [简体中文](README.md) | **English**
+# `stock_monitor` · A-Share Live Quant Regime & Barbell Rotation Cockpit
 
----
+**Local-First Zero-Key Multi-Asset Quant Observatory · Zero-Cliff Data Continuity Engine · 6 Modules / 51 Institutional Indicators & Rules**
 
-`stock_monitor` is an extensible, local-first quantitative signal, rule-trigger, and liquidity observatory for China A-shares. Built around an objective **Tech-vs-Dividend Barbell Observatory** (**Dual-Layer Broad Tech Offense [Official Broad Indices `000993/000994/399808/513180` × 7 Zero-Overlap Rotation Tracks] × CSI Dividend Defense [`000922` Price / `H00922` Total-Return Separation]**), it synchronizes real-time multi-asset China market feeds and computes **51 cataloged items across 6 modules (44 core indicators + 5 Dividend checklist rules + 2 synthesis pipelines)** with zero subjective portfolio weight prescriptions.
+[![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-38bdf8?style=flat-square&logo=python&logoColor=white)](pyproject.toml)
+[![Zero API Keys](https://img.shields.io/badge/Data_Feeds-100%25_Zero_Key_Live-10b981?style=flat-square)](#2-framework-engineering-advantages-zero-cliff-continuity--causal-storage)
+[![Storage](https://img.shields.io/badge/Storage-SQLite_WAL_Non--Destructive-a78bfa?style=flat-square)](src/stock_monitor/data/sqlite_store.py)
+[![Frontend](https://img.shields.io/badge/Frontend-Zero--Dep_60fps_SVG-f59e0b?style=flat-square)](src/stock_monitor/web/static/js/chart_engine.js)
+[![Schema v16](https://img.shields.io/badge/Snapshot_Schema-v16-fb7185?style=flat-square)](src/stock_monitor/domain/signals.py)
+[![Coverage >=85%](https://img.shields.io/badge/Line_Coverage-91%25%2B_(Gate_%E2%89%A585%25)-22c55e?style=flat-square)](scripts/check_coverage.py)
 
----
+**Language / 语言**: [简体中文](README.md) · **English** &nbsp;|&nbsp;
+[Quant Matrix](#1-design-philosophy--barbell-observatory-overview) · [Framework Edge](#2-framework-engineering-advantages-zero-cliff-continuity--causal-storage) · [Indicator Edge](#3-quantitative-indicator-advantages-institutional-fixes-for-retail-blind-spots) · [Architecture & Boundaries](#4-six-layer-clean-architecture--module-boundary-contracts) · [6-Module Catalog](#5-the-6-quantitative-modules--hero--matrix-topology) · [Quick Start](#6-quick-start--cli-playbook)
 
-## Key Capabilities
-
-1. **Zero-Key Multi-Source Real-Time Sync (Point-in-Time Causal & Split-Adjusted)**
-   - Concurrently ingests **official CSIndex `perf/index-perf` feeds** (`000985` CSI All-Share, `000922` CSI Dividend Price, `H00922` CSI Dividend Total Return, and mutually exclusive `000993 + 000994` TMT indices), **Tencent batch quotes, Broad ETF circulating shares & `qfq`/`hfq` K-lines** (~5,200+ active A-shares), **Sina dated CFFEX & `01/05/09` commodity contracts + SSE ETF Options**, **official CFFEX daily CSV + Top-20 member XML (including `MO` CSI 1000 Options)**, and **EastMoney Treasury yields & margin net buy**.
-2. **6 Modules, 46 Quantitative Indicator Groups (44 Core Indicators + 2 Synthesis Models, Zero Fake Backfills)**
-   - Spans broad market valuation & microstructure (including full 5,200+ A-share historical breadth/concentration backfill & empirical U-curve intraday full-day turnover projection), options volatility surfaces / VRP / futures smart money, hard-tech crowding & JdK Relative Rotation Graphs (`RRG`), explicit 5-rule CSI Dividend checklists, Barbell return scissors & exact Euler covariance risk contribution (`w_i (Σw)_i / (w^T Σ w)`), plus 3-level stock resonance & `qfq`-anchored RMB `2×ATR` volatility references. Unobserved historical option/limit-up metrics are stored explicitly as `NULL` rather than synthetic formulas.
-3. **Physical Live/Demo SQLite Isolation & Safe Slice Sync**
-   - **Physical Scenario Isolation**: Offline stress-test scenarios write exclusively to isolated `stock_monitor_demo_<scenario>.db` files, never mutating live `stock_monitor.db` tables.
-   - **Strict Incremental Slice Writes**: Incremental sync reads warmup history for rolling windows while writing strictly within fetched `target_dates` and preserving previously recorded live cross-sectional observations.
-   - **Intraday Anti-Burst TTL (`30s`) & Off-Hours Instant Load**: Serves cached snapshots in `< 30ms` within 30s intraday or post-close, with manual **`↻ Sync Live Data`** override (`POST /api/v1/sync`).
-4. **Unified Modular Chart Engine, Hero/Matrix Deduplication & Canonical Unit Registry**
-   - The **6 Top Hero Charts** (**All-A Turnover & 5D/20D/60D MAs**, **Tech (TMT) Share Corridor + 20D/60D MAs**, **All-A Pareto Top 1%/5%/10% & Bottom 50% Siphon + 40D Pairwise Corr**, **All-A Cap-Tier [300(50)/500/1000/Micro] & ChiNext/STAR50/BSE50 Destination**, **JdK RRG 4-Quadrant Graph + 20D Sharpe**, and **Multi-Horizon 20D/60D/A-Tech Scissors**) absorb all curves from overlapping small cards, leaving **39 orthogonal detail indicator cards** in the bottom matrix (while keeping all 44 core indicators active in backend scoring and `/guide`). Every chart supports **additive/subtractive multi-curve toggling**, **2D curve-snapping hover tooltips (`%` + `RMB` volume)**, and **one-click `⛶ Zoom` + `⤢ Fullscreen (F)`**.
-   - `domain/unit_registry.py` enforces exact bilingual physical units (`USD / 美元`, `RMB/t / 元/吨`, `RMB/bbl / 元/桶`, `RMB / 元`, `x / 倍`, `pp`, `%/100M / %/亿`), while `domain/constituent_panels.py` provides stratified statistically significant constituent panels (120-stock All-A breadth, 4×16=64 TMT breadth, 16+16=32 Dividend Stable/Cyclical breadth, 20-stock HK Tech breadth, 20-pair A+H `HSAHP`, 8 Broad ETFs).
-   - Full **`中文 | EN`** switcher, historical trading-date replay selector, and **`7D / 30D / 90D / 180D / 1Y / 3Y`** lookback window selector.
+</div>
 
 ---
 
-## Overview of the 6 Quantitative Modules
+## 1. Design Philosophy & Barbell Observatory Overview
 
-| Module | IDs | Core Quantitative Dimensions |
+`stock_monitor` is an extensible, local-first quantitative signal, microstructure liquidity, and style-rotation observatory for China A-shares. It is structured around an objective **Dual-Layer Broad Tech Offense (`4 Official Survivorship-Bias-Free Broad Indices × 7 Zero-Overlap Hard-Tech Tracks`) × Total-Return CSI Dividend Defense (`000922` Price vs `H00922` Total-Return Separation)** Barbell framework:
+
+- **Purely Objective Signals & Rule Triggers (Zero Prescriptive Portfolio Weights)**: Every metric is normalized into a standardized reading carrying `raw_value`, canonical physical unit (`domain/unit_registry.py`), causal rolling 3-year percentile (`0–100%`), robust `Z-Score`, 5D/20D marginal deltas, and a 5-state signal (`BULLISH_ENTRY` / `NEUTRAL_HOLD` / `WARNING` / `BEARISH_EXIT` / `WARMUP`).
+- **Zero-Duplication Hero / Matrix Topology**: **6 Top Interactive Hero Observatories** consolidate macro liquidity, the TMT corridor, 100%-partition Pareto turnover structure, cap-tier destination shares, 2D `JdK RRG` rotation, and multi-horizon return scissors — leaving **39 orthogonal detail indicator cards** + an explicit **5-Rule Dividend Entry/Exit Checklist** below.
+
+<p align="center">
+  <img src="docs/assets/barbell-quant-edge.svg" alt="Barbell Quantitative Indicator Matrix and 100%-Partition Liquidity Observatory" width="100%"/>
+</p>
+
+---
+
+## 2. Framework Engineering Advantages: Zero-Cliff Continuity & Causal Storage
+
+Most ad-hoc quant dashboards suffer severe production artifacts when stitching **`T+0` real-time quotes** against **`T+1` evening/morning-settled valuations, margin balances, and exchange derivatives CSVs** — producing fake end-of-series cliffs, clobbered SQLite columns on partial timeouts, and cross-timezone lookahead leaks. `stock_monitor` solves this structurally through a dedicated **`DataContinuityEngine` (`data/continuity.py`)** paired with a **Non-Destructive SQLite WAL Upsert Engine**:
+
+<p align="center">
+  <img src="docs/assets/zero-cliff-continuity.svg" alt="Zero-Cliff Data Continuity Engine and Multi-Calendar Causal Alignment Pipeline" width="100%"/>
+</p>
+
+| Engineering Dimension | Typical Quant Script / Dashboard Failure | `stock_monitor` Framework-Level Solution |
 | :--- | :--- | :--- |
-| **1. Broad Market & Breadth** | `M1.01 – M1.12` | All-A Equity Risk Premium (`ERP`), limit-lock-adjusted turnover `Log-TRIN` & 10D geometric mean, `MA20/60/200` breadth matrix, size-normalized `McClellan` Oscillator & Summation Index (`MSI`), `Zweig` Breadth Thrust (`ZBT`), `60D/250D NH-NL%`, free-float turnover & `Amihud ILLIQ`, Top 5% turnover concentration & pairwise correlation, margin buy flow & broken limit-up heat, Huatai Vol/Turnover Bull-Bear ratio, All-A Margin Balance / Circulating Cap Ratio (`RZYEZB`, strictly `T+1` causal) & 5D net flow, **All-A Daily Turnover (Trillion RMB, with intraday U-curve full-day projection) & 5D/20D Volume Ratio** |
-| **2. Options & Futures Smart Money** | `M2.09 – M2.18` | **Streamlined 3-Card Index Futures Core** (`IH/IF/IC/IM` dividend-adjusted annualized basis, far-minus-front term slope `pp`, unified `OI × Price × Basis` resonance + Top-20 seat net short & `Vol/OI`) + **4-Pillar Options Suite** (`CSI 300 IO/510300` ATM iVIX / OI & Vol PCR / 25D Skew, `CSI 1000 MO` small-cap ATM IV / OI & Vol PCR / 25D Skew, **Option Volatility Risk Premium `VRP = IV - RV20`**, **Small-vs-Large Option IV Scissors & Skew Divergence `MO - IO`**) + **Cross-Asset & Offshore Guards** (`CSI 300 vs 30Y TL` double-kill guard, offshore `SGX A50 / HSTECH / USD-CNH` lead, `CN10Y - Causal US10Y` spread) |
-| **3. Dual-Layer Broad Tech & 7 Tracks** | `M3.17 – M3.25` | **Survivorship-Bias-Free Official Broad Tech Composite** (`45% 000993 InfoTech + 20% 000994 Comm + 20% 399808 New Energy + 15% 513180 HK Tech ETF`) + **7 Zero-Overlap Rotation Tracks** (Computing Infra / Domestic Sub / Semiconductor / AI Software / Robotics & EV / New Energy Tech / HK Hang Seng Tech, 60 A-shares w/ `15%` single-stock cap + 10-stock HK internal breadth): TMT & Broad-Tech turnover share (`>38.5%` TMT red line preserved), TMT & 7-track `MA20/MA60` breadth, separated `Broad Tech / Pure A-Share Tech / HK Tech` excess `RS` & `20D BIAS`, sign-safe right-skewed `RSRS` & `LLT`, 7-track `JdK RRG` & Leader Sharpe, `STAR 50` Option call skew, UTC-causal `US SOXX + US QQQ/NDX` + GFEX Silicon (`SI`), `20D` `VPC` & 7-track dispersion, **60-Stock Margin Crowding & Leverage-Chasing Divergence** |
-| **4. CSI Dividend Defense** | `M4.24 – M4.31` | CSI Dividend realized total-return yield (`H00922/000922`) minus `CN10Y / CN30Y` dual spreads, Dividend turnover share of All-A, `20D` realized vol spike & `RSI(14)` top divergence, internal `MA20` shrinkage & `Stable vs Cyclical` split, `JM/J/SC` coal & crude breakdown guard, dual-listed A/H premium index (`HSAHP`), seasonal dividend window, `250D` "Golden Pit" total-return drawdown & `60D` bond beta, plus an explicit **5-Rule Entry/Exit Checklist** |
-| **5. Tech-Dividend Scissors & Regime** | `M5.31 – M5.35` | `Official Broad Tech / Pure A-Share Tech - CSI Dividend (H00922 total-return)` 20D/60D scissors, TMT & Broad-Tech / Dividend turnover crowding ratio, 3-factor `IM/IH + 30Y TL` compass, 5-state objective regime & rule-trigger synthesizer (no prescriptive portfolio weights), and **1:1 Equal-Capital Euler Variance Share $(\sigma_T^2 + \rho\sigma_T\sigma_D) / (\sigma_T^2 + \sigma_D^2 + 2\rho\sigma_T\sigma_D)$** |
-| **6. Dynamic Sectors & Watchlist** | `M6.A – M6.B` | Zero-code runtime synthesis for custom thematic baskets (breadth, crowding, `RRG`, `RSRS`) and individual stock **3-Level Resonance (`Broad × Sector × Stock`)** + `qfq`-anchored RMB Wilder `2×ATR(14)` volatility references |
+| **Incremental Upsert Safety** | `INSERT OR REPLACE` deletes the entire row; if a lagging `T+1` endpoint (`PE_TTM`, `DivYield`, option Greeks, or CFFEX Top-20 seats) returns `NaN` or times out, previously persisted observations are wiped out. | **Atomic `ON CONFLICT DO UPDATE` + `COALESCE`**: Nullable enrichment columns update via `COALESCE(excluded.col, db.col)` inside SQLite, guaranteeing transient `NULL`s never erase stored authoritative data. |
+| **Source-Fidelity Monotonicity** | Fast sample-based incremental syncs overwrite historical rows computed across all `5,200+` A-shares. | **SQL-Level Fidelity Rank Guard**: Enforces `full_all_a [Rank 3] > live_all_a [Rank 2] > stratified_120 [Rank 1]` monotonically while still allowing `T+1` margin and ETF share-flow enrichments to merge non-destructively. |
+| **`T+0` Price vs `T+1` Valuation Lag** | Index closes update at `15:00 CST` while official fundamentals remain at `T-1`; falling back to static constants (`3.60%` yield or `16.5` PE) creates artificial cliff drops. | **Causal Price-Ratio Tail Scaling (Zero Magic Numbers)**: Automatically propagates `T+0` price moves from the latest valid anchor $t^*$ via $\text{DY}_t = \text{DY}_{t^*} \cdot (P_{t^*}/P_t)$ and $\text{PE}_t = \text{PE}_{t^*} \cdot (P_t/P_{t^*})$, converging seamlessly once `T+1` official settlement arrives. |
+| **Incremental Seam Stitching** | Short `lmt=5` K-line pulls overwrite bar-0 `prev_close` with `open`, while migrated Beijing Stock Exchange (`43/83/87 → 920`) aliases double-count ~265 stocks in live snapshots. | **SQLite Anchor Stitching & BSE Alias Deduplication**: Stitches bar-0 `prev_close` & `adj_factor` from stored SQLite bars (auto-expanding `lmt` if warmup `< 260` bars) and deduplicates BSE `920xxx` aliases for 100% universe parity. |
+| **Cross-Market Point-in-Time Causality** | Naively joining `US SOXX / US10Y` or post-midnight `SGX A50` by calendar date leaks future overnight closes into session `T`. | **UTC Session-Close Alignment + `effective_as_of_ts` Midnight Ceiling**: Enforces $\text{Close}_{\text{UTC}}(\text{src}) \le \text{Close}_{\text{UTC}}(\text{SSE})$, clips post-midnight `T+1` offshore bars automatically, and bans `.bfill()` across `data/` & `operators/` via unit tests. |
+| **Frontend Performance & XSS Safety** | Heavy multi-megabyte charting bundles, sluggish multi-chart hover sync, and unsafe HTML string interpolation. | **Zero-Dependency Two-Stage 60fps SVG Engine (`mountInteractiveChart`)**: Static SVG geometry separated from `requestAnimationFrame` 2D `(x, y)` nearest-curve snapping, polyline dimming, and edge-flipping tooltips with **0 `innerHTML`**. |
 
----
-
-## Modular Architecture
-
-```text
-stock_monitor/
-├── config/
-│   ├── settings.yaml              # Lookback windows, thresholds & default live source config
-│   ├── indicators.yaml            # Indicator metadata & parameter registry
-│   └── universe.yaml              # Core benchmarks, 7 tech tracks / dividend baskets & initial watchlist
-├── src/stock_monitor/
-│   ├── domain/                    # Domain DTOs, indicator_meta, unit_registry, constituent_panels & contract validator (v15)
-│   ├── operators/                 # Pure vectorized math operators (breadth, roll-safe derivatives, RSRS, LLT, RRG, causal pct)
-│   ├── factors/                   # Basket, Equity, Liquidity pipelines & polarity-exact score reconstruction
-│   ├── data/
-│   │   ├── calendar.py            # Exchange calendars, UTC causal alignment & 30s TTL / off-hours cache policy
-│   │   ├── sqlite_store.py        # Clean SQLite WAL persistence (isolated live vs demo DBs + monotonic schema guard)
-│   │   ├── provider.py            # Canonical MarketDataProvider, T-1 causal BasketSynthesizer & margin alignment
-│   │   └── sources/
-│   │       ├── live_source.py             # Concurrent multi-source live facade (exact corporate-action adj & split factors)
-│   │       ├── live_calendar_policy.py    # Futures/options roll calendars & incremental window sizing
-│   │       ├── live_breadth_backfill.py   # Full ~5,400 A-share breadth, Pareto Top 1%/5%/10%/Bottom 50% & 40D corr backfill
-│   │       ├── live_margin_sync.py        # Live All-A snapshot, stratified daily breadth & T+1 RPTA_RZRQ_LSHJ margin sync
-│   │       ├── live_macro_sector_sync.py  # Broad ETF shares, 4x16 TMT breadth & macro/offshore/raw-parity HSAHP feeds
-│   │       ├── live_derivatives_sync.py   # CFFEX futures/options, live BS SSE ETF options & commodity futures
-│   │       ├── live_options_backfill.py   # Dividend-adjusted Black-Scholes IV solver & intraday CFFEX MO option chain
-│   │       └── demo_source.py             # Offline stress-test scenario generator
-│   ├── modules/                   # Evaluators for Modules 1–5
-│   ├── catalog/                   # ★ Single-source-of-truth Bilingual Indicator Encyclopedia (entries_m1..entries_m5_m6)
-│   ├── engine/
-│   │   ├── service.py             # Application service facade CockpitService (TTL policy, universe CRUD & ui_meta)
-│   │   └── runner.py              # DashboardEngine snapshot orchestrator
-│   ├── i18n.py                    # Backend EN/ZH localization engine (derived from catalog & unit_registry)
-│   └── web/
-│       ├── app.py                 # Starlette ASGI REST API (/guide & /api/v1/catalog)
-│       └── static/
-│           ├── index.html         # Responsive Quant Cockpit shell (6 Hero Panels + 39 Orthogonal Matrix Cards)
-│           ├── guide.html         # Bilingual Indicator Encyclopedia & Formula Guide (/guide)
-│           ├── styles.css         # Core dark terminal layout & component styling
-│           ├── styles_charts.css  # Interactive SVG charts, zoom modal & encyclopedia styling
-│           └── js/                # ★ Zero-Dependency ES-Module Frontend
-│               ├── dom.js & lang.js        # XSS-safe DOM/SVG builders & cross-tab ZH|EN bus
-│               ├── i18n.js & guide_i18n.js # Separated cockpit & encyclopedia bilingual dictionaries
-│               ├── axis_scale.js           # Semantic Y-axis ticks & reference line engine
-│               ├── chart_engine.js & chart_modal.js # Two-stage 60fps SVG engine & fullscreen zoom modal
-│               ├── hero_panel.js           # Top regime banner & dual-row liquidity strip renderer
-│               ├── charts/
-│               │   ├── turnover_chart.js      # All-A Turnover MAs & Tech (TMT) Share Corridor
-│               │   ├── concentration_chart.js # All-A Pareto Siphon & Cap-Tier / Growth Board Share
-│               │   ├── rrg_chart.js           # 2D multi-trajectory JdK RRG module
-│               │   ├── scissors_chart.js      # Multi-horizon Barbell Return Scissors module
-│               │   ├── indicator_chart.js     # 39-card multi-series renderer & modal stage
-│               │   └── curve_readout.js       # 5-column per-curve telemetry breakdown table
-│               ├── guide.js       # Encyclopedia search, polarity filter & hash highlight controller
-│               └── main.js        # State coordinator, API client & panel renderers
-└── tests/                         # Unit & integration tests (including V2 zero-legacy architecture gate, >90% coverage)
+```mermaid
+flowchart LR
+    Req["Web / CLI Request"] --> Gate{"30s Intraday TTL /<br/>Off-Hours Instant Policy"}
+    Gate -- "Fresh Local Snapshot (<30ms)" --> Out["Schema v16 Bilingual Payload + 60fps SVG"]
+    Gate -- "Cache Miss / Manual Sync" --> Fetch["6 Concurrent Zero-Key Feeds<br/>(CSIndex/Tencent/Sina/CFFEX/EastMoney)"]
+    Fetch --> Cont["DataContinuityEngine<br/>(Price-Ratio Scaling · Seam Stitch · 920 Dedup)"]
+    Cont --> DB[("SQLite WAL<br/>(ON CONFLICT COALESCE + Fidelity Rank)")]
+    DB --> Prov["MarketDataProvider<br/>(UTC Causal Alignment + Midnight Ceiling)"]
+    Prov --> Eval["Factors & Modules M1–M6<br/>(Pure Vectorized Operators · Polarity Scoring)"]
+    Eval --> Out
 ```
 
-> **Adding New Interactive Charts**: Create a module under `src/stock_monitor/web/static/js/charts/` calling `mountInteractiveChart(host, { draw, hitTest, describeHit })`. Stage 1 (`draw`) renders static SVG primitives; Stage 2 (`hitTest` + `describeHit`) automatically gains 60fps `requestAnimationFrame` hover tracking, viewport-aware edge-flipping tooltips, click-to-pin locking, and instant `mouseleave` reset.
+---
+
+## 3. Quantitative Indicator Advantages: Institutional Fixes for Retail Blind Spots
+
+Standard textbook indicators break down in China A-shares due to **daily price limits (`10%/20%/30%`), clustered May–July ex-dividend drops, static-basket survivorship bias, and U-shaped intraday volume profiles**. Every indicator in `stock_monitor` is engineered for A-share market microstructure:
+
+| Domain | Naive Retail Metric / Common Pitfall | `stock_monitor` Institutional Formulation |
+| :--- | :--- | :--- |
+| **1. Pareto Siphon & Tail Liquidity** (`#pareto-conc-chart` / `M1.07`) | Plotting a single head-crowding curve leaves the middle 40%–90% of the market invisible, obscuring whether leaders are draining mid-caps or lifting the whole market. | **Complete 100%-Partition Cross-Section (`Top 10% + 10%–50% Mid-Tier + Bottom 50% Tail ≡ 100%`, with `Top 5%` nested inside `Top 10%`) + `40D` Pairwise Corr $\rho$**: Tracks exact liquidity migration across head (~520), mid-tier (~2,080), and tail (~2,600) equities in both `%` and `RMB` volume. |
+| **2. Cap-Tier Destination & Intraday Volume** (`#index-tier-chart` / `M1.12`) | Overlapping index shares (`CSI 300` + `ChiNext` + `STAR 50`) fail to sum to 100%, and linear intraday volume extrapolation severely misestimates full-day turnover at `10:00` or `14:00`. | **Mutually Exclusive 4-Tier Cap Identity (`CSI 300 [incl. SSE 50] + CSI 500 + CSI 1000 + Micro-Cap Residual ≡ 100%`) + Empirical A-Share U-Curve Intraday Projection**. |
+| **3. Realized Dividend Yield & Golden Pit** (`M4.24` / `M4.31`) | Tracking `000922` price index mistakes May–July ex-dividend price drops for technical breakdowns and suffers static dividend-yield cliffs. | **`000922` Price × `H00922` Total-Return Dual-Series Separation**: Extracts exact 244-session realized cash dividend points, computes `DivYield - CN10Y/CN30Y` dual spreads and total-return `250D` Golden Pit drawdowns, and vetoes value traps via **`JM/J/SC` Coal & Crude Futures Breakdown Guards**. |
+| **4. Broad Tech Benchmark & Track Rotation** (`M3.17 – M3.25`) | Backtesting today's AI winners over the past 3 years injects severe survivorship bias; single mega-cap spikes mask internal breadth decay. | **Dual-Layer Survivorship-Bias-Free Design**: Official 1,000+ stock composite (`45% 000993 + 20% 000994 + 20% 399808 + 15% 513180`) on top × **7 Zero-Overlap Hard-Tech Tracks** (`15%` single-stock float-cap cap) with internal `MA20/60` breadth, `JdK RRG`, and 60-stock margin divergence. |
+| **5. Limit-Lock-Adjusted `Log-TRIN`** (`M1.02`) | Standard Arms Index (`TRIN`) spikes falsely on bullish limit-up waves because locked one-word limit-up stocks have near-zero turnover. | **One-Word Limit-Lock-Excluded `Log-TRIN`**: Excludes locked limit-up/down stocks from both count and turnover ratios and applies symmetric log scaling. |
+| **6. True Futures Basis & Homogeneous Options** (`M2.09 – M2.15`) | Treating seasonal May–July dividend discounts on `IH/IF/IC/IM` as "institutional shorting"; mixing CFFEX `IO` and front-month ETF option PCRs. | **Seasonal Dividend-Adjusted Annualized Basis + Homogeneous CFFEX `IO/MO` & 4-Expiry `588000` Option Chains**: Combines roll-safe `OI × Price × Basis` resonance, Top-20 member net short ratios, and Volatility Risk Premium (`VRP = IV - RV20`). |
+| **7. Sign-Safe Right-Skewed `RSRS`** (`operators/regression.py`) | Classic `Z * R² * β` multiplies negative `Z` by negative slope $\beta < 0$, flipping sign into a false bullish signal during steep crashes! | **Sign-Preserving `Z * R² * |β|`**: Preserves the directional sign of `Z` across all regimes while still rewarding high-$R^2$ right-tail breakouts. |
+| **8. Barbell Risk Budgeting** (`M5.35`) | Assuming a `50/50` capital split between Tech and Dividend equals balanced risk (when high-vol Tech actually drives `80%+` of portfolio variance). | **Exact 1:1 Euler Covariance Variance Share**: Computes $\frac{\sigma_T^2 + \rho\sigma_T\sigma_D}{\sigma_T^2 + \sigma_D^2 + 2\rho\sigma_T\sigma_D}$ to reveal true ex-ante volatility concentration. |
 
 ---
 
-## Quick Start
+## 4. Six-Layer Clean Architecture & Module Boundary Contracts
 
-### 1. Launch the Live Interactive Web Cockpit
+The repository enforces a strict **inward dependency graph** where every file in `src/stock_monitor/` is capped at **`<= 710` lines**, with zero circular imports and zero legacy compatibility shims:
+
+<p align="center">
+  <img src="docs/assets/architecture-overview.svg" alt="stock_monitor Six-Layer Clean Architecture and Module Boundaries" width="100%"/>
+</p>
+
+### Enforced Layer & Boundary Contract Matrix
+
+| Layer | Package | Responsibility Boundary | Allowed Imports (Inward) | Strictly Forbidden (CI Contract Gate) |
+| :--- | :--- | :--- | :--- | :--- |
+| **L1 Delivery** | `web/` · `cli.py` | Starlette ASGI API, zero-dependency 60fps ES-Module SVG UI, Click CLI | `engine/service.py`, `catalog/`, `i18n.py` | Direct SQLite queries, upstream HTTP scrapers, or `innerHTML` in JS |
+| **L2 Orchestration** | `engine/` · `i18n.py` | `CockpitService` (30s TTL / off-hours policy, runtime universe CRUD) & `DashboardEngine` | `modules/`, `factors/`, `data/`, `catalog/`, `domain/` | Scattered hardcoded thresholds (all injected from `config/*.yaml`) |
+| **L3 Quant & Docs** | `modules/` · `catalog/` | Evaluators for Modules `M1–M5` & 51-item single-source bilingual formula encyclopedia | `factors/`, `operators/`, `data/provider.py`, `domain/` | Direct imports from `data/sources/*`; upward imports from `catalog/` |
+| **L4 Factor Pipelines** | `factors/` | Basket synthesis, 3-level stock resonance, 750D liquidity history, polarity-exact scoring | `operators/`, `data/provider.py`, `domain/` | `scoring.py` depends strictly inward on `domain/indicator_meta.py` (never `catalog/`) |
+| **L5 Math Kernel** | `operators/` | Stateless vectorized `numpy/pandas` operators (breadth, roll-safe futures, `RSRS`, `LLT/RRG`, causal pct) | `domain/` | **Zero I/O, zero network, zero global state, zero `.bfill()`** |
+| **L6 Domain Core** | `domain/` | Immutable DTOs & `Schema v16` validator, `unit_registry`, `indicator_meta`, `constituent_panels` | Python stdlib only | Any database, web, or third-party networking dependency |
+| **Orthogonal Data** | `data/` | 6 concurrent zero-key feeds, `DataContinuityEngine`, non-destructive SQLite WAL, UTC-causal `MarketDataProvider` | `operators/`, `domain/` | Mutating live `stock_monitor.db` from demo scenarios; any `.bfill()` |
+
+---
+
+## 5. The 6 Quantitative Modules & Hero / Matrix Topology
+
+The system catalogs **51 items** (**44 core indicators** [5 promoted into the 6 Top Hero Observatories + 39 orthogonal detail cards] + **5 Dividend checklist rules** + **2 dynamic synthesis pipelines**):
+
+| Module | IDs | Top Hero / Detail Matrix Layout | Quantitative Coverage |
+| :--- | :--- | :--- | :--- |
+| **1. Broad Market & Breadth** | `M1.01 – M1.12` | **3 Hero Charts** (All-A Volume MAs · 100%-Partition Pareto `5%/10%/10%–50%/50%` · Cap-Tier Destination) + **10 Cards** | All-A `ERP`, limit-lock-adjusted `Log-TRIN`, `MA20/60/200` breadth, normalized `McClellan` & `ZBT`, `60D/250D NH-NL%`, free-float turnover & `Amihud ILLIQ`, 100%-partition Pareto concentration & `40D` pairwise correlation, margin flow / real Broad-ETF share flow / broken limit-up rate & next-day premium, Huatai Vol/Turn ratio, `T+1` `RZYEZB` margin-to-cap ratio, U-curve projected daily turnover |
+| **2. Options & Futures Smart Money** | `M2.09 – M2.18` | **10 Cards** (3 Index Futures + 4 Options Surface + 3 Cross-Asset Offshore Guards) | `IH/IF/IC/IM` dividend-adjusted annualized basis, far-minus-front slope `pp`, `OI × Price × Basis` + Top-20 net short, `CSI 300 IO` & `CSI 1000 MO` ATM IV / OI & Vol PCR / 25D Skew, `VRP = IV - RV20`, `MO - IO` small-large IV & skew scissors, `CSI 300 vs 30Y TL` double-kill guard, offshore `A50/HSTECH/USDCNH`, `CN10Y - Causal US10Y` spread |
+| **3. Dual-Layer Broad Tech & 7 Tracks** | `M3.17 – M3.25` | **2 Hero Charts** (TMT `38.5%` Share Corridor · 7-Track `JdK RRG` + 20D Sharpe) + **7 Cards** | Official Broad Tech Composite (`000993/000994/399808/513180`) × 7 Zero-Overlap Tracks (Computing / Domestic Sub / Semis / AI Software / Robotics & EV / New Energy / HK Tech): TMT share corridor, TMT & 7-track `MA20/60` breadth, `Broad / A-Tech / HK-Tech` excess `RS` & `20D BIAS`, sign-safe right-skewed `RSRS` & `LLT`, `STAR 50 (588000)` 25D skew, UTC-causal `SOXX + QQQ + GFEX SI`, `20D VPC` & dispersion, 60-stock tech margin divergence |
+| **4. CSI Dividend Defense** | `M4.24 – M4.31` + `R1–R5` | **8 Cards** + **5-Rule Entry/Exit Checklist Panel** | Realized `H00922/000922` yield minus `CN10Y/CN30Y` dual spreads, Dividend turnover share, `20D RV` & `RSI(14)` top divergence, `16 Stable vs 16 Cyclical` breadth split, `JM/J/SC` coal & crude breakdown guard, 20-pair raw-parity `HSAHP` premium, dividend calendar seasonality, total-return `250D` Golden Pit drawdown & `60D` bond beta |
+| **5. Barbell Scissors & Regime** | `M5.31 – M5.35` | **1 Hero Chart** (`20D / 60D / A-Tech` Return Scissors) + **4 Cards** | Multi-horizon Tech-minus-Dividend excess return scissors, `TMT / Dividend` crowding ratio, `IM/IH + 30Y TL` 3-factor compass, 5-state objective `MarketRegime` & trigger synthesizer, 1:1 equal-capital Euler covariance risk share |
+| **6. Dynamic Sectors & Watchlist** | `M6.A – M6.B` | **Runtime Synthesis Panels** (Zero-Code Web & CLI CRUD) | Custom thematic basket synthesis (`BasketSynthesizer`: automatic breadth, crowding, `RRG` & `RSRS`) and individual stock **3-Level Resonance (`Broad × Sector × Stock`)** + `qfq`-anchored RMB Wilder `2×ATR(14)` volatility references |
+
+---
+
+## 6. Quick Start & CLI Playbook
+
+### 1. Launch the Interactive Local Web Cockpit
 ```bash
 .venv/bin/stock_monitor serve --host 127.0.0.1 --port 8050
 ```
-Open **http://127.0.0.1:8050** in your browser, or click **📖 Indicator Guide** (**http://127.0.0.1:8050/guide**, also deep-linked from every indicator card) to browse the bilingual formula & threshold encyclopedia across all 51 indicators, checklist rules, and synthesis models.
+- **Live Quant Cockpit**: Open **http://127.0.0.1:8050** (supports **`中文 | EN`** instant switching, `7D–3Y` synchronized lookback windows, historical session replay, multi-curve legend filtering, 2D nearest-curve hover snapping, and **`⛶ Zoom / ⤢ Fullscreen (F)`**).
+- **Bilingual Formula Encyclopedia**: Open **http://127.0.0.1:8050/guide** (or click **`Guide ↗`** on any chart/card) for exact formulas, data sources, signal thresholds, and microstructure pitfalls across all 51 cataloged items.
 
-### 2. Sync & Inspect via CLI
+### 2. Live Sync, Full-Market Historical Backfill & CLI Inspection
 ```bash
+# Synchronize multi-source live market data and recompute the latest snapshot
 .venv/bin/stock_monitor sync
-# Optional one-time ~75s full-market (~5,200 A-shares) historical breadth & Top-5% concentration backfill:
+
+# (Optional) One-time ~75s full-market (~5,200 active A-shares) 3.5Y breadth & 100% Pareto backfill
 .venv/bin/stock_monitor backfill-breadth
+
+# Print the latest objective regime state, 4-pillar scores, and rule triggers in terminal
 .venv/bin/stock_monitor status --scenario live
 ```
 
-### 3. Add Custom Sectors or Watchlist Stocks (Zero Code Edits)
-Use the inline forms on the Web UI or run:
+### 3. Zero-Code Dynamic Sectors & Watchlist Stocks
+Manage custom baskets or watchlist equities via the inline Web UI forms or CLI (persisted to SQLite `universe_overrides` without touching Python code):
 ```bash
 .venv/bin/stock_monitor universe add-sector \
   --symbol SECTOR:ROBOTICS \
@@ -130,10 +153,10 @@ Use the inline forms on the Web UI or run:
 .venv/bin/stock_monitor universe list
 ```
 
-### 4. Run Test Suite & Coverage Gate (`>= 85%`)
+### 4. Run Test Suite & Architecture / Coverage Gate (`>= 85%`)
 ```bash
 .venv/bin/pytest -v
 .venv/bin/python scripts/check_coverage.py
 ```
 
-See [docs/architecture.md](docs/architecture.md) for mathematical definitions and cross-market UTC causal alignment invariants.
+> **Further Reading**: See [docs/architecture.md](docs/architecture.md) for cross-market UTC causal alignment proofs, roll-safe futures operators, and full architectural invariants.

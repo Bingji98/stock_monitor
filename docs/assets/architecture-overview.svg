@@ -1,0 +1,165 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 590" width="1160" height="590" role="img" aria-label="stock_monitor Six-Layer Clean Architecture and Module Boundaries">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#070b14"/>
+      <stop offset="55%" stop-color="#0b1221"/>
+      <stop offset="100%" stop-color="#09101d"/>
+    </linearGradient>
+    <linearGradient id="accentCyan" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#38bdf8" stop-opacity="0.04"/>
+    </linearGradient>
+    <linearGradient id="accentViolet" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#a78bfa" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#a78bfa" stop-opacity="0.04"/>
+    </linearGradient>
+    <linearGradient id="accentEmerald" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#10b981" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#10b981" stop-opacity="0.04"/>
+    </linearGradient>
+    <linearGradient id="accentAmber" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#f59e0b" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#f59e0b" stop-opacity="0.04"/>
+    </linearGradient>
+    <linearGradient id="accentRose" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#fb7185" stop-opacity="0.20"/>
+      <stop offset="100%" stop-color="#fb7185" stop-opacity="0.04"/>
+    </linearGradient>
+    <marker id="arrowBlue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#38bdf8"/>
+    </marker>
+    <marker id="arrowEmerald" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#10b981"/>
+    </marker>
+    <marker id="arrowSlate" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#64748b"/>
+    </marker>
+  </defs>
+
+  <!-- Outer Card -->
+  <rect x="2" y="2" width="1156" height="586" rx="16" fill="url(#bgGrad)" stroke="#1e293b" stroke-width="1.5"/>
+
+  <!-- Header Bar -->
+  <text x="32" y="38" fill="#f8fafc" font-family="system-ui, -apple-system, 'PingFang SC', 'Segoe UI', sans-serif" font-size="19" font-weight="700">stock_monitor · 六层单向依赖架构与严格模组边界 (Six-Layer Clean Architecture · Schema v16)</text>
+  <text x="32" y="60" fill="#94a3b8" font-family="system-ui, -apple-system, 'PingFang SC', 'Segoe UI', sans-serif" font-size="12.5">单向向内依赖契约（UI / CLI → Engine → Modules → Factors → Operators → Domain） · 数据采集与计算内核完全解耦 · 自动化架构测试门禁守护</text>
+  <rect x="974" y="21" width="154" height="26" rx="13" fill="#0f172a" stroke="#38bdf8" stroke-width="1"/>
+  <text x="1051" y="38" text-anchor="middle" fill="#38bdf8" font-family="'JetBrains Mono', monospace" font-size="11.5" font-weight="600">0 Circular Imports</text>
+  <line x1="28" y1="74" x2="1132" y2="74" stroke="#1e293b" stroke-width="1"/>
+
+  <!-- LEFT / CENTER COLUMN: COMPUTE & DELIVERY STACK (x=32..750) -->
+  <!-- L1: Presentation & Delivery -->
+  <rect x="32" y="90" width="716" height="82" rx="11" fill="#0f172a" stroke="#334155" stroke-width="1.2"/>
+  <rect x="32" y="90" width="716" height="24" rx="11" fill="url(#accentCyan)"/>
+  <text x="48" y="106" fill="#38bdf8" font-family="'JetBrains Mono', monospace" font-size="11.5" font-weight="700">L1 · 交互与交付层 (Delivery Boundary: web/ + cli.py)</text>
+  <text x="732" y="106" text-anchor="end" fill="#64748b" font-family="'JetBrains Mono', monospace" font-size="10.5">Forbidden: raw SQL / scrapers</text>
+
+  <rect x="46" y="121" width="468" height="41" rx="7" fill="#131c31" stroke="#1e3a5f" stroke-width="1"/>
+  <text x="58" y="138" fill="#e2e8f0" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="12" font-weight="600">Web 驾驶舱 (Starlette ASGI + 零依赖 ES Modules)</text>
+  <text x="58" y="154" fill="#94a3b8" font-family="'JetBrains Mono', monospace" font-size="10.5">6 张顶部主图 + 39 张零重复细分卡 + /guide 百科 · 60fps 2D就近吸附 · 0 innerHTML</text>
+
+  <rect x="526" y="121" width="208" height="41" rx="7" fill="#131c31" stroke="#1e3a5f" stroke-width="1"/>
+  <text x="538" y="138" fill="#e2e8f0" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="12" font-weight="600">CLI 终端控制面 (cli.py)</text>
+  <text x="538" y="154" fill="#94a3b8" font-family="'JetBrains Mono', monospace" font-size="10.5">serve · sync · status · universe</text>
+
+  <!-- Arrow L1 -> L2 -->
+  <line x1="390" y1="172" x2="390" y2="192" stroke="#38bdf8" stroke-width="1.6" marker-end="url(#arrowBlue)"/>
+
+  <!-- L2: Engine Facade -->
+  <rect x="32" y="196" width="716" height="74" rx="11" fill="#0f172a" stroke="#334155" stroke-width="1.2"/>
+  <rect x="32" y="196" width="716" height="23" rx="11" fill="url(#accentViolet)"/>
+  <text x="48" y="212" fill="#c4b5fd" font-family="'JetBrains Mono', monospace" font-size="11.5" font-weight="700">L2 · 应用服务与编排门面 (Orchestration: engine/service.py + runner.py + i18n.py)</text>
+  <text x="48" y="236" fill="#e2e8f0" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="12" font-weight="600">CockpitService &amp; DashboardEngine</text>
+  <text x="48" y="255" fill="#94a3b8" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="11.5">盘中 30s TTL 防抖 &amp; 休市 &lt;30ms 秒读本地快照 · Schema v16 单调版本校验 · 动态板块/自选股 CRUD · 中英双语派生本地化</text>
+
+  <!-- Arrow L2 -> L3 -->
+  <line x1="390" y1="270" x2="390" y2="290" stroke="#38bdf8" stroke-width="1.6" marker-end="url(#arrowBlue)"/>
+
+  <!-- L3: Quant Modules & Catalog -->
+  <rect x="32" y="294" width="716" height="96" rx="11" fill="#0f172a" stroke="#334155" stroke-width="1.2"/>
+  <rect x="32" y="294" width="716" height="23" rx="11" fill="url(#accentEmerald)"/>
+  <text x="48" y="310" fill="#34d399" font-family="'JetBrains Mono', monospace" font-size="11.5" font-weight="700">L3 · 五大独立量化评估模组 &amp; 单一事实源百科 (modules/ + catalog/)</text>
+  <text x="732" y="310" text-anchor="end" fill="#64748b" font-family="'JetBrains Mono', monospace" font-size="10.5">51 Cataloged Specs</text>
+
+  <rect x="46" y="324" width="126" height="54" rx="6" fill="#111c2d" stroke="#1e293b"/>
+  <text x="109" y="342" text-anchor="middle" fill="#38bdf8" font-family="system-ui, 'PingFang SC', sans-serif" font-size="11.5" font-weight="700">M1 大盘与宽度</text>
+  <text x="109" y="358" text-anchor="middle" fill="#94a3b8" font-family="'JetBrains Mono', monospace" font-size="10">ERP · Log-TRIN</text>
+  <text x="109" y="371" text-anchor="middle" fill="#94a3b8" font-family="'JetBrains Mono', monospace" font-size="10">100% 帕累托分层</text>
+
+  <rect x="180" y="324" width="132" height="54" rx="6" fill="#111c2d" stroke="#1e293b"/>
+  <text x="246" y="342" text-anchor="middle" fill="#a78bfa" font-family="system-ui, 'PingFang SC', sans-serif" font-size="11.5" font-weight="700">M2 期权期货聪明钱</text>
+  <text x="246" y="358" text-anchor="middle" fill="#94a3b8" font-family="'JetBrains Mono', monospace" font-size="10">分红修正基差 · VRP</text>
+  <text x="246" y="371" text-anchor="middle" fill="#94a3b8" font-family="'JetBrains Mono', monospace" font-size="10">IO/MO 偏度撕裂</text>
+
+  <rect x="320" y="324" width="136" height="54" rx="6" fill="#111c2d" stroke="#1e293b"/>
+  <text x="388" y="342" text-anchor="middle" fill="#fb7185" font-family="system-ui, 'PingFang SC', sans-serif" font-size="11.5" font-weight="700">M3 双层泛科技进攻</text>
+  <text x="388" y="358" text-anchor="middle" fill="#94a3b8" font-family="'JetBrains Mono', monospace" font-size="10">4官方宽基 × 7赛道</text>
+  <text x="388" y="371" text-anchor="middle" fill="#94a3b8" font-family="'JetBrains Mono', monospace" font-size="10">JdK RRG · 588000</text>
+
+  <rect x="464" y="324" width="132" height="54" rx="6" fill="#111c2d" stroke="#1e293b"/>
+  <text x="530" y="342" text-anchor="middle" fill="#10b981" font-family="system-ui, 'PingFang SC', sans-serif" font-size="11.5" font-weight="700">M4 红利防守与清单</text>
+  <text x="530" y="358" text-anchor="middle" fill="#94a3b8" font-family="'JetBrains Mono', monospace" font-size="10">H00922 全收益利差</text>
+  <text x="530" y="371" text-anchor="middle" fill="#94a3b8" font-family="'JetBrains Mono', monospace" font-size="10">煤油排雷 · 5条清单</text>
+
+  <rect x="604" y="324" width="130" height="54" rx="6" fill="#111c2d" stroke="#1e293b"/>
+  <text x="669" y="342" text-anchor="middle" fill="#f59e0b" font-family="system-ui, 'PingFang SC', sans-serif" font-size="11.5" font-weight="700">M5 哑铃总控 &amp; 百科</text>
+  <text x="669" y="358" text-anchor="middle" fill="#94a3b8" font-family="'JetBrains Mono', monospace" font-size="10">剪刀差 · 欧拉风险</text>
+  <text x="669" y="371" text-anchor="middle" fill="#94a3b8" font-family="'JetBrains Mono', monospace" font-size="10">catalog 双语公式源</text>
+
+  <!-- Arrow L3 -> L4 -->
+  <line x1="390" y1="390" x2="390" y2="410" stroke="#38bdf8" stroke-width="1.6" marker-end="url(#arrowBlue)"/>
+
+  <!-- L4 & L5: Factors -> Operators -> Domain -->
+  <rect x="32" y="414" width="716" height="72" rx="11" fill="#0f172a" stroke="#334155" stroke-width="1.2"/>
+  <rect x="32" y="414" width="716" height="22" rx="11" fill="url(#accentAmber)"/>
+  <text x="48" y="429" fill="#fbbf24" font-family="'JetBrains Mono', monospace" font-size="11.5" font-weight="700">L4 · 无状态因子流水线 (factors/)  ──▶  L5 · 纯向量化数学算子库 (operators/)</text>
+  <text x="48" y="452" fill="#e2e8f0" font-family="'JetBrains Mono', monospace" font-size="11">basket_pipeline · equity_pipeline (三级共振+2×ATR) · liquidity_pipeline (750D全景序列) · scoring (极性重构)</text>
+  <text x="48" y="472" fill="#94a3b8" font-family="'JetBrains Mono', monospace" font-size="10.5">operators/: breadth · microstructure · roll-safe derivatives · sign-safe RSRS · LLT/RRG · causal percentile (严禁 .bfill)</text>
+
+  <!-- Arrow L5 -> L6 -->
+  <line x1="390" y1="486" x2="390" y2="504" stroke="#38bdf8" stroke-width="1.6" marker-end="url(#arrowBlue)"/>
+
+  <!-- L6: Domain Core -->
+  <rect x="32" y="508" width="1096" height="60" rx="11" fill="#0f172a" stroke="#38bdf8" stroke-width="1.3"/>
+  <text x="48" y="531" fill="#38bdf8" font-family="'JetBrains Mono', monospace" font-size="12" font-weight="700">L6 · 零外部耦合领域核心层 (domain/: signals v16 · indicator_meta · unit_registry · constituent_panels · chart_spec · trace_spec)</text>
+  <text x="48" y="553" fill="#cbd5e1" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="11.5">定义不可变快照契约、全部主/子曲线物理单位单一事实源、分层代表性成分股面板与极性评分拓扑，不依赖任何网络、Web 或数据库实现。</text>
+
+  <!-- RIGHT COLUMN: DATA CONTINUITY & STORAGE PILLAR (x=772..1128) -->
+  <rect x="772" y="90" width="356" height="396" rx="12" fill="#0d1526" stroke="#10b981" stroke-width="1.3"/>
+  <rect x="772" y="90" width="356" height="26" rx="12" fill="url(#accentRose)"/>
+  <text x="788" y="107" fill="#34d399" font-family="'JetBrains Mono', monospace" font-size="11.5" font-weight="700">正交数据底座 (data/ · Zero-Cliff Layer)</text>
+
+  <!-- Box D1: Upstream Mixins -->
+  <rect x="788" y="126" width="324" height="74" rx="8" fill="#131e33" stroke="#1e293b"/>
+  <text x="800" y="145" fill="#f8fafc" font-family="system-ui, 'PingFang SC', sans-serif" font-size="12" font-weight="600">1. 免密钥多源并发采集 (data/sources/)</text>
+  <text x="800" y="163" fill="#94a3b8" font-family="'JetBrains Mono', monospace" font-size="10.2">CSIndex官方估值 · 腾讯5,200+股盘口与复权K线</text>
+  <text x="800" y="179" fill="#94a3b8" font-family="'JetBrains Mono', monospace" font-size="10.2">中金所日统计CSV/席位XML · 新浪期权/期货 · 东财两融</text>
+
+  <line x1="950" y1="200" x2="950" y2="216" stroke="#10b981" stroke-width="1.5" marker-end="url(#arrowEmerald)"/>
+
+  <!-- Box D2: Continuity Engine -->
+  <rect x="788" y="220" width="324" height="82" rx="8" fill="#112229" stroke="#10b981" stroke-width="1.1"/>
+  <text x="800" y="239" fill="#34d399" font-family="system-ui, 'PingFang SC', sans-serif" font-size="12" font-weight="700">2. 零断层连续性引擎 (data/continuity.py)</text>
+  <text x="800" y="257" fill="#cbd5e1" font-family="'JetBrains Mono', monospace" font-size="10.2">• T+1滞后估值价格比锚定缩放 (0硬编码魔法数)</text>
+  <text x="800" y="273" fill="#cbd5e1" font-family="'JetBrains Mono', monospace" font-size="10.2">• 增量窗口 prev_close 缝合 &amp; 北交所920代码去重</text>
+  <text x="800" y="289" fill="#cbd5e1" font-family="'JetBrains Mono', monospace" font-size="10.2">• 经验贝叶斯宽度收缩 &amp; T-1涨停名录 O(1) 溢价</text>
+
+  <line x1="950" y1="302" x2="950" y2="318" stroke="#10b981" stroke-width="1.5" marker-end="url(#arrowEmerald)"/>
+
+  <!-- Box D3: Non-Destructive SQLiteStore -->
+  <rect x="788" y="322" width="324" height="72" rx="8" fill="#131e33" stroke="#1e293b"/>
+  <text x="800" y="341" fill="#f8fafc" font-family="system-ui, 'PingFang SC', sans-serif" font-size="12" font-weight="600">3. 非破坏性 WAL 存储 (data/sqlite_store.py)</text>
+  <text x="800" y="359" fill="#94a3b8" font-family="'JetBrains Mono', monospace" font-size="10.2">• ON CONFLICT COALESCE 杜绝空值擦除历史实测</text>
+  <text x="800" y="375" fill="#94a3b8" font-family="'JetBrains Mono', monospace" font-size="10.2">• 保真度单调锁: full_all_a &gt; live_all_a &gt; sample</text>
+
+  <line x1="950" y1="394" x2="950" y2="410" stroke="#10b981" stroke-width="1.5" marker-end="url(#arrowEmerald)"/>
+
+  <!-- Box D4: Canonical Provider -->
+  <rect x="788" y="414" width="324" height="58" rx="8" fill="#131e33" stroke="#38bdf8" stroke-width="1"/>
+  <text x="800" y="433" fill="#38bdf8" font-family="system-ui, 'PingFang SC', sans-serif" font-size="12" font-weight="600">4. 因果面板提供器 (data/provider.py)</text>
+  <text x="800" y="451" fill="#94a3b8" font-family="'JetBrains Mono', monospace" font-size="10.2">UTC跨市场收盘对齐 + effective_as_of_ts 午夜截断</text>
+
+  <!-- Feed Arrows from Provider into L2/L3/L4 -->
+  <line x1="788" y1="442" x2="752" y2="442" stroke="#10b981" stroke-width="1.6" marker-end="url(#arrowEmerald)"/>
+  <line x1="772" y1="342" x2="752" y2="342" stroke="#10b981" stroke-width="1.6" marker-end="url(#arrowEmerald)"/>
+  <line x1="950" y1="486" x2="950" y2="504" stroke="#64748b" stroke-width="1.4" marker-end="url(#arrowSlate)"/>
+</svg>

@@ -454,3 +454,90 @@ def test_code_review_v3_iteration1_regressions(tmp_path: Path) -> None:
     assert float(adj_edge.iloc[0]) == pytest.approx(100.0, rel=1e-6)
     assert float(adj_edge.iloc[1]) == pytest.approx(102.0, rel=1e-6)
     assert pd.isna(adj_edge.iloc[2]) and float(adj_edge.dropna().iloc[-1]) == pytest.approx(102.0, rel=1e-6)
+
+
+def test_csi_dividend_yield_no_360_cliff_on_csindex_lag_or_timeout(tmp_path: Path) -> None:
+    """Ensure CSI Dividend yield never drops from ~4.26% to 3.60% when H00922 lags T by 1 day or CSIndex times out."""
+    from stock_monitor.data.sources.live_source import LiveMarketSource
+
+    cfg = load_app_config(REPO_ROOT / "config")
+    store = SQLiteStore(tmp_path / "div_cliff.db")
+    store.init_schema()
+    uni = UniverseStore(cfg.assets, store)
+
+    # Seed 130 bars of official H00922.CSI & 000922.CSI through 2026-12-07 (div_yield_ttm = 4.2585%, pe_ttm = 9.20)
+    dts = [d.strftime("%Y-%m-%d") for d in pd.bdate_range("2026-06-08", periods=130)]
+    dts[-1] = "2026-12-07"
+    store.upsert_market_breadth(
+        pd.DataFrame(
+            [
+                {
+                    "trade_date": "2026-12-07",
+                    "adv_count": 2600,
+                    "dec_count": 2300,
+                    "total_count": 5100,
+                    "ma20_pct": 52.0,
+                    "ma60_pct": 49.0,
+                    "ma200_pct": 54.0,
+                    "nh60_nl60_pct": 2.1,
+                    "nh250_nl250_pct": 1.4,
+                    "free_float_turnover_pct": 2.35,
+                }
+            ]
+        )
+    )
+    store.upsert_index_bars(
+        pd.DataFrame(
+            [
+                {
+                    "symbol": sym,
+                    "trade_date": dt,
+                    "open": 12001.73 if sym == "H00922.CSI" else 5499.92,
+                    "high": 12001.73 if sym == "H00922.CSI" else 5499.92,
+                    "low": 12001.73 if sym == "H00922.CSI" else 5499.92,
+                    "close": 12001.73 if sym == "H00922.CSI" else 5499.92,
+                    "amount": 5.58e10,
+                    "pe_ttm": 9.20,
+                    "div_yield_ttm": 4.258546,
+                    "free_float_mv": 5.5e13,
+                }
+                for sym in ("H00922.CSI", "000922.CSI", "000985.CSI")
+                for dt in dts
+            ]
+        )
+    )
+
+    # Simulate incremental sync on 2026-12-08 where CSIndex times out (_fetch_official_valuations -> {})
+    # and Tencent sh000922 rose +0.57% from 5499.92 to 5531.30
+    src = LiveMarketSource(lookback_bars=130)
+    src._fetch_all_a_realtime_snapshot = lambda _cl: pd.DataFrame()  # type: ignore[method-assign]
+    src._fetch_qq_kline = lambda _cl, code, fqt="", lmt=10, **_kw: pd.DataFrame(  # type: ignore[method-assign]
+        {
+            "trade_date": ["2026-12-07", "2026-12-08"],
+            "open": [5499.92, 5504.59],
+            "high": [5502.89, 5549.85],
+            "low": [5416.26, 5502.79],
+            "close": [5499.92, 5531.30],
+            "volume": [1e8, 1.05e8],
+            "amount": [5.58e10, 5.81e10],
+            "adj_factor": [1.0, 1.0],
+            "split_factor": [1.0, 1.0],
+        }
+    )
+    src._fetch_official_valuations = lambda _cl, _dt, lmt=10: {}  # type: ignore[method-assign]
+    src._ingest_macro_series = lambda _cl, _st, _dts, lmt=10: None  # type: ignore[method-assign]
+    src._ingest_sw_sectors = lambda _cl, _st, _tot, _lm, lmt=10: None  # type: ignore[method-assign]
+    src._ingest_all_futures = lambda _cl, _st, lmt=10: None  # type: ignore[method-assign]
+    src._ingest_options = lambda _cl, _st, lmt=10: None  # type: ignore[method-assign]
+    src._ingest_live_etf_shares = lambda _cl, _st, _dt: None  # type: ignore[method-assign]
+    src._ingest_margin_market = lambda _cl, _st, _tot, lmt=10: None  # type: ignore[method-assign]
+    src._ingest_equity_margin = lambda _cl, _st, _eqs, lmt=10: None  # type: ignore[method-assign]
+
+    src.sync_all(store, uni.list_assets(), fast_incremental=True)
+
+    provider = MarketDataProvider(store, uni)
+    div_bars = provider.get_asset_bars("000922.CSI", price_mode="adj_bwd")
+    expected_2026_12_08_dy = 4.258546 * (5499.92 / 5531.30)  # ~4.23439%
+    assert float(div_bars.loc[pd.Timestamp("2026-12-07"), "div_yield_ttm"]) == pytest.approx(4.258546, rel=1e-5)
+    assert float(div_bars.loc[pd.Timestamp("2026-12-08"), "div_yield_ttm"]) == pytest.approx(expected_2026_12_08_dy, rel=1e-5)
+    assert float(div_bars.loc[pd.Timestamp("2026-12-08"), "pe_ttm"]) == pytest.approx(9.20 * (5531.30 / 5499.92), rel=1e-5)

@@ -16,16 +16,16 @@
 ```mermaid
 flowchart TD
     UI["Web Terminal (6 Hero Panels + 39 Orthogonal Matrix Cards) & Click CLI"] --> Svc["CockpitService (engine/service.py: TTL Policy, Universe CRUD & ui_meta)"]
-    Svc --> Engine["DashboardEngine (engine/runner.py: Sync -> Compute -> Snapshot v15)"]
+    Svc --> Engine["DashboardEngine (engine/runner.py: Sync -> Compute -> Snapshot v16)"]
     Engine --> Modules["Decision Modules 1-6 (Broad, SmartMoney, Tech, Dividend, Scissors/Regime, Watchlist)"]
-    Engine --> LiqPipe["LiquidityPipeline (All-A, Tech, Pareto Top1/5/10/Bot50 & Cap/Board Tiers 750D Series)"]
+    Engine --> LiqPipe["LiquidityPipeline (All-A, Tech, 100%-Partition Pareto 5/10/10-50/Bot50 & Cap/Board Tiers 750D Series)"]
     Modules --> Factors["Capability-Driven Pipelines (BasketPipeline, EquityPipeline, Scoring)"]
     LiqPipe --> Ops["Vectorized Operators (Trend, Regression, Breadth, Microstructure, Derivatives, Norm)"]
     Factors --> Ops
-    Factors --> Prov["DataProvider + BasketSynthesizer + UTC Calendar Aligner"]
+    Factors --> Prov["DataProvider + BasketSynthesizer + UTC Calendar Aligner + Midnight Ceiling"]
     LiqPipe --> Prov
-    Prov --> Store["Canonical Storage (SQLite WAL Store — Live/Demo Physically Isolated)"]
-    Ingest["LiveMarketSource Facade (CalendarPolicy + BreadthBackfill + MarginSync + MacroSectorSync + DerivativesSync + OptionsBackfill)"] --> Store
+    Prov --> Store["Non-Destructive SQLite WAL Store (ON CONFLICT COALESCE + Source Fidelity Rank)"]
+    Ingest["LiveMarketSource Facade + DataContinuityEngine (Price-Ratio Scaling, Seam Stitch, 920 Dedup)"] --> Store
     Ops --> Domain["Domain Schemas, IndicatorMeta, UnitRegistry, ConstituentPanels & Contract Validator"]
     Ingest --> Domain
     Prov --> Domain
@@ -33,7 +33,7 @@ flowchart TD
 
 **Strict Boundary & Modularity Invariants**:
 1. `modules/`, `factors/`, and `web/` never import ingestion implementation mixins directly (`web/app.py` and `cli.py` act as thin HTTP/CLI adapters over `CockpitService`), and `factors/scoring.py` depends strictly inward on `domain/indicator_meta.py` (never upward on `catalog/`).
-2. **Contract-Driven Snapshot Validation (`domain/signals.py`)**: `validate_snapshot_contract` dynamically cross-checks `SNAPSHOT_SCHEMA_VERSION` (`15`), `turnover_summary.history`, `trigger_summary`, and `100%` of `core_indicator` IDs in `CORE_INDICATOR_IDS`, auto-invalidating older SQLite snapshots whenever the schema advances while monotonically guarding against stale-process downgrades.
+2. **Contract-Driven Snapshot Validation (`domain/signals.py`)**: `validate_snapshot_contract` dynamically cross-checks `SNAPSHOT_SCHEMA_VERSION` (`16`), `turnover_summary.history` (including `mid10_50_conc_pct`), `trigger_summary`, and `100%` of `core_indicator` IDs in `CORE_INDICATOR_IDS`, auto-invalidating older SQLite snapshots whenever the schema advances while monotonically guarding against stale-process downgrades.
 3. **Sub-710-Line File Discipline**: Every Python, JS, HTML, and CSS source file under `src/stock_monitor/` is modularized at or below 710 lines (`live_source.py` composed of `live_calendar_policy`, `live_breadth_backfill`, `live_margin_sync`, `live_macro_sector_sync`, `live_derivatives_sync`, `live_options_backfill`; `catalog/` split into `entries_m1..m5_m6`; frontend split into `hero_panel.js`, `chart_engine.js`, `i18n.js` + `guide_i18n.js`, and `charts/{turnover_chart,concentration_chart,rrg_chart,scissors_chart,indicator_chart,curve_readout}.js` served via `NoCacheStaticFiles`).
 
 ---
@@ -57,7 +57,7 @@ Adding a new sector (e.g., `SECTOR:ROBOTICS`, `SECTOR:BIOTECH`), a thematic ETF,
 
 | Module | IDs | Count | Quantitative Scope |
 | :--- | :--- | :--- | :--- |
-| **1. Broad Market & Liquidity** | `M1.01 – M1.12` | 12 (`10` matrix + `M1.07, M1.12` hero) | All-A `ERP`, limit-adjusted `Log-TRIN`, `MA20/60/200` breadth, `McClellan` & `ZBT`, `60D/250D NH-NL%`, free-float turnover & `Amihud ILLIQ`, Pareto Top 1%/5%/10%/Bottom 50% siphon & `40D` pairwise correlation, margin buy / ETF flow / limit-up heat, Huatai Vol/Turn ratio, `T+1` `RZYEZB` margin/cap ratio, All-A daily turnover & cap/board destination shares |
+| **1. Broad Market & Liquidity** | `M1.01 – M1.12` | 12 (`10` matrix + `M1.07, M1.12` hero) | All-A `ERP`, limit-adjusted `Log-TRIN`, `MA20/60/200` breadth, `McClellan` & `ZBT`, `60D/250D NH-NL%`, free-float turnover & `Amihud ILLIQ`, 100%-partition Pareto Top 5%/10%/10%-50%/Bottom 50% & `40D` pairwise correlation, margin buy / ETF flow / limit-up heat, Huatai Vol/Turn ratio, `T+1` `RZYEZB` margin/cap ratio, All-A daily turnover & cap/board destination shares |
 | **2. Options & Futures Smart Money** | `M2.09 – M2.18` | 10 (`10` matrix) | `IH/IF/IC/IM` dividend-adjusted basis, term slope `pp`, `OI x Price x Basis` + Top-20 net short & `Vol/OI`, `CSI 300 IO/510300` IV/PCR/Skew, `CSI 1000 MO` IV/PCR/Skew, `VRP = IV - RV20`, `MO - IO` IV & skew scissors, `CSI 300 vs 30Y TL` double-kill guard, offshore `A50/HSTECH/USDCNH`, `CN10Y - Causal US10Y` spread |
 | **3. Broad Tech & 7 Tracks** | `M3.17 – M3.25` | 9 (`7` matrix + `M3.17, M3.21` hero) | TMT & Broad-Tech share corridor (`38.5%` red alert), TMT & 7-track `MA20/60` breadth, `Broad / A-Tech / HK-Tech` excess `RS` & `20D BIAS`, right-skewed `RSRS` & `LLT`, 7-track `JdK RRG` & `20D Sharpe`, `STAR 50` option skew, causal `US SOXX + QQQ + GFEX SI`, `20D VPC` & track dispersion, 60-stock tech margin crowding |
 | **4. CSI Dividend Defense** | `M4.24 – M4.31` + `5` Rules | 8 (`8` matrix) + `5` Checklist | Realized `H00922/000922` yield minus `CN10Y/CN30Y` spreads, Dividend turnover share, `20D RV` & `RSI(14)` divergence, `16 Stable vs 16 Cyclical` breadth split, `JM/J/SC` coal & crude guard, 20-pair `HSAHP` premium, dividend calendar seasonality, `250D` Golden Pit drawdown & `60D` bond beta |

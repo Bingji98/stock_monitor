@@ -432,9 +432,9 @@ const ts = {
     tmt_share_ma20_pct: [24.0, 24.3, 24.6],
     tmt_share_ma60_pct: [20.5, 20.6, 20.8],
     star50_turnover_yi: [1100, 1180, 1250],
-    top1_conc_pct: [11.5, 12.1, 12.8],
     top5_conc_pct: [36.0, 37.2, 38.4],
     top10_conc_pct: [52.0, 53.1, 54.5],
+    mid10_50_conc_pct: [40.2, 39.4, 38.3],
     bottom50_conc_pct: [7.8, 7.5, 7.2],
     pairwise_corr: [0.31, 0.34, 0.36],
     sse50_share_pct: [8.2, 8.5, 8.8],
@@ -458,14 +458,14 @@ const hostP = new FakeNode("div");
 renderParetoConcentrationChart(hostP, ts, ctx);
 const legP = hostP.queryAll((n) => n.classList.contains("rrg-legend"))[0].children.map((c) => c.textContent);
 const svgP = hostP.queryAll((n) => n.tagName === "svg")[0];
-const ptTop1 = lastPtOfStroke(svgP, "#f43f5e");
+const ptMid10_50 = lastPtOfStroke(svgP, "#fb7185");
 const ptTop10 = lastPtOfStroke(svgP, "#a78bfa");
 const ptCorr = lastPtOfStroke(svgP, "#f59e0b");
 
-svgP.dispatch("mousemove", { clientX: ptTop1.x, clientY: ptTop1.y });
+svgP.dispatch("mousemove", { clientX: ptMid10_50.x, clientY: ptMid10_50.y });
 flushRaf();
-const tipTop1 = readTip(hostP);
-const top10DimmedWhenTop1Hovered = ptTop10.poly.getAttribute("opacity");
+const tipMid10_50 = readTip(hostP);
+const top10DimmedWhenMidHovered = ptTop10.poly.getAttribute("opacity");
 
 svgP.dispatch("mousemove", { clientX: ptCorr.x, clientY: ptCorr.y });
 flushRaf();
@@ -513,7 +513,7 @@ const tipAllAMa60 = readTip(hostAllA);
 
 console.log(JSON.stringify({
   legP, legT,
-  tipTop1, top10DimmedWhenTop1Hovered, tipCorr,
+  tipMid10_50, top10DimmedWhenMidHovered, tipCorr,
   tipSse50, tipCsi300,
   tipTechSh, tipTechMa60, tipAllAMa60,
 }));
@@ -527,12 +527,12 @@ console.log(JSON.stringify({
     )
     out = json.loads(res.stdout.strip())
 
-    # 1. Pareto legend strictly Head -> Tail: 全部 -> 前1% -> 前5% -> 前10% -> 后50% -> 40D相关性
+    # 1. Pareto legend strictly Head -> Tail: 全部 -> 前5% -> 前10% -> 10%-50% -> 后50% -> 40D相关性
     leg_p = out["legP"]
     assert leg_p[0] == "全部"
-    assert leg_p[1].startswith("前1%")
-    assert leg_p[2].startswith("前5%")
-    assert leg_p[3].startswith("前10%")
+    assert leg_p[1].startswith("前5%")
+    assert leg_p[2].startswith("前10%")
+    assert leg_p[3].startswith("10%-50%")
     assert leg_p[4].startswith("后50%")
     assert leg_p[5].startswith("40D")
 
@@ -549,9 +549,9 @@ console.log(JSON.stringify({
     assert leg_t[8].startswith("北证50")
 
     # 3. Single-curve 2D hover snapping & non-hovered polyline dimming (never dumps peer curves!)
-    assert out["tipTop1"]["title"].startswith("前1%")
-    assert out["top10DimmedWhenTop1Hovered"] == "0.28"
-    assert all(not r[0].startswith(("前5%", "前10%", "后50%")) for r in out["tipTop1"]["rows"])
+    assert out["tipMid10_50"]["title"].startswith("10%-50%")
+    assert out["top10DimmedWhenMidHovered"] == "0.28"
+    assert all(not r[0].startswith(("前5%", "前10%", "后50%")) for r in out["tipMid10_50"]["rows"])
     assert out["tipCorr"]["title"].startswith("40D")
 
     assert out["tipSse50"]["title"].startswith("上证50")

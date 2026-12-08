@@ -18,15 +18,20 @@ import pandas as pd
 logger = logging.getLogger(__name__)
 
 from stock_monitor.data.calendar import CST_TZ as _CST, is_cn_trading_day
+from stock_monitor.data.continuity import carry_forward_positive_series
 from stock_monitor.data.sources.live_calendar_policy import (
     _active_cffex_contracts,
     _active_commodity_contracts,
-    _active_option_yymm,
     _listed_cffex_yymms,
     _seasonal_expected_div_pts,
     _sse_option_expiry_date,
 )
-from stock_monitor.data.sources.live_options_backfill import _UND_DIV_YIELD, _bs_delta, _bs_iv
+from stock_monitor.data.sources.live_options_backfill import (
+    _UND_DIV_YIELD,
+    _bs_delta,
+    _bs_iv,
+    _listed_sse_option_yymms,
+)
 from stock_monitor.data.sqlite_store import SQLiteStore
 
 _CFFEX_INDEX_SPECS: dict[str, str] = {
@@ -192,16 +197,10 @@ class LiveDerivativesSyncMixin:
         return None
 
     def _fetch_sse_options_live(self, client: httpx.Client) -> dict[str, dict[str, float]]:
-        """Fetch live SSE ETF options (510300, 510500, 588000) with exact Greeks & 25D Skew via Sina Option HQ."""
-        yymm = _active_option_yymm()
-        und_map = {
-            "510300.SH": "510300",
-            "510500.SH": "510500",
-            "588000.SH": "588000",
-        }
-        list_keys = []
-        for code in und_map.values():
-            list_keys.extend([f"OP_UP_{code}{yymm}", f"OP_DOWN_{code}{yymm}"])
+        """Fetch live SSE ETF options (510300, 510500, 588000) across all 4 listed expiries via Sina Option HQ."""
+        yymms = _listed_sse_option_yymms()
+        und_map = {"510300.SH": "510300", "510500.SH": "510500", "588000.SH": "588000"}
+        list_keys = [f"OP_{side}_{code}{ym}" for code in und_map.values() for ym in yymms for side in ("UP", "DOWN")]
         try:
             r_lists = self._get_with_retry(client, "https://hq.sinajs.cn/list=" + ",".join(list_keys)).text
         except Exception as exc:
@@ -264,7 +263,7 @@ class LiveDerivativesSyncMixin:
                     if len(op_p) < 43 or len(so_p) < 12:
                         continue
                     adj_flag = so_p[16].strip() if len(so_p) > 16 else "M"
-                    if adj_flag and adj_flag != "M":
+                    if adj_flag not in {"", "M", "A", "B"}:
                         continue
                     try:
                         oi = float(op_p[5] or 0.0)
@@ -324,6 +323,14 @@ class LiveDerivativesSyncMixin:
         fut_frames: list[pd.DataFrame] = []
         existing_fut = store.read_futures_daily(list(_CFFEX_INDEX_SPECS.keys()) + ["NHCI"])
 
+        def _stored_oi_map(sym_code: str) -> dict[str, float] | None:
+            if existing_fut.empty:
+                return None
+            sub = existing_fut[existing_fut["symbol"] == sym_code]
+            if sub.empty:
+                return None
+            return sub.assign(_dt=sub["trade_date"].dt.strftime("%Y-%m-%d")).drop_duplicates("_dt", keep="last").set_index("_dt")["total_oi"].to_dict()
+
         # 1. CFFEX Index Futures (IH, IF, IC, IM) via dated quarterly contracts + continuous fallback + matched CFFEX XML
         for sym, sp_qq in _CFFEX_INDEX_SPECS.items():
             cont_k = self._fetch_sina_futures(client, f"{sym}0", lmt=lmt)
@@ -371,7 +378,7 @@ class LiveDerivativesSyncMixin:
 
             cont_idx = cont_k.set_index("trade_date")
             f_px_arr = cont_idx["close"].to_numpy(copy=True)
-            oi_arr = cont_idx["oi"].replace(0.0, np.nan).ffill().fillna(180000.0).to_numpy(copy=True)
+            oi_arr = carry_forward_positive_series(cont_idx["oi"], _stored_oi_map(sym)).fillna(0.0).to_numpy(copy=True)
             vol_arr = cont_idx["volume"].to_numpy(copy=True)
             far_px_arr = np.zeros(len(dts), dtype=float)
             far_dte_arr = np.zeros(len(dts), dtype=int)
@@ -448,21 +455,13 @@ class LiveDerivativesSyncMixin:
             fut_frames.append(
                 pd.DataFrame(
                     {
-                        "symbol": sym,
-                        "trade_date": dts.to_numpy(),
-                        "spot_price": sp_s.to_numpy(),
-                        "front_price": f_px_arr,
-                        "front_dte": np.array(f_dte_list, dtype=int),
-                        "far_price": far_px_arr,
-                        "far_dte": far_dte_arr,
+                        "symbol": sym, "trade_date": dts.to_numpy(), "spot_price": sp_s.to_numpy(),
+                        "front_price": f_px_arr, "front_dte": np.array(f_dte_list, dtype=int),
+                        "far_price": far_px_arr, "far_dte": far_dte_arr,
                         "expected_div_pts": np.array(f_div_list, dtype=float),
                         "far_expected_div_pts": np.array(q_div_list, dtype=float),
-                        "front_contract": np.array(f_ym_list, dtype=object),
-                        "far_contract": np.array(q_ym_list, dtype=object),
-                        "volume": vol_arr,
-                        "total_oi": oi_s.to_numpy(),
-                        "top20_long": top20_l,
-                        "top20_short": top20_s,
+                        "front_contract": np.array(f_ym_list, dtype=object), "far_contract": np.array(q_ym_list, dtype=object),
+                        "volume": vol_arr, "total_oi": oi_s.to_numpy(), "top20_long": top20_l, "top20_short": top20_s,
                         "near_higher_than_far": ((far_px_arr > 0.0) & (f_px_arr > far_px_arr)).astype(int),
                         "seat_obs_date": seat_dt_s.to_numpy(),
                     }
@@ -476,27 +475,16 @@ class LiveDerivativesSyncMixin:
                 continue
             dts = s_k["trade_date"]
             cls = s_k["close"]
-            oi_s = s_k["oi"].replace(0.0, np.nan).ffill().fillna(120000.0)
+            oi_s = carry_forward_positive_series(pd.Series(s_k["oi"].to_numpy(), index=dts), _stored_oi_map(b_sym)).fillna(0.0)
             fut_frames.append(
                 pd.DataFrame(
                     {
-                        "symbol": b_sym,
-                        "trade_date": dts,
-                        "spot_price": cls.to_numpy(),
-                        "front_price": cls.to_numpy(),
-                        "front_dte": 45,
-                        "far_price": cls.to_numpy(),
-                        "far_dte": 135,
-                        "expected_div_pts": 0.0,
-                        "far_expected_div_pts": 0.0,
-                        "front_contract": f"{b_sym}0",
-                        "far_contract": f"{b_sym}0",
-                        "volume": s_k["volume"].to_numpy(),
-                        "total_oi": oi_s.to_numpy(),
-                        "top20_long": np.nan,
-                        "top20_short": np.nan,
-                        "near_higher_than_far": 0,
-                        "seat_obs_date": None,
+                        "symbol": b_sym, "trade_date": dts, "spot_price": cls.to_numpy(),
+                        "front_price": cls.to_numpy(), "front_dte": 45, "far_price": cls.to_numpy(), "far_dte": 135,
+                        "expected_div_pts": 0.0, "far_expected_div_pts": 0.0,
+                        "front_contract": f"{b_sym}0", "far_contract": f"{b_sym}0",
+                        "volume": s_k["volume"].to_numpy(), "total_oi": oi_s.to_numpy(),
+                        "top20_long": np.nan, "top20_short": np.nan, "near_higher_than_far": 0, "seat_obs_date": None,
                     }
                 )
             )
@@ -589,7 +577,7 @@ class LiveDerivativesSyncMixin:
                         "spot_price": nhci_arr, "front_price": nhci_arr, "front_dte": 30,
                         "far_price": nhci_arr, "far_dte": 120, "expected_div_pts": 0.0, "far_expected_div_pts": 0.0,
                         "front_contract": "NHCI", "far_contract": "NHCI",
-                        "volume": 100000.0, "total_oi": 200000.0, "top20_long": np.nan, "top20_short": np.nan,
+                        "volume": 0.0, "total_oi": 0.0, "top20_long": np.nan, "top20_short": np.nan,
                         "near_higher_than_far": 0, "seat_obs_date": None,
                     }
                 )
@@ -679,13 +667,14 @@ class LiveDerivativesSyncMixin:
                     if mo_stats:
                         info.update(mo_stats)
 
-            if "ivix" in info:
+            prefer_cffex = und in {"510300.SH", "000852.SH"}
+            if "ivix" in info and (not prefer_cffex or pd.isna(iv_s.iloc[-1])):
                 iv_s.iloc[-1] = float(info["ivix"])
-            if "volume_pcr" in info:
+            if "volume_pcr" in info and (not prefer_cffex or pd.isna(pcr_s.iloc[-1])):
                 pcr_s.iloc[-1] = float(info["volume_pcr"])
-            if "oi_pcr" in info:
+            if "oi_pcr" in info and (not prefer_cffex or pd.isna(oi_pcr_s.iloc[-1])):
                 oi_pcr_s.iloc[-1] = float(info["oi_pcr"])
-            if "skew_25d" in info:
+            if "skew_25d" in info and (not prefer_cffex or pd.isna(skew_s.iloc[-1])):
                 skew_s.iloc[-1] = float(info["skew_25d"])
 
             opt_frame = pd.DataFrame(

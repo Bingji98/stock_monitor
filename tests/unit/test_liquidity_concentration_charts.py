@@ -131,9 +131,9 @@ def test_liquidity_pipeline_cap_tiers_null_safe_micro_and_m107_promotion(tmp_pat
     n = len(hist["dates"])
     assert n >= 100
     req_keys = (
-        "top1_conc_pct",
         "top5_conc_pct",
         "top10_conc_pct",
+        "mid10_50_conc_pct",
         "bottom50_conc_pct",
         "pairwise_corr",
         "sse50_share_pct",
@@ -149,9 +149,12 @@ def test_liquidity_pipeline_cap_tiers_null_safe_micro_and_m107_promotion(tmp_pat
     for k in req_keys:
         assert k in hist and len(hist[k]) == n, f"Missing or misaligned {k} in turnover_summary.history"
 
-    # Monotone Pareto order: 0 < bottom50 < top10 and top1 < top5 < top10 < 100
+    # Complete 100%-partition Pareto order: 0 < bottom50 < top10, top5 < top10 < 100, and top10 + mid10_50 + bottom50 == 100
     assert 0.0 < hist["bottom50_conc_pct"][-1] < hist["top10_conc_pct"][-1]
-    assert hist["top1_conc_pct"][-1] < hist["top5_conc_pct"][-1] < hist["top10_conc_pct"][-1] < 100.0
+    assert 0.0 < hist["top5_conc_pct"][-1] < hist["top10_conc_pct"][-1] < 100.0
+    assert (
+        hist["top10_conc_pct"][-1] + hist["mid10_50_conc_pct"][-1] + hist["bottom50_conc_pct"][-1]
+    ) == pytest.approx(100.0, abs=0.05)
 
     # Mutually exclusive 4-tier cap sum = 100%
     tot_tier = (
@@ -163,11 +166,11 @@ def test_liquidity_pipeline_cap_tiers_null_safe_micro_and_m107_promotion(tmp_pat
     assert tot_tier == pytest.approx(100.0, abs=0.15)
     assert 0.0 < hist["sse50_share_pct"][-1] < hist["csi300_share_pct"][-1]
 
-    # Verify M1.07 sub_series carries top1, top5, top10, bottom50, corr and promoted_to_panel == 'pareto-conc-chart'
+    # Verify M1.07 sub_series carries top5, top10, mid10_50, bottom50, corr and promoted_to_panel == 'pareto-conc-chart'
     m107 = next(r for r in snap["modules"]["broad_market"]["readings"] if r["indicator_id"] == "M1.07")
     assert m107["extra"].get("promoted_to_panel") == "pareto-conc-chart"
     tr_keys = {t["key"] for t in m107["extra"]["series_list"]}
-    assert {"top1", "top5", "top10", "bottom50", "corr"} <= tr_keys
+    assert {"top5", "top10", "mid10_50", "bottom50", "corr"} <= tr_keys
 
     # Null-safety guard: when 000905.SH is absent on legacy DB, micro_cap_share_pct MUST be None (never fake >50%!)
     with store._connect() as conn:
@@ -249,13 +252,14 @@ if (paretoPolys.length < 5) {{
   throw new Error(`Expected >=5 polylines (Top 1%/5%/10%, Bottom 50%, Pairwise Corr) on #pareto-conc-chart, got ${{paretoPolys.length}}`);
 }}
 
-// Sparse single-point live fallback safety (e.g. legacy DB with 865 Top-5% points and 1 live Top-1% point)
+// Sparse single-point live fallback safety (e.g. legacy DB with 865 Top-5% points and 1 live 10%-50% point)
 const sparseTs = JSON.parse(JSON.stringify(snap.turnover_summary));
-sparseTs.history.top1_conc_pct = sparseTs.history.top1_conc_pct.map((v, i, a) => (i === a.length - 1 ? v : null));
+sparseTs.history.mid10_50_conc_pct = sparseTs.history.mid10_50_conc_pct.map((v, i, a) => (i === a.length - 1 ? v : null));
+sparseTs.history.top10_conc_pct = sparseTs.history.top10_conc_pct.map((v, i, a) => (i === a.length - 1 ? v : null));
 const hostSparse = new FakeNode("div");
 renderParetoConcentrationChart(hostSparse, sparseTs, ctx);
 if (hostSparse.queryAll((n) => n.tagName === "svg").length !== 1) {{
-  throw new Error("Expected sparse single-point Top-1% to render SVG cleanly without throwing");
+  throw new Error("Expected sparse single-point 10%-50% to render SVG cleanly without throwing");
 }}
 
 const hostTier = new FakeNode("div");

@@ -105,10 +105,10 @@ def evaluate_trace_signal(
             if p <= 20.0:
                 return SignalState.BULLISH_ENTRY
             return SignalState.NEUTRAL_HOLD
-        if k == "top1":
-            if v >= 23.0 or p >= 90.0:
+        if k == "mid10_50":
+            if v <= 24.0 or p <= 10.0:
                 return SignalState.WARNING
-            if v <= 15.0 or p <= 20.0:
+            if v >= 31.0 or p >= 75.0:
                 return SignalState.BULLISH_ENTRY
             return SignalState.NEUTRAL_HOLD
         if k == "top10":

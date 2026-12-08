@@ -3,7 +3,8 @@
  * ====================================================================================================
  * Powers the 2nd row of the Top Liquidity Observatory:
  *   1. `renderParetoConcentrationChart` (`#pareto-conc-chart`):
- *      - Strict head-to-tail selection order: Top 1% → Top 5% → Top 10% → Bottom 50% (+ 40D Pairwise Corr ρ)
+ *      - Complete 100%-partition head-to-tail order: Top 5% → Top 10% → 10%-50% Mid-Tier → Bottom 50% Tail (+ 40D Corr ρ)
+ *      - Conservation identity: `Top 10% + [10%..50%] + Bottom 50% == 100%` (with `Top 5%` nested inside `Top 10%`).
  *      - 2D nearest-curve hover snapping, polyline highlight/dimming, and single-curve focused tooltip.
  *   2. `renderIndexTierShareChart` (`#index-tier-chart`):
  *      - Strict head-to-tail cap & board selection order:
@@ -194,12 +195,23 @@ export function renderParetoConcentrationChart(host, turnoverSummary, ctx, opts 
   const padB = H - botY1;
   const plotW = W - padL - padR;
 
-  // Strict head-to-tail order: Top 1% -> Top 5% -> Top 10% -> Bottom 50%
+  const rawTop10 = sliceNullable(hist.top10_conc_pct, cut, n);
+  const rawBot50 = sliceNullable(hist.bottom50_conc_pct, cut, n);
+  const rawMid = sliceNullable(hist.mid10_50_conc_pct, cut, n);
+  const midValues = rawMid.map((v, idx) => {
+    if (v !== null) return v;
+    if (rawTop10[idx] !== null && rawBot50[idx] !== null) {
+      return Number(Math.max(0.0, Math.min(100.0, 100.0 - rawTop10[idx] - rawBot50[idx])).toFixed(2));
+    }
+    return null;
+  });
+
+  // Strict head-to-tail 100%-partition order: Top 5% (nested) -> Top 10% -> 10%-50% Mid-Tier -> Bottom 50% Tail
   const topTraces = [
-    { key: "top1", label: L.concLegTop1 || (isEn ? "Top 1% (~52)" : "前1%龙头(~52只)"), color: "#f43f5e", dash: "none", width: "1.95", values: sliceNullable(hist.top1_conc_pct, cut, n) },
-    { key: "top5", label: L.concLegTop5 || (isEn ? "Top 5% (~260)" : "前5%集中度(~260只)"), color: "#38bdf8", dash: "none", width: "2.25", area: true, values: sliceNullable(hist.top5_conc_pct, cut, n) },
-    { key: "top10", label: L.concLegTop10 || (isEn ? "Top 10% (~520)" : "前10%占比(~520只)"), color: "#a78bfa", dash: "4,3", width: "1.75", values: sliceNullable(hist.top10_conc_pct, cut, n) },
-    { key: "bot50", label: L.concLegBot50 || (isEn ? "Bottom 50% (~2600)" : "后50%长尾(~2600只)"), color: "#10b981", dash: "none", width: "1.85", values: sliceNullable(hist.bottom50_conc_pct, cut, n) },
+    { key: "top5", label: L.concLegTop5 || (isEn ? "Top 5% (~260)" : "前5%核心(~260只)"), color: "#38bdf8", dash: "none", width: "2.25", area: true, values: sliceNullable(hist.top5_conc_pct, cut, n) },
+    { key: "top10", label: L.concLegTop10 || (isEn ? "Top 10% (~520)" : "前10%头部(~520只)"), color: "#a78bfa", dash: "none", width: "1.95", values: rawTop10 },
+    { key: "mid10_50", label: L.concLegMid10_50 || (isEn ? "10%–50% Mid (~2080)" : "10%-50%中坚(~2080只)"), color: "#fb7185", dash: "4,3", width: "1.95", values: midValues },
+    { key: "bot50", label: L.concLegBot50 || (isEn ? "Bottom 50% (~2600)" : "后50%长尾(~2600只)"), color: "#10b981", dash: "none", width: "1.9", values: rawBot50 },
   ];
   const corrValues = sliceNullable(hist.pairwise_corr, cut, n);
   const corrTrace = {

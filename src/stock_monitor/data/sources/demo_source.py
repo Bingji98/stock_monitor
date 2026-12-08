@@ -369,6 +369,9 @@ class DemoScenarioSource:
         adv_cnt = np.clip((5100 * (0.5 + 18.0 * broad_ret)).astype(int), 300, 4800)
         dec_cnt = 5100 - adv_cnt
         log_trin_arr = np.log(trin)
+        top10_demo = np.clip(top5 * 1.44, 48.0, 76.0)
+        bot50_demo = np.clip(100.0 - top5 * 1.92, 5.5, 22.0)
+        mid10_50_demo = np.clip(100.0 - top10_demo - bot50_demo, 0.0, 100.0)
         mb_df = pd.DataFrame(
             {
                 "trade_date": d_str,
@@ -387,8 +390,9 @@ class DemoScenarioSource:
                 "amihud_illiq": illiq,
                 "top1_conc_pct": np.clip(top5 * 0.42, 10.0, 32.0),
                 "top5_conc_pct": top5,
-                "top10_conc_pct": np.clip(top5 * 1.44, 48.0, 76.0),
-                "bottom50_conc_pct": np.clip(100.0 - top5 * 1.92, 5.5, 22.0),
+                "top10_conc_pct": top10_demo,
+                "mid10_50_conc_pct": mid10_50_demo,
+                "bottom50_conc_pct": bot50_demo,
                 "pairwise_corr": np.clip(0.32 + (0.35 * tail if self.scenario in {"double_kill_crisis", "tech_ice_bottom"} else 0.05 * np.sin(np.arange(n) * 0.1)), 0.08, 0.85),
                 "margin_buy_ratio_pct": margin_pct,
                 "broad_etf_net_flow_yi": np.where(self.scenario == "tech_ice_bottom", 85.0 * tail + 5.0, rng.normal(2.0, 18.0, n)),

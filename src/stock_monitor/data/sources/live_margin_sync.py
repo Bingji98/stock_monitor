@@ -12,6 +12,10 @@ import numpy as np
 import pandas as pd
 
 from stock_monitor.data.calendar import CST_TZ as _CST
+from stock_monitor.data.continuity import (
+    anchor_incremental_breadth_delta,
+    compute_mid10_50_conc_pct,
+)
 from stock_monitor.data.sources.live_breadth_backfill import (
     _BREADTH_SAMPLE_TICKERS,
     _DIVIDEND_SAMPLE_TICKERS,
@@ -224,7 +228,7 @@ class LiveMarginSyncMixin:
         illiq_hist = sample_illiq.ffill()
 
         # Unobserved historical cross-sectional concentration & limit-up metrics stay NaN (NULL), NEVER fake formulas! (Audit B2/B3)
-        pareto_cols = ("top1_conc_pct", "top5_conc_pct", "top10_conc_pct", "bottom50_conc_pct")
+        pareto_cols = ("top1_conc_pct", "top5_conc_pct", "top10_conc_pct", "mid10_50_conc_pct", "bottom50_conc_pct")
         pareto_map = {col: pd.Series(np.nan, index=idx_dates, dtype=float) for col in pareto_cols}
         zt_hist = pd.Series(np.nan, index=idx_dates, dtype=float)
         dt_hist = pd.Series(np.nan, index=idx_dates, dtype=float)
@@ -313,6 +317,13 @@ class LiveMarginSyncMixin:
             for col in pareto_cols:
                 if live_metrics.get(col) is not None:
                     pareto_map[col].loc[latest_date] = float(live_metrics[col])
+            if pd.isna(pareto_map["mid10_50_conc_pct"].loc[latest_date]):
+                derived_mid = compute_mid10_50_conc_pct(
+                    pareto_map["top10_conc_pct"].loc[latest_date],
+                    pareto_map["bottom50_conc_pct"].loc[latest_date],
+                )
+                if derived_mid is not None:
+                    pareto_map["mid10_50_conc_pct"].loc[latest_date] = derived_mid
             if live_metrics.get("limit_up_count") is not None:
                 zt_hist.loc[latest_date] = float(live_metrics["limit_up_count"])
             if live_metrics.get("limit_down_count") is not None:
@@ -320,6 +331,8 @@ class LiveMarginSyncMixin:
             if "broken_limit_rate_pct" in live_metrics:
                 brk_v = live_metrics["broken_limit_rate_pct"]
                 broken_hist.loc[latest_date] = float(brk_v) if brk_v is not None else np.nan
+            if live_metrics.get("prev_limit_up_prem_pct") is not None:
+                prem_s.loc[latest_date] = float(live_metrics["prev_limit_up_prem_pct"])
             if (
                 not existing_mb.empty
                 and "breadth_source" in ex_df.columns
@@ -343,24 +356,37 @@ class LiveMarginSyncMixin:
                     if not prior_full.empty:
                         prev_dt = str(prior_full.index[-1])
                         has_prev_sample = prev_dt in sample_ma20.index
+                        net_adv_r = float(adv_l - dec_l) / float(max(tot_l, 1))
                         d_ma20 = float(sample_ma20.loc[latest_date] - sample_ma20.loc[prev_dt]) if has_prev_sample else 0.0
                         d_ma60 = float(sample_ma60.loc[latest_date] - sample_ma60.loc[prev_dt]) if has_prev_sample else 0.0
                         d_ma200 = float(sample_ma200.loc[latest_date] - sample_ma200.loc[prev_dt]) if has_prev_sample else 0.0
                         d_nh60 = float(sample_nh60.loc[latest_date] - sample_nh60.loc[prev_dt]) if has_prev_sample else 0.0
                         d_nh250 = float(sample_nh250.loc[latest_date] - sample_nh250.loc[prev_dt]) if has_prev_sample else 0.0
-                        ma20_s.loc[latest_date] = float(np.clip(float(prior_full.loc[prev_dt, "ma20_pct"]) + d_ma20, 0.0, 100.0))
-                        ma60_s.loc[latest_date] = float(np.clip(float(prior_full.loc[prev_dt, "ma60_pct"]) + d_ma60, 0.0, 100.0))
-                        ma200_s.loc[latest_date] = float(np.clip(float(prior_full.loc[prev_dt, "ma200_pct"]) + d_ma200, 0.0, 100.0))
-                        nh60_s.loc[latest_date] = float(np.clip(float(prior_full.loc[prev_dt, "nh60_nl60_pct"]) + d_nh60, -100.0, 100.0))
-                        nh250_s.loc[latest_date] = float(np.clip(float(prior_full.loc[prev_dt, "nh250_nl250_pct"]) + d_nh250, -100.0, 100.0))
+                        ma20_s.loc[latest_date] = anchor_incremental_breadth_delta(
+                            float(prior_full.loc[prev_dt, "ma20_pct"]), d_ma20, net_adv_r, shrink=0.65, lo=0.0, hi=100.0
+                        )
+                        ma60_s.loc[latest_date] = anchor_incremental_breadth_delta(
+                            float(prior_full.loc[prev_dt, "ma60_pct"]), d_ma60, net_adv_r, shrink=0.65, lo=0.0, hi=100.0
+                        )
+                        ma200_s.loc[latest_date] = anchor_incremental_breadth_delta(
+                            float(prior_full.loc[prev_dt, "ma200_pct"]), d_ma200, net_adv_r, shrink=0.65, lo=0.0, hi=100.0
+                        )
+                        nh60_s.loc[latest_date] = anchor_incremental_breadth_delta(
+                            float(prior_full.loc[prev_dt, "nh60_nl60_pct"]), d_nh60, net_adv_r, shrink=0.35, lo=-100.0, hi=100.0
+                        )
+                        nh250_s.loc[latest_date] = anchor_incremental_breadth_delta(
+                            float(prior_full.loc[prev_dt, "nh250_nl250_pct"]), d_nh250, net_adv_r, shrink=0.35, lo=-100.0, hi=100.0
+                        )
                         if "pairwise_corr" in prior_full.columns and pd.notna(prior_full.loc[prev_dt, "pairwise_corr"]):
                             d_pcorr = (
                                 float(sample_pcorr.loc[latest_date] - sample_pcorr.loc[prev_dt])
                                 if (prev_dt in sample_pcorr.index and latest_date in sample_pcorr.index)
                                 else 0.0
                             )
+                            if not np.isfinite(d_pcorr):
+                                d_pcorr = 0.0
                             pcorr_s.loc[latest_date] = float(
-                                np.clip(float(prior_full.loc[prev_dt, "pairwise_corr"]) + d_pcorr, -1.0, 1.0)
+                                np.clip(float(prior_full.loc[prev_dt, "pairwise_corr"]) + 0.55 * d_pcorr, -1.0, 1.0)
                             )
                 src_s.loc[latest_date] = "live_all_a"
 
@@ -386,6 +412,7 @@ class LiveMarginSyncMixin:
                 "top1_conc_pct": pareto_map["top1_conc_pct"].to_numpy(),
                 "top5_conc_pct": pareto_map["top5_conc_pct"].to_numpy(),
                 "top10_conc_pct": pareto_map["top10_conc_pct"].to_numpy(),
+                "mid10_50_conc_pct": pareto_map["mid10_50_conc_pct"].to_numpy(),
                 "bottom50_conc_pct": pareto_map["bottom50_conc_pct"].to_numpy(),
                 "pairwise_corr": pcorr_s.to_numpy(),
                 "margin_buy_ratio_pct": margin_pct_s.to_numpy(),
