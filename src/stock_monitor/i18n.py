@@ -140,8 +140,49 @@ def _fmt_zh_reading(r: dict[str, Any]) -> str:
     if iid == "M1.01":
         pe_v = ex.get("pe_ttm")
         pe_p = ex.get("pe_percentile_3y")
+        sse_pe_v = ex.get("sse_pe_ttm")
+        sse_pe_p = ex.get("sse_pe_percentile_3y")
         pe_part = f"，中证全指官方PE_TTM={pe_v}倍（近3年分位 {pe_p:.0f}%）" if isinstance(pe_v, (int, float)) and isinstance(pe_p, (int, float)) else ""
-        return f"全A盈利收益率减10Y国债利差（ERP）={val_str}（{pct_str}）{pe_part}，状态判定：{hint}。"
+        sse_part = (
+            f"，上证指数官方PE_TTM={sse_pe_v}倍（近3年分位 {sse_pe_p:.0f}%）"
+            if isinstance(sse_pe_v, (int, float)) and isinstance(sse_pe_p, (int, float))
+            else ""
+        )
+        return f"全A盈利收益率减10Y国债利差（ERP）={val_str}（{pct_str}）{pe_part}{sse_part}，状态判定：{hint}。"
+    if iid == "M1.13":
+        smap = ex.get("style_20d_returns_pct") or {}
+        legs = " / ".join(
+            f"{lbl} {smap[k]:+.1f}%"
+            for k, lbl in (("sse50", "上证50"), ("csi300", "沪深300"), ("csi500", "中证500"), ("chinext", "创业板"), ("csi1000", "中证1000"))
+            if isinstance(smap.get(k), (int, float))
+        )
+        leg_s = f"；五宽基20日：{legs}" if legs else ""
+        return f"A股小盘-大盘20日风格剪刀差（中证1000减上证50）={val_str}（{pct_str}{leg_s}；{hint}）。"
+    if iid == "M1.14":
+        pol = ex.get("policy_rate_pct")
+        bp = ex.get("dr007_minus_policy_bp")
+        ncd = ex.get("ncd_1y_pct")
+        pol_s = f"，对照央行主要政策利率锚 {pol:.2f}%（偏离 {bp:+.1f}bp）" if isinstance(pol, (int, float)) and isinstance(bp, (int, float)) else ""
+        ncd_s = f"，1Y AAA同业存单 {ncd:.2f}%" if isinstance(ncd, (int, float)) else ""
+        return f"银行间DR007={val_str}{pol_s}{ncd_s}（{pct_str}，{hint}）。"
+    if iid == "M1.15":
+        c20 = ex.get("cum_20d_net_yi")
+        flow_lbl = "净投放" if (isinstance(raw, (int, float)) and raw >= 0) else "净回笼"
+        abs_str = f"{abs(raw):.2f}{unit}" if isinstance(raw, (int, float)) else "N/A"
+        c20_s = f"，近20日累计净额 {c20:+.0f}亿元" if isinstance(c20, (int, float)) else ""
+        return f"央行公开市场当日{flow_lbl} {abs_str}{c20_s}（{pct_str}，{hint}）。"
+    if iid == "M2.19":
+        nh = ex.get("nhci_ret20_pct")
+        m12 = ex.get("m1_m2_spread_pp")
+        nh_s = f"，南华工业品20日涨跌 {nh:+.1f}%" if isinstance(nh, (int, float)) else ""
+        m12_s = f"，M1-M2剪刀差 {m12:+.1f}%" if isinstance(m12, (int, float)) else ""
+        return f"铜金比（CU/AU）={val_str}{nh_s}{m12_s}（{pct_str}，{hint}）。"
+    if iid == "M2.20":
+        on_v = ex.get("hibor_on_pct")
+        m3_v = ex.get("hibor_3m_pct")
+        on_s = f"，隔夜 {on_v:.2f}%" if isinstance(on_v, (int, float)) else ""
+        m3_s = f"，3个月 {m3_v:.2f}%" if isinstance(m3_v, (int, float)) else ""
+        return f"离岸人民币香港同业拆息 CNH HIBOR 1周={val_str}{on_s}{m3_s}（{pct_str}，{hint}）。"
     if iid == "M1.08":
         mn = ex.get("margin_net_buy_yi")
         ef = ex.get("broad_etf_net_flow_yi")

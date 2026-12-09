@@ -123,7 +123,7 @@ The system catalogs **56 items** (**49 core indicators** [5 promoted into the 6 
 .venv/bin/stock_monitor serve --host 127.0.0.1 --port 8050
 ```
 - **Live Quant Cockpit**: Open **http://127.0.0.1:8050** (supports **`中文 | EN`** instant switching, `7D–3Y` synchronized lookback windows, historical session replay, multi-curve legend filtering, 2D nearest-curve hover snapping, and **`⛶ Zoom / ⤢ Fullscreen (F)`**).
-- **Bilingual Formula Encyclopedia**: Open **http://127.0.0.1:8050/guide** (or click **`Guide ↗`** on any chart/card) for exact formulas, data sources, signal thresholds, and microstructure pitfalls across all 51 cataloged items.
+- **Bilingual Formula Encyclopedia**: Open **http://127.0.0.1:8050/guide** (or click **`Guide ↗`** on any chart/card) for exact formulas, data sources, signal thresholds, and microstructure pitfalls across all 56 cataloged items.
 
 ### 2. Live Sync, Full-Market Historical Backfill & CLI Inspection
 ```bash

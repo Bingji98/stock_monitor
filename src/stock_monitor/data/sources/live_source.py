@@ -82,6 +82,7 @@ _INDEX_QQ_CODES: dict[str, str] = {
     "000994.CSI": "sh000994",
     "399808.SZ": "sz399808",
     "513180.SH": "sh513180",
+    "513630.SH": "sh513630",
 }
 
 _HK_TECH_BREADTH_CODES: tuple[str, ...] = HK_TECH_BREADTH_CODES
@@ -443,7 +444,7 @@ class LiveMarketSource(
                 c_s = kdf["close"]
                 st_mv, px_map_mv = _stored_idx_series(sym, "free_float_mv")
                 st_mv = st_mv[st_mv > 0.0]
-                if sym in {"513180.SH", "511090.SH"}:
+                if sym in {"513180.SH", "511090.SH", "513630.SH"}:
                     etf_mv = self._fetch_etf_float_mv(client, qq_code)
                     if etf_mv is not None:
                         mv_col: Any = (etf_mv * (c_s / last_c)).to_numpy()

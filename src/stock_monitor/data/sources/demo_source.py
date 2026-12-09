@@ -140,6 +140,7 @@ class DemoScenarioSource:
             "000994.CSI": (comm_close, total_mkt_amt * 0.08, pe_all_a * 2.0, 1.4),
             "399808.SZ": (ne_close, ne_amt_arr, pe_all_a * 1.5, 1.6),
             "513180.SH": (hk_etf_close, hk_amt_arr, np.nan, np.nan),
+            "513630.SH": (div_close / 4200.0, hk_amt_arr * 0.65, np.nan, div_yield * 1.15),
         }
         for sym, (cls_arr, amt_arr, pe_arr, dy_arr) in idx_map.items():
             ma20_arr = np.clip(50.0 + 25.0 * np.sin(np.linspace(0, 6, n)), 8.0, 92.0)
@@ -149,7 +150,7 @@ class DemoScenarioSource:
                 ma20_arr[-30:] = np.linspace(75.0, 88.0, 30)
             elif sym == "513180.SH" and self.scenario == "tech_ice_bottom":
                 ma20_arr[-30:] = np.linspace(24.0, 10.0, 30)
-            mv_arr = 4.0e10 * (cls_arr / max(float(cls_arr[-1]), 1e-6)) if sym == "513180.SH" else total_mkt_amt * 38.0
+            mv_arr = 4.0e10 * (cls_arr / max(float(cls_arr[-1]), 1e-6)) if sym in {"513180.SH", "513630.SH"} else total_mkt_amt * 38.0
             index_rows.append(
                 pd.DataFrame(
                     {

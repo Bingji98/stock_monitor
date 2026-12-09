@@ -110,8 +110,8 @@ ENTRIES_LEARNING: tuple[IndicatorDocSpec, ...] = (
             en="Tracks DR007 against PBOC's primary policy rate anchor (switched from 7D OMO 1.40% to O/N OMO 1.25% on 2026-11-02) and 1Y AAA NCD.",
         ),
         data_source=BiText(
-            zh="中国货币网(CFETS)官方DR007加权利率、1年期AAA同业存单到期收益率(CYCC41B)及中国人民银行官方政策利率公告",
-            en="CFETS official DR007, 1Y AAA NCD (CYCC41B) yield, and PBOC statutory primary policy rate announcements",
+            zh="中国货币网(CFETS)官方DR007/FDR007、中央结算公司(ChinaBond)+中国货币网1年期AAA同业存单(CYCC41B)及中国人民银行官方政策利率公告",
+            en="CFETS official DR007/FDR007, ChinaBond + CFETS 1Y AAA NCD (CYCC41B) yield, and PBOC statutory primary policy rate announcements",
         ),
         meaning=BiText(
             zh="DR007是存款类机构7天质押式回购利率，最纯正反映银行体系流动性；2024年7月央行淡化MLF确立7天OMO为主要政策利率，2026年11月2日进一步换锚为隔夜逆回购利率（1.25%）。DR007相对政策锚的偏离决定短端松紧，1Y AAA存单则刻画银行中端负债成本。",
@@ -163,8 +163,8 @@ ENTRIES_LEARNING: tuple[IndicatorDocSpec, ...] = (
             en="Daily Net = Gross Injection minus Scheduled Maturities across Pledged OMO, Outright Reverse Repo, and MLF.",
         ),
         formula=BiText(
-            zh="TotalNet_t (亿) = OMO_Net_t + OutrightRepo_Net_t + MLF_Net_t ; Cum20D_t = Σ_{i=0..19} TotalNet_{t-i}",
-            en="TotalNet_t (100M) = OMO_Net_t + OutrightRepo_Net_t + MLF_Net_t ; Cum20D_t = Sum_{20D}(TotalNet)",
+            zh="TotalNet_t (亿, 左轴) = OMO_Net_t + OutrightRepo_Net_t + MLF_Net_t ; Cum20D_t (万亿, 右轴) = Σ_{i=0..19} TotalNet_{t-i} / 10000",
+            en="TotalNet_t (100M, Left) = OMO_Net_t + OutrightRepo_Net_t + MLF_Net_t ; Cum20D_t (Tn, Right) = Sum_{20D}(TotalNet) / 10000",
         ),
         signals=SignalPlaybook(
             bullish=BiText(

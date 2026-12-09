@@ -272,3 +272,19 @@ def evaluate_live_cache_policy(
     if age_sec < 1800.0:
         return True, "off_hours_recent_sync"
     return False, "off_hours_stale_db"
+
+
+def align_level_to_sse_causal(raw_s: pd.Series, target_dates: pd.DatetimeIndex) -> pd.Series:
+    """Causally align a <=15:00 CST rate/level series onto SSE sessions without dropping weekend/holiday fixes."""
+    if raw_s.empty:
+        return pd.Series(dtype=float)
+    clean = raw_s.dropna().sort_index()
+    clean = clean[~clean.index.duplicated(keep="last")]
+    if clean.empty or len(target_dates) == 0:
+        return clean
+    tgt = pd.DatetimeIndex(target_dates).sort_values().unique()
+    clipped = clean.loc[clean.index <= tgt[-1]]
+    if clipped.empty:
+        return pd.Series(dtype=float)
+    union_idx = tgt.union(clipped.index).sort_values()
+    return clipped.reindex(union_idx).ffill().reindex(tgt)

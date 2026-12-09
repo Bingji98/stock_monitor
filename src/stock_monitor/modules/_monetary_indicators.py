@@ -7,6 +7,7 @@ from typing import Any
 import pandas as pd
 
 from stock_monitor.config import AppConfig
+from stock_monitor.data.calendar import align_level_to_sse_causal as _align_level_to_sse_causal
 from stock_monitor.data.provider import MarketDataProvider
 from stock_monitor.domain.enums import SignalState
 from stock_monitor.domain.signals import IndicatorReading
@@ -26,10 +27,10 @@ def build_m114_monetary_corridor(
     pol_raw, _ = provider.get_macro_raw("PBOC_POLICY_RATE")
     ncd_raw, _ = provider.get_macro_raw("NCD_1Y_AAA")
 
-    base_idx = dr007_raw.index if not dr007_raw.empty else (target_dates if target_dates is not None else pd.DatetimeIndex([]))
-    dr_s = dr007_raw.reindex(base_idx).ffill().dropna() if not dr007_raw.empty else pd.Series(dtype=float)
-    pol_s = pol_raw.reindex(dr_s.index).ffill() if (not pol_raw.empty and not dr_s.empty) else pd.Series(dtype=float)
-    ncd_s = ncd_raw.reindex(dr_s.index).ffill() if (not ncd_raw.empty and not dr_s.empty) else pd.Series(dtype=float)
+    sse_idx = target_dates if (target_dates is not None and len(target_dates) > 0) else provider.get_sse_dates()
+    dr_s = _align_level_to_sse_causal(dr007_raw, sse_idx).dropna()
+    pol_s = _align_level_to_sse_causal(pol_raw, dr_s.index) if not dr_s.empty else _align_level_to_sse_causal(pol_raw, sse_idx)
+    ncd_s = _align_level_to_sse_causal(ncd_raw, dr_s.index) if not dr_s.empty else _align_level_to_sse_causal(ncd_raw, sse_idx)
 
     cur_dr = float(dr_s.iloc[-1]) if not dr_s.empty else None
     cur_pol = float(pol_s.dropna().iloc[-1]) if not pol_s.dropna().empty else None
@@ -78,6 +79,26 @@ def build_m114_monetary_corridor(
     )
 
 
+def _align_flow_to_sse_causal(raw_s: pd.Series, target_dates: pd.DatetimeIndex) -> pd.Series:
+    """Causally bucket daily flow amounts onto SSE sessions without fabricating pre-history zeros."""
+    if raw_s.empty:
+        return pd.Series(dtype=float)
+    clean = raw_s.dropna().sort_index()
+    clean = clean[~clean.index.duplicated(keep="last")]
+    if clean.empty or len(target_dates) == 0:
+        return clean
+    tgt = pd.DatetimeIndex(target_dates).sort_values().unique()
+    clipped = clean.loc[clean.index <= tgt[-1]]
+    if clipped.empty:
+        return pd.Series(dtype=float)
+    active_idx = tgt[tgt >= clipped.index[0]]
+    if len(active_idx) == 0:
+        return pd.Series(dtype=float)
+    pos = active_idx.searchsorted(clipped.index, side="left")
+    mapped = pd.Series(clipped.to_numpy(dtype=float), index=active_idx[pos])
+    return mapped.groupby(level=0).sum().reindex(active_idx, fill_value=0.0)
+
+
 def build_m115_pboc_net_liquidity(
     provider: MarketDataProvider,
     cfg: AppConfig,
@@ -86,12 +107,19 @@ def build_m115_pboc_net_liquidity(
     min_p: int,
 ) -> IndicatorReading:
     """M1.15: PBOC Open Market Net Injection/Withdrawal (Pledged OMO + Outright Reverse Repo + MLF)."""
-    tot_s, _ = provider.get_macro_raw("PBOC_TOTAL_NET_YI")
-    omo_s, _ = provider.get_macro_raw("PBOC_OMO_NET_YI")
-    out_s, _ = provider.get_macro_raw("PBOC_OUTRIGHT_NET_YI")
-    mlf_s, _ = provider.get_macro_raw("PBOC_MLF_NET_YI")
+    sse_idx = provider.get_sse_dates()
+    tot_raw, _ = provider.get_macro_raw("PBOC_TOTAL_NET_YI")
+    omo_raw, _ = provider.get_macro_raw("PBOC_OMO_NET_YI")
+    out_raw, _ = provider.get_macro_raw("PBOC_OUTRIGHT_NET_YI")
+    mlf_raw, _ = provider.get_macro_raw("PBOC_MLF_NET_YI")
+
+    tot_s = _align_flow_to_sse_causal(tot_raw, sse_idx)
+    omo_s = _align_flow_to_sse_causal(omo_raw, tot_s.index) if not tot_s.empty else pd.Series(dtype=float)
+    out_s = _align_flow_to_sse_causal(out_raw, tot_s.index) if not tot_s.empty else pd.Series(dtype=float)
+    mlf_s = _align_flow_to_sse_causal(mlf_raw, tot_s.index) if not tot_s.empty else pd.Series(dtype=float)
 
     roll20_s = tot_s.rolling(20, min_periods=1).sum() if not tot_s.empty else pd.Series(dtype=float)
+    roll20_tn_s = (roll20_s / 10000.0) if not roll20_s.empty else pd.Series(dtype=float)
     cur_net = float(tot_s.iloc[-1]) if not tot_s.empty else None
     cur_20d = float(roll20_s.iloc[-1]) if not roll20_s.empty else None
 
@@ -109,11 +137,11 @@ def build_m115_pboc_net_liquidity(
         txt = f"PBOC liquidity neutral: Daily {cur_net:+.0f} Yi, 20D Cumulative {cur_20d or 0.0:+.0f} Yi."
 
     sub_series: list[dict[str, Any]] = [
-        {"key": "total_net", "label_zh": "当日总净投放(亿)", "label_en": "Total Net (100M)", "unit": "100M", "color": "#38bdf8", "series": tot_s},
-        {"key": "roll20_net", "label_zh": "20日累计净投放(亿)", "label_en": "20D Cum Net (100M)", "unit": "100M", "color": "#f59e0b", "series": roll20_s},
-        {"key": "omo_net", "label_zh": "质押式逆回购净额", "label_en": "Pledged OMO Net", "unit": "100M", "color": "#10b981", "series": omo_s},
-        {"key": "outright_net", "label_zh": "买断式逆回购净额", "label_en": "Outright Repo Net", "unit": "100M", "color": "#a78bfa", "series": out_s},
-        {"key": "mlf_net", "label_zh": "MLF 净投放", "label_en": "MLF Net", "unit": "100M", "color": "#fb7185", "series": mlf_s},
+        {"key": "total_net", "label_zh": "当日总净投放(亿)", "label_en": "Total Net (100M)", "unit": "100M", "color": "#38bdf8", "series": tot_s, "axis_mode": "zero_centered", "min_span": 1500.0},
+        {"key": "roll20_net", "label_zh": "20日累计净投放(万亿)", "label_en": "20D Cum Net (Tn)", "unit": "Tn", "color": "#f59e0b", "series": roll20_tn_s, "axis_mode": "zero_centered", "min_span": 0.35},
+        {"key": "omo_net", "label_zh": "质押式逆回购净额", "label_en": "Pledged OMO Net", "unit": "100M", "color": "#10b981", "series": omo_s, "axis_mode": "zero_centered", "min_span": 1500.0},
+        {"key": "outright_net", "label_zh": "买断式逆回购净额", "label_en": "Outright Repo Net", "unit": "100M", "color": "#a78bfa", "series": out_s, "axis_mode": "zero_centered", "min_span": 1500.0},
+        {"key": "mlf_net", "label_zh": "MLF 净投放", "label_en": "MLF Net", "unit": "100M", "color": "#fb7185", "series": mlf_s, "axis_mode": "zero_centered", "min_span": 1500.0},
     ]
 
     return build_indicator_reading(
@@ -144,14 +172,20 @@ def build_m220_cnh_hibor(
     min_p: int,
 ) -> IndicatorReading:
     """M2.20: Offshore RMB Hong Kong Interbank Offered Rate (CNH HIBOR O/N, 1W, 3M)."""
-    on_s, _ = provider.get_macro_raw("CNH_HIBOR_ON")
-    w1_s, _ = provider.get_macro_raw("CNH_HIBOR_1W")
-    m3_s, _ = provider.get_macro_raw("CNH_HIBOR_3M")
+    sse_idx = provider.get_sse_dates()
+    on_raw, _ = provider.get_macro_raw("CNH_HIBOR_ON")
+    w1_raw, _ = provider.get_macro_raw("CNH_HIBOR_1W")
+    m3_raw, _ = provider.get_macro_raw("CNH_HIBOR_3M")
 
-    primary = w1_s if not w1_s.empty else on_s
+    # HK TMA publishes CNH HIBOR fixings at 11:15 HKT (before 15:00 CST SSE close), so <= T causal step alignment is exact
+    w1_s = _align_level_to_sse_causal(w1_raw, sse_idx).dropna()
+    on_s = _align_level_to_sse_causal(on_raw, w1_s.index if not w1_s.empty else sse_idx)
+    m3_s = _align_level_to_sse_causal(m3_raw, w1_s.index if not w1_s.empty else sse_idx)
+
     cur_on = float(on_s.dropna().iloc[-1]) if not on_s.dropna().empty else None
     cur_1w = float(w1_s.dropna().iloc[-1]) if not w1_s.dropna().empty else None
     cur_3m = float(m3_s.dropna().iloc[-1]) if not m3_s.dropna().empty else None
+    primary = w1_s
 
     if primary.empty or cur_1w is None:
         sig = SignalState.WARMUP

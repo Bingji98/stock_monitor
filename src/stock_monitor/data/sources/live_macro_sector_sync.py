@@ -82,10 +82,10 @@ class LiveMacroSectorSyncMixin:
                 f"&sortColumns=TRADE_DATE&sortTypes=-1"
             )
             try:
-                rj = self._get_with_retry(client, url, retries=2).json()
+                rj = self._get_with_retry(client, url, retries=1).json()
                 data = ((rj.get("result") or {}).get("data")) or []
             except Exception:
-                continue
+                break
             for rec in data:
                 dt_raw = str(rec.get("TRADE_DATE") or "")[:10]
                 if len(dt_raw) != 10:

@@ -362,7 +362,7 @@ export function renderIndicatorStage(stageHost, reading, ctx, opts = {}) {
           pts.forEach((p) => {
             const topY = Math.min(p.y, zeroLineY);
             const hBar = Math.max(1.0, Math.abs(p.y - zeroLineY));
-            const barColor = p.v >= 0 ? "#10b981" : "#f43f5e";
+            const barColor = p.val >= 0 ? "#10b981" : "#f43f5e";
             dataLayer.appendChild(svgEl("rect", {
               x: (p.x - barW * 0.5).toFixed(1),
               y: topY.toFixed(1),

@@ -7,6 +7,7 @@ from typing import Any
 import pandas as pd
 
 from stock_monitor.config import AppConfig
+from stock_monitor.data.calendar import align_level_to_sse_causal
 from stock_monitor.data.provider import MarketDataProvider
 from stock_monitor.domain.enums import SignalState
 from stock_monitor.domain.signals import IndicatorReading
@@ -143,7 +144,7 @@ def build_m219_macro_commodity_clock(
         txt = f"Mixed macro cycle: Copper/Gold {cur_ratio:.1f}x, NHCI 20D {cur_nhci20:+.1f}%."
 
     m1m2_raw, _ = provider.get_macro_raw("CN_M1_M2_SPREAD")
-    m1m2_s = m1m2_raw.reindex(cu_au_s.index).ffill() if (not m1m2_raw.empty and not cu_au_s.empty) else pd.Series(dtype=float)
+    m1m2_s = align_level_to_sse_causal(m1m2_raw, cu_au_s.index) if (not m1m2_raw.empty and not cu_au_s.empty) else pd.Series(dtype=float)
     cur_m1m2 = round(float(m1m2_s.dropna().iloc[-1]), 2) if not m1m2_s.dropna().empty else None
 
     sub_series: list[dict[str, Any]] = [
