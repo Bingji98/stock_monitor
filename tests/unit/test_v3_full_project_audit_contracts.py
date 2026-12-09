@@ -63,7 +63,7 @@ def test_track_a_inward_dependency_and_cockpit_service_boundaries(tmp_path: Path
     from stock_monitor.engine.service import CockpitService
 
     core_meta = {k: v for k, v in INDICATOR_META_BY_ID.items() if v.category == "core_indicator"}
-    assert len(core_meta) == 46
+    assert len(core_meta) == 49
     assert hasattr(CockpitService, "get_cockpit_payload")
     assert hasattr(CockpitService, "add_sector")
     assert hasattr(CockpitService, "add_stock")
@@ -294,7 +294,7 @@ def test_code_review_v3_iteration1_regressions(tmp_path: Path) -> None:
     from stock_monitor.operators.normalization import score_crowding_regime_0_100
 
     # 1. [MEDIUM 2] 1:1 parity between INDICATOR_META_BY_ID, INDICATORS_CATALOG, and UNIT_REGISTRY
-    assert len(INDICATORS_CATALOG) == 53
+    assert len(INDICATORS_CATALOG) == 56
     assert set(INDICATOR_META_BY_ID.keys()) == {doc.indicator_id for doc in INDICATORS_CATALOG}
     for doc in INDICATORS_CATALOG:
         meta = INDICATOR_META_BY_ID[doc.indicator_id]

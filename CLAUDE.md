@@ -6,7 +6,7 @@ Local-first quantitative decision-support cockpit for China A-shares (`Broad Mar
 ## Strict Architectural & Engineering Rules
 1. **Inward Dependency & Zero-Legacy Rule**:
    - `web` / `cli` -> `engine/service.py` (`CockpitService`) -> `engine/runner.py` (`DashboardEngine`) -> `modules` & `factors` -> `operators` + `data` + `domain`
-   - `data/sources/` (`live_source.py` + `live_calendar_policy.py` + `live_breadth_backfill.py` + `live_margin_sync.py` + `live_macro_sector_sync.py` + `live_derivatives_sync.py` + `live_options_backfill.py` + `demo_source.py`) is strictly isolated behind `DashboardEngine` / `CockpitService`; indicator modules, `factors/`, and web routes MUST NEVER import upstream HTTP adapters or `catalog/` upward.
+   - `data/sources/` (`live_source.py` + `live_calendar_policy.py` + `live_breadth_backfill.py` + `live_margin_sync.py` + `live_macro_sector_sync.py` + `live_monetary_sync.py` + `live_derivatives_sync.py` + `live_options_backfill.py` + `demo_source.py`) is strictly isolated behind `DashboardEngine` / `CockpitService`; indicator modules, `factors/`, and web routes MUST NEVER import upstream HTTP adapters or `catalog/` upward.
    - Canonical per-indicator metadata (`polarity`, `unit`, `default_weight`, `score_mode`, `promoted_to_panel`) lives in `domain/indicator_meta.py`; chart reference lines dynamically reflect `config/indicators.yaml`.
    - Zero backward-compatibility shims, dead dependencies, or legacy schema-rebuild branches are permitted; bump `SNAPSHOT_SCHEMA_VERSION` in `domain/signals.py` on contract changes.
 2. **Causal Math & Zero Lookahead Bias**:

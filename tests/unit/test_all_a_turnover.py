@@ -91,5 +91,5 @@ def test_m1_12_hero_turnover_summary_and_bilingual_catalog(tmp_path: Path) -> No
 
     assert "M1.12" in {s.indicator_id for s in INDICATORS_CATALOG}
     cat_zh = render_catalog(cfg, lang="zh", snapshot_dict=zh_d)
-    assert cat_zh["core_indicator_count"] == 46
-    assert cat_zh["total_items"] == 53
+    assert cat_zh["core_indicator_count"] == 49
+    assert cat_zh["total_items"] == 56

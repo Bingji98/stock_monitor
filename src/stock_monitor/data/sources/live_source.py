@@ -58,6 +58,7 @@ from stock_monitor.data.sources.live_macro_sector_sync import (
     _TMT_SECTOR_SAMPLE_MAP,
 )
 from stock_monitor.data.sources.live_margin_sync import LiveMarginSyncMixin
+from stock_monitor.data.sources.live_monetary_sync import LiveMonetarySyncMixin
 from stock_monitor.data.sources.live_options_backfill import LiveOptionsBackfillMixin
 from stock_monitor.data.sqlite_store import SQLiteStore
 from stock_monitor.domain.constituent_panels import HK_TECH_BREADTH_CODES, collect_all_panel_equities
@@ -67,6 +68,7 @@ from stock_monitor.operators.breadth import compute_pct_above_ma
 
 _INDEX_QQ_CODES: dict[str, str] = {
     "000985.CSI": "sh000985",
+    "000001.SH": "sh000001",
     "000016.SH": "sh000016",
     "000300.SH": "sh000300",
     "000905.SH": "sh000905",
@@ -88,6 +90,7 @@ _HK_TECH_BREADTH_CODES: tuple[str, ...] = HK_TECH_BREADTH_CODES
 class LiveMarketSource(
     LiveBreadthBackfillMixin,
     LiveMacroSectorSyncMixin,
+    LiveMonetarySyncMixin,
     LiveMarginSyncMixin,
     LiveDerivativesSyncMixin,
     LiveOptionsBackfillMixin,
@@ -140,6 +143,7 @@ class LiveMarketSource(
 
         pe_targets: tuple[tuple[str, str], ...] = (
             ("000985", "000985.CSI"),
+            ("000001", "000001.SH"),
             ("000300", "000300.SH"),
             ("000016", "000016.SH"),
             ("000905", "000905.SH"),
@@ -412,7 +416,7 @@ class LiveMarketSource(
                     scale_lagging_valuation_tail(
                         kdf["trade_date"], kdf["close"], fresh_pe, st_pe, inverse_price=False, stored_close_by_date=px_map_sym
                     )
-                    if sym in {"000985.CSI", "000300.SH", "000922.CSI"}
+                    if sym in {"000985.CSI", "000001.SH", "000300.SH", "000922.CSI", "000016.SH", "000905.SH", "000852.SH", "000688.SH"}
                     else None
                 )
                 if pe_arr is not None:
@@ -619,6 +623,10 @@ class LiveMarketSource(
 
             # 5. Macro Treasury Yields (CN10Y, CN30Y, US10Y) & Offshore (HSAHP, HSTECH, A50, USDCNH, SOX, NDX)
             self._ingest_macro_and_offshore(client, store, lmt=lmt)
+
+            # 5b. Domestic Monetary Corridor (DR007, Policy Rate, 1Y AAA NCD), PBOC OMO/Outright/MLF Net Flows & CNH HIBOR
+            sse_idx_dates = pd.DatetimeIndex(pd.to_datetime(tot_amt_s.index)).sort_values() if not tot_amt_s.empty else pd.DatetimeIndex([])
+            self._ingest_monetary_and_hibor(client, store, latest_date, sse_idx_dates, lmt=lmt)
 
             # 6. Margin Trading + Market Breadth Daily + Index Internal Breadth Backfill
             self._ingest_breadth_and_margin(client, store, tot_amt_s, live_metrics, latest_date, lmt=lmt)

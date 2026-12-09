@@ -90,6 +90,14 @@ assets:
     tags: ["bond", "safe_haven"]
     benchmark: "000300.SH"
 
+  - symbol: "000001.SH"
+    name: "SSE Composite Index (Shanghai Composite)"
+    asset_class: "index"
+    calendar: "SSE"
+    barbell_role: "benchmark"
+    include_in_barbell: false
+    tags: ["broad", "sse_composite"]
+
   - symbol: "000016.SH"
     name: "SSE 50 (Mega-Cap Value Anchor)"
     asset_class: "index"

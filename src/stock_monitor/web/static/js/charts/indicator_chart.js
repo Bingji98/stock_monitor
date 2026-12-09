@@ -349,9 +349,33 @@ export function renderIndicatorStage(stageHost, reading, ctx, opts = {}) {
         });
       }
 
+      const isNetBar = (reading.extra || {}).chart_style === "net_bar";
+      const zeroLineY = leftAxis.pivot !== null && leftAxis.pivot >= leftAxis.min && leftAxis.pivot <= leftAxis.max
+        ? syLeft(leftAxis.pivot)
+        : syLeft(0);
+
       traceCoords.forEach((tc, tIdx) => {
         const { renderedColor: col, useRight, useExtra, pts, ptsStr } = tc;
         if (pts.length < 2) return;
+        if (isNetBar && tIdx === 0 && !useRight && !useExtra) {
+          const barW = Math.max(1.8, Math.min(9.0, (plotW / Math.max(count, 1)) * 0.68));
+          pts.forEach((p) => {
+            const topY = Math.min(p.y, zeroLineY);
+            const hBar = Math.max(1.0, Math.abs(p.y - zeroLineY));
+            const barColor = p.v >= 0 ? "#10b981" : "#f43f5e";
+            dataLayer.appendChild(svgEl("rect", {
+              x: (p.x - barW * 0.5).toFixed(1),
+              y: topY.toFixed(1),
+              width: barW.toFixed(1),
+              height: hBar.toFixed(1),
+              fill: barColor,
+              opacity: "0.82",
+              rx: "1",
+              class: "net-flow-bar",
+            }));
+          });
+          return;
+        }
         if (visibleTraces.length === 1) {
           const baseLineY = leftAxis.pivot !== null && leftAxis.pivot >= leftAxis.min && leftAxis.pivot <= leftAxis.max
             ? syLeft(leftAxis.pivot)

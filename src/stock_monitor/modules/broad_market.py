@@ -48,7 +48,7 @@ def evaluate_broad_market_module(
     min_p = cfg.windows.get("min_percentile_periods", 60)
     th = cfg.thresholds["broad"]
 
-    # M1.01: Equity Risk Premium (ERP = 100 / PE_TTM - CN10Y) with Dual Absolute PE_TTM Gate
+    # M1.01: Equity Risk Premium (ERP = 100 / PE_TTM - CN10Y) with Dual Absolute PE_TTM Gate + SSE Composite PE
     pe_pct: float | None = None
     cur_pe: float | None = None
     if not all_a.empty and "pe_ttm" in all_a.columns:
@@ -61,6 +61,14 @@ def evaluate_broad_market_module(
                 pe_pct = float(pe_pct_s.dropna().iloc[-1])
     else:
         erp_s = pd.Series(dtype=float)
+
+    sse_comp = provider.get_asset_bars("000001.SH")
+    sse_pe_s = (
+        sse_comp["pe_ttm"].astype(float).reindex(mb.index).ffill()
+        if (not sse_comp.empty and "pe_ttm" in sse_comp.columns and not mb.empty)
+        else (sse_comp["pe_ttm"].astype(float) if (not sse_comp.empty and "pe_ttm" in sse_comp.columns) else pd.Series(dtype=float))
+    )
+    cur_sse_pe, sse_pe_pct, _ = compute_series_stats(sse_pe_s, pct_window=win_pct, min_periods=min_p)
 
     _, erp_pct, _ = compute_series_stats(erp_s, pct_window=win_pct, min_periods=min_p)
     pe_max_bull = float(th.get("pe_bullish_max_pct", 45.0))
@@ -100,10 +108,13 @@ def evaluate_broad_market_module(
         extra={
             "pe_ttm": round(cur_pe, 2) if cur_pe is not None else None,
             "pe_percentile_3y": round(pe_pct, 1) if pe_pct is not None else None,
+            "sse_pe_ttm": round(cur_sse_pe, 2) if cur_sse_pe is not None else None,
+            "sse_pe_percentile_3y": round(sse_pe_pct, 1) if sse_pe_pct is not None else None,
         },
         sub_series=[
             {"key": "erp", "label_zh": "ERP利差", "label_en": "ERP Spread", "unit": "%", "color": "#38bdf8", "series": erp_s},
             {"key": "pe", "label_zh": "全A PE", "label_en": "All-A PE", "unit": "x", "color": "#f59e0b", "series": pe_s if not all_a.empty and "pe_ttm" in all_a.columns else pd.Series(dtype=float), "min_span": 2.5},
+            {"key": "sse_pe", "label_zh": "上证指数PE", "label_en": "SSE Composite PE", "unit": "x", "color": "#10b981", "series": sse_pe_s, "min_span": 2.0},
             {"key": "cn10y", "label_zh": "10Y国债", "label_en": "CN10Y", "unit": "%", "color": "#a78bfa", "series": cn10y.reindex(mb.index).ffill() if not mb.empty else cn10y, "min_span": 0.4},
         ],
         cfg=cfg,
@@ -591,9 +602,20 @@ def evaluate_broad_market_module(
     )
 
     from stock_monitor.modules._learning_indicators import build_m113_style_spectrum
+    from stock_monitor.modules._monetary_indicators import (
+        build_m114_monetary_corridor,
+        build_m115_pboc_net_liquidity,
+    )
 
     r_style = build_m113_style_spectrum(provider, cfg, win_pct=win_pct, min_p=min_p)
-    readings = (r_erp, r_trin, r_breadth, r_mcc, r_nh, r_liq, r_conc, r_mrg, r_bb, r_zbt, r_mcap, r_turn_tn, r_style)
+    r_dr007 = build_m114_monetary_corridor(
+        provider, cfg, target_dates=mb.index if not mb.empty else None, win_pct=win_pct, min_p=min_p
+    )
+    r_pboc = build_m115_pboc_net_liquidity(provider, cfg, win_pct=win_pct, min_p=min_p)
+    readings = (
+        r_erp, r_trin, r_breadth, r_mcc, r_nh, r_liq, r_conc, r_mrg, r_bb, r_zbt, r_mcap, r_turn_tn,
+        r_style, r_dr007, r_pboc,
+    )
     bull_trend = cur_ma200 >= 50.0
     erp_score = to_polarity_score_0_100(r_erp.percentile_3y, higher_is_bullish=True)
     inv_pe_score = to_polarity_score_0_100(pe_pct, higher_is_bullish=False)

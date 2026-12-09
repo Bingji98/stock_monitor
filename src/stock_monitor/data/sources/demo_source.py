@@ -125,6 +125,7 @@ class DemoScenarioSource:
         bse50_sh = 0.014 + 0.004 * np.sin(np.linspace(0, 7, n)) + (0.016 * tail if self.scenario == "tech_boom_crowded" else -0.005 * tail if self.scenario == "tech_ice_bottom" else 0.0)
         idx_map = {
             "000985.CSI": (all_a_close, total_mkt_amt, pe_all_a, 2.1),
+            "000001.SH": (sse50_close * 1.28, total_mkt_amt * 0.45, pe_all_a * 0.80, 2.8),
             "000016.SH": (sse50_close, total_mkt_amt * sse50_sh, pe_all_a * 0.65, 3.8),
             "000300.SH": (csi300_close, total_mkt_amt * csi300_sh, pe_all_a * 0.78, 3.0),
             "000905.SH": (csi500_close, total_mkt_amt * csi500_sh, pe_all_a * 1.35, 1.8),
@@ -572,6 +573,17 @@ class DemoScenarioSource:
         elif self.scenario == "tech_ice_bottom":
             us10y[-20:] = np.linspace(4.40, 3.95, 20)
 
+        pol_rate = np.where(np.arange(n) < int(n * 0.85), 1.40, 1.25)
+        dr007 = pol_rate + 0.08 + 0.14 * np.sin(np.linspace(0, 9, n)) + rng.normal(0, 0.03, n)
+        ncd_1y = pol_rate + 0.35 + 0.12 * np.cos(np.linspace(0, 5, n))
+        omo_net = rng.normal(80.0, 650.0, n)
+        outright_net = np.where(np.arange(n) % 21 == 0, rng.normal(1200.0, 800.0, n), 0.0)
+        mlf_net = np.where(np.arange(n) % 22 == 10, rng.normal(-300.0, 900.0, n), 0.0)
+        total_net = omo_net + outright_net + mlf_net
+        hibor_on = 1.65 + 0.45 * np.sin(np.linspace(0, 8, n)) + np.abs(rng.normal(0, 0.18, n))
+        hibor_1w = hibor_on + 0.18 + 0.10 * np.cos(np.linspace(0, 6, n))
+        hibor_3m = hibor_1w + 0.28 + 0.08 * np.sin(np.linspace(0, 4, n))
+
         macro_specs = [
             ("CN10Y", "SSE", cn10y),
             ("CN30Y", "SSE", cn30y),
@@ -582,6 +594,16 @@ class DemoScenarioSource:
             ("USDCNH", "FX24", usdcnh),
             ("SOX", "US", sox),
             ("NDX", "US", ndx),
+            ("DR007", "SSE", dr007),
+            ("PBOC_POLICY_RATE", "SSE", pol_rate),
+            ("NCD_1Y_AAA", "SSE", ncd_1y),
+            ("PBOC_OMO_NET_YI", "SSE", omo_net),
+            ("PBOC_OUTRIGHT_NET_YI", "SSE", outright_net),
+            ("PBOC_MLF_NET_YI", "SSE", mlf_net),
+            ("PBOC_TOTAL_NET_YI", "SSE", total_net),
+            ("CNH_HIBOR_ON", "HKEX", hibor_on),
+            ("CNH_HIBOR_1W", "HKEX", hibor_1w),
+            ("CNH_HIBOR_3M", "HKEX", hibor_3m),
         ]
         macro_frames = [
             pd.DataFrame(

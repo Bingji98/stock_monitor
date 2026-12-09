@@ -71,6 +71,8 @@ ALL_INDICATOR_METAS: tuple[IndicatorMeta, ...] = (
     _c("M1.11", "broad_market", "sweet_spot", "%", 0.08, "crowding_sweet_spot", tier="L2"),
     _c("M1.12", "broad_market", "sweet_spot", "Tn", 0.00, "crowding_sweet_spot", "all-a-turnover-chart", tier="L1"),
     _c("M1.13", "broad_market", "regime_compass", "%", 0.00, "linear_bull", tier="L1"),
+    _c("M1.14", "broad_market", "inverse_risk", "%", 0.00, "linear_bear", tier="L1"),
+    _c("M1.15", "broad_market", "momentum_up", "100M", 0.00, "linear_bull", tier="L1"),
     # --- Module 2: Options & Futures Smart Money ---
     _c("M2.09", "smart_money", "sweet_spot", "%", 0.12, "linear_bull", tier="L1"),
     _c("M2.10", "smart_money", "momentum_up", "pp", 0.08, "linear_bull", tier="L2"),
@@ -83,6 +85,7 @@ ALL_INDICATOR_METAS: tuple[IndicatorMeta, ...] = (
     _c("M2.17", "smart_money", "momentum_up", "%", 0.08, "linear_bull", tier="L1"),
     _c("M2.18", "smart_money", "momentum_up", "%", 0.06, "linear_bull", tier="L1"),
     _c("M2.19", "smart_money", "regime_compass", "x", 0.00, "linear_bull", tier="L1"),
+    _c("M2.20", "smart_money", "inverse_risk", "%", 0.00, "linear_bear", tier="L1"),
     # --- Module 3: Broad Tech Offense ---
     _c("M3.17", "tech_offense", "sweet_spot", "%", 0.18, "crowding_sweet_spot", "tech-turnover-chart", tier="L1"),
     _c("M3.18", "tech_offense", "momentum_up", "%", 0.00, "linear_bull", tier="L2"),
