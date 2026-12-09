@@ -219,6 +219,19 @@ def build_liquidity_summary(
         history = {"dates": []}
         conc_summary = {}
 
+    mb_df = provider.get_broad_internals()
+    adv_cnt: int | None = None
+    dec_cnt: int | None = None
+    tot_cnt: int | None = None
+    if not mb_df.empty:
+        last_mb = mb_df.iloc[-1]
+        if pd.notna(last_mb.get("adv_count")):
+            adv_cnt = int(round(float(last_mb["adv_count"])))
+        if pd.notna(last_mb.get("dec_count")):
+            dec_cnt = int(round(float(last_mb["dec_count"])))
+        if pd.notna(last_mb.get("total_count")):
+            tot_cnt = int(round(float(last_mb["total_count"])))
+
     return {
         "actual_turnover_tn": ex12.get("actual_turnover_tn", t_all["actual_turnover_tn"]),
         "projected_turnover_tn": ex12.get("projected_turnover_tn", t_all["projected_turnover_tn"]),
@@ -233,6 +246,9 @@ def build_liquidity_summary(
         "vol_ratio_5d": ex12.get("vol_ratio_5d", t_all["vol_ratio_5d"]),
         "vol_ratio_20d": ex12.get("vol_ratio_20d", t_all["vol_ratio_20d"]),
         "percentile_3y": m12_r.percentile_3y if m12_r is not None else None,
+        "adv_count": adv_cnt,
+        "dec_count": dec_cnt,
+        "total_count": tot_cnt,
         "tech": dict(tech_meta.get("tech_turnover_profile") or {}),
         "concentration": conc_summary,
         "history": history,

@@ -205,6 +205,7 @@ export const I18N = {
     turnPrimaryClosedFmt: (act) => `📊 全A成交: ${act}万亿`,
     turnPrimaryIntraFmt: (act, proj) => `📊 全A盘中已成交 ${act}万亿 · 预计全天 ${proj}万亿`,
     turnDeltaClosedFmt: (yiStr, pctStr) => `较昨日 ${yiStr}亿 (${pctStr}%)`,
+    turnAdvDecFmt: (advStr, decStr, pctStr) => `涨 ${advStr} / 跌 ${decStr} (${pctStr}%)`,
     turnDeltaIntraFmt: (yiStr, pctStr) => `预计较昨 ${yiStr}亿 (${pctStr}%)`,
     turnVolRatioFmt: (vr20, ma20, vr5) =>
       ma20 !== null ? `20日均量比 ${vr20}x (20D均 ${ma20}万亿) · 5日 ${vr5}x` : `20日均量比 ${vr20}x · 5日 ${vr5}x`,
@@ -427,6 +428,7 @@ export const I18N = {
     turnPrimaryClosedFmt: (act) => `📊 All-A Turnover: ${act}T RMB`,
     turnPrimaryIntraFmt: (act, proj) => `📊 All-A Intraday ${act}T · Est. Full-Day ${proj}T RMB`,
     turnDeltaClosedFmt: (bnStr, pctStr) => `vs Prev ${bnStr}B RMB (${pctStr}%)`,
+    turnAdvDecFmt: (advStr, decStr, pctStr) => `Adv ${advStr} / Dec ${decStr} (${pctStr}%)`,
     turnDeltaIntraFmt: (bnStr, pctStr) => `Est. vs Prev ${bnStr}B RMB (${pctStr}%)`,
     turnVolRatioFmt: (vr20, ma20, vr5) =>
       ma20 !== null ? `20D Vol Ratio ${vr20}x (MA20 ${ma20}T) · 5D ${vr5}x` : `20D Vol Ratio ${vr20}x · 5D ${vr5}x`,

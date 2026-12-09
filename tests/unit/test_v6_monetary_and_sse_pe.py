@@ -201,3 +201,31 @@ def test_indicator_chart_supports_net_bar_rendering_without_innerhtml() -> None:
     ).read_text(encoding="utf-8")
     assert "net_bar" in chart_js
     assert "innerHTML" not in chart_js
+
+
+def test_hero_panel_shows_daily_adv_dec_and_removes_tech_vol_ratio(tmp_path: Path) -> None:
+    cfg = load_app_config()
+    store = SQLiteStore(tmp_path / "hero_ad.db")
+    store.init_schema()
+    uni = UniverseStore(cfg, store)
+    engine = DashboardEngine(cfg=cfg, store=store, universe=uni)
+    snap = engine.seed_demo_and_compute("balanced", lookback_days=120).to_dict()
+
+    ts = snap["turnover_summary"]
+    assert isinstance(ts.get("adv_count"), int) and ts["adv_count"] > 0
+    assert isinstance(ts.get("dec_count"), int) and ts["dec_count"] > 0
+    assert isinstance(ts.get("total_count"), int) and ts["total_count"] >= ts["adv_count"] + ts["dec_count"]
+
+    hero_js = (
+        Path(__file__).resolve().parents[2]
+        / "src"
+        / "stock_monitor"
+        / "web"
+        / "static"
+        / "js"
+        / "hero_panel.js"
+    ).read_text(encoding="utf-8")
+    assert "turnAdvDecFmt" in hero_js
+    assert "techVolRatioFmt" not in hero_js
+    assert "innerHTML" not in hero_js
+

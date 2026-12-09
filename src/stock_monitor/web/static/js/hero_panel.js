@@ -47,6 +47,17 @@ function renderTurnoverPulse(snap, L, lang) {
     bar.appendChild(el("span", dyi >= 0 ? "tp-chip tp-up" : "tp-chip tp-down", deltaText));
   }
 
+  if (ts.adv_count !== null && ts.adv_count !== undefined && ts.dec_count !== null && ts.dec_count !== undefined) {
+    const adv = Number(ts.adv_count);
+    const dec = Number(ts.dec_count);
+    const tot = Number(ts.total_count || (adv + dec) || 1);
+    const advPct = fmtNum((100.0 * adv) / Math.max(tot, 1), 1);
+    const adText = L.turnAdvDecFmt
+      ? L.turnAdvDecFmt(fmtIntComma(adv), fmtIntComma(dec), advPct)
+      : `Adv ${fmtIntComma(adv)} / Dec ${fmtIntComma(dec)} (${advPct}%)`;
+    bar.appendChild(el("span", adv >= dec ? "tp-chip tp-up" : "tp-chip tp-down", adText));
+  }
+
   if (ts.vol_ratio_20d !== null && ts.vol_ratio_20d !== undefined) {
     const vr20 = fmtNum(ts.vol_ratio_20d, 2);
     const vr5 = ts.vol_ratio_5d !== null && ts.vol_ratio_5d !== undefined ? fmtNum(ts.vol_ratio_5d, 2) : "--";
@@ -105,13 +116,6 @@ function renderTechTurnoverBar(snap, L, lang) {
       ? L.turnDeltaIntraFmt(amtDisp, dpct)
       : L.turnDeltaClosedFmt(amtDisp, dpct);
     bar.appendChild(el("span", dyi >= 0 ? "tp-chip tp-up" : "tp-chip tp-down", deltaText));
-  }
-
-  if (tech.vol_ratio_20d !== null && tech.vol_ratio_20d !== undefined) {
-    const vr20 = fmtNum(tech.vol_ratio_20d, 2);
-    const vr5 = tech.vol_ratio_5d !== null && tech.vol_ratio_5d !== undefined ? fmtNum(tech.vol_ratio_5d, 2) : "--";
-    const ma20 = tech.ma20_turnover_yi !== null && tech.ma20_turnover_yi !== undefined ? fmtYiOrBn(tech.ma20_turnover_yi, lang) : null;
-    bar.appendChild(el("span", "tp-chip", L.techVolRatioFmt(vr20, ma20, vr5)));
   }
 
   const subs = tech.sub_turnover_yi || {};
