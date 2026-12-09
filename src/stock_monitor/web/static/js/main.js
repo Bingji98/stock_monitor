@@ -15,12 +15,14 @@ import { renderHeroPanel } from "./hero_panel.js";
 import { I18N, WINDOW_VALUES } from "./i18n.js";
 import { applyDocumentLang, bindLangSwitcher, getLang } from "./lang.js";
 
-const DEFAULT_EXPECTED_SCHEMA_VERSION = 15;
+const DEFAULT_EXPECTED_SCHEMA_VERSION = 17;
 
 let currentPayload = null;
 let availableDates = [];
 let selectedAsOf = "";
 let activeModuleKey = "broad_market";
+let activeLearningTier = localStorage.getItem("stock_monitor_tier") || "L1";
+if (activeLearningTier !== "L1" && activeLearningTier !== "ALL") activeLearningTier = "L1";
 let currentLang = getLang();
 let lookbackWin = Number(localStorage.getItem("stock_monitor_win") || "30");
 if (!WINDOW_VALUES.includes(lookbackWin)) lookbackWin = 30;
@@ -302,13 +304,20 @@ function renderStocks(stocks) {
   });
 }
 
+function filterReadingsByTier(readings) {
+  const visible = filterMatrixReadings(readings || []);
+  if (activeLearningTier === "ALL") return visible;
+  const l1Only = visible.filter((r) => (r.learning_tier || "L2") === "L1");
+  return l1Only.length > 0 ? l1Only : visible;
+}
+
 function renderModuleTabs(modules) {
   const L = t();
   const bar = document.getElementById("module-tabs");
   bar.replaceChildren();
   Object.keys(L.modules).forEach((key) => {
     if (!modules[key]) return;
-    const visCount = filterMatrixReadings(modules[key].readings || []).length;
+    const visCount = filterReadingsByTier(modules[key].readings || []).length;
     const baseLabel = String(L.modules[key] || key).replace(/\s*[（(]\d+\s*(?:项)?[)）]\s*$/, "");
     const tabLabel = currentLang === "zh" ? `${baseLabel}（${visCount}项）` : `${baseLabel} (${visCount})`;
     const btn = el("button", key === activeModuleKey ? "tab-btn active" : "tab-btn", tabLabel);
@@ -320,6 +329,29 @@ function renderModuleTabs(modules) {
     });
     bar.appendChild(btn);
   });
+
+  const tierWrap = el("div", "tier-toggle-group");
+  const tierDefs = [
+    { id: "L1", zh: "L1 每日必看", en: "L1 Core" },
+    { id: "ALL", zh: "L1+L2 全部", en: "All (L1+L2)" },
+  ];
+  tierDefs.forEach((td) => {
+    const tBtn = el(
+      "button",
+      activeLearningTier === td.id ? "tier-btn active" : "tier-btn",
+      currentLang === "zh" ? td.zh : td.en,
+    );
+    tBtn.type = "button";
+    tBtn.dataset.tier = td.id;
+    tBtn.addEventListener("click", () => {
+      activeLearningTier = td.id;
+      localStorage.setItem("stock_monitor_tier", td.id);
+      renderModuleTabs(modules);
+      renderModuleIndicators(modules[activeModuleKey]);
+    });
+    tierWrap.appendChild(tBtn);
+  });
+  bar.appendChild(tierWrap);
 }
 
 function renderModuleIndicators(mod) {
@@ -328,10 +360,14 @@ function renderModuleIndicators(mod) {
   host.replaceChildren();
   if (!mod) return;
   const chartCtx = buildChartContext();
-  filterMatrixReadings(mod.readings || []).forEach((r) => {
+  filterReadingsByTier(mod.readings || []).forEach((r) => {
     const card = el("div", "ind-card");
     const head = el("div", "ind-head");
-    head.appendChild(el("span", "ind-title", `[${r.indicator_id}] ${r.name}`));
+    const tierTag = r.learning_tier || "L2";
+    const titleWrap = el("span", "ind-title");
+    titleWrap.appendChild(el("span", `tier-pill tier-${tierTag.toLowerCase()}`, tierTag));
+    titleWrap.appendChild(document.createTextNode(` [${r.indicator_id}] ${r.name}`));
+    head.appendChild(titleWrap);
     const rightMeta = el("div", "head-meta-group");
     const docLink = el("a", "ind-doc-link", L.cardDocLink);
     docLink.href = `/guide#${encodeURIComponent(r.indicator_id)}`;

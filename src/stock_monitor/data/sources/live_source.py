@@ -130,7 +130,7 @@ class LiveMarketSource(
         ).dropna(subset=["trade_date", "close"]).sort_values("trade_date")
 
     def _fetch_official_valuations(self, client: httpx.Client, latest_date: str, lmt: int) -> dict[str, pd.DataFrame]:
-        """Fetch official daily PE_TTM (000985, 000300, 000922) and exact realized DivYield_TTM (H00922/000922)."""
+        """Fetch official daily PE_TTM for core broad indices and realized DivYield_TTM (H00922/000922)."""
         end_dt = date.fromisoformat(latest_date[:10])
         # Pull lmt + ~265 trading sessions (~420 cal days) so 244-session trailing dividend sum is exact without 5Y payload timeouts
         cal_days = max(430, int(lmt * 1.65) + 420)
@@ -138,16 +138,34 @@ class LiveMarketSource(
         end_ymd = end_dt.strftime("%Y%m%d")
         pe_start_ymd = (end_dt - timedelta(days=max(90, int(lmt * 1.65) + 15))).strftime("%Y%m%d")
 
-        all_a_df = self._fetch_csindex_perf(client, "000985", pe_start_ymd, end_ymd)
-        csi300_df = self._fetch_csindex_perf(client, "000300", pe_start_ymd, end_ymd)
-        div_p_df = self._fetch_csindex_perf(client, "000922", start_ymd, end_ymd)
-        div_tr_df = self._fetch_csindex_perf(client, "H00922", start_ymd, end_ymd)
+        pe_targets: tuple[tuple[str, str], ...] = (
+            ("000985", "000985.CSI"),
+            ("000300", "000300.SH"),
+            ("000016", "000016.SH"),
+            ("000905", "000905.SH"),
+            ("000852", "000852.SH"),
+            ("000688", "000688.SH"),
+        )
+        tasks: list[tuple[str, str]] = [(code, pe_start_ymd) for code, _ in pe_targets] + [
+            ("000922", start_ymd),
+            ("H00922", start_ymd),
+        ]
+
+        def _pull_one(item: tuple[str, str]) -> tuple[str, pd.DataFrame]:
+            code, s_ymd = item
+            return code, self._fetch_csindex_perf(client, code, s_ymd, end_ymd)
+
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            fetched = dict(pool.map(_pull_one, tasks))
 
         out: dict[str, pd.DataFrame] = {}
-        if not all_a_df.empty:
-            out["000985.CSI"] = all_a_df.set_index("trade_date")
-        if not csi300_df.empty:
-            out["000300.SH"] = csi300_df.set_index("trade_date")
+        for code, sym in pe_targets:
+            df = fetched.get(code, pd.DataFrame())
+            if not df.empty:
+                out[sym] = df.set_index("trade_date")
+
+        div_p_df = fetched.get("000922", pd.DataFrame())
+        div_tr_df = fetched.get("H00922", pd.DataFrame())
         if not div_p_df.empty and not div_tr_df.empty:
             p_s = div_p_df.set_index("trade_date")["close"].sort_index()
             tr_raw = div_tr_df.set_index("trade_date")["close"].sort_index()

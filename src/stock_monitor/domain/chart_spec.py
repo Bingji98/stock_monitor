@@ -124,6 +124,7 @@ INDICATOR_AXIS_SPECS: dict[str, AxisSpec] = {
     "M1.10": AxisSpec("bounded_pct", "%", 22.0, pivot=50.0, hard_min=0.0, hard_max=100.0, ref_lines=(RefLineSpec(38.0, "38%超卖", "38% Oversold", "bull"), RefLineSpec(61.5, "61.5%冲量", "61.5% Thrust", "bull"))),
     "M1.11": AxisSpec("level_band", "%", 0.45, hard_min=0.0, ref_lines=(RefLineSpec(2.0, "2.0%低杠杆", "2.0% Low", "bull"), RefLineSpec(2.55, "2.55%高杠杆", "2.55% High", "warn"))),
     "M1.12": AxisSpec("level_band", "Tn", 0.8, hard_min=0.0, ref_lines=(RefLineSpec(1.0, "1.0万亿", "1.0T", "bull"), RefLineSpec(1.5, "1.5万亿", "1.5T", "neutral"), RefLineSpec(2.0, "2.0万亿", "2.0T", "warn"))),
+    "M1.13": AxisSpec("zero_centered", "%", 8.0, pivot=0.0, ref_lines=(RefLineSpec(0.0, "0%风格均衡", "0% Neutral", "neutral"),)),
     # --- Module 2: Options & Futures Smart Money ---
     "M2.09": AxisSpec("zero_centered", "%", 6.0, pivot=0.0, ref_lines=(RefLineSpec(0.0, "0%平水", "0% Flat", "neutral"), RefLineSpec(-12.0, "-12%深贴水", "-12% Deep Disc", "warn"))),
     "M2.10": AxisSpec("zero_centered", "pp", 5.0, pivot=0.0, ref_lines=(RefLineSpec(0.0, "0pp 等基差", "0pp Equal Basis", "neutral"),)),
@@ -135,6 +136,7 @@ INDICATOR_AXIS_SPECS: dict[str, AxisSpec] = {
     "M2.16": AxisSpec("zero_centered", "corr", 0.6, pivot=0.0, hard_min=-1.0, hard_max=1.0, ref_lines=(RefLineSpec(0.0, "0相关", "0 Corr", "neutral"), RefLineSpec(0.30, "+0.30双杀警戒", "+0.30 Risk", "bear"))),
     "M2.17": AxisSpec("zero_centered", "%", 6.0, pivot=0.0, ref_lines=(RefLineSpec(0.0, "0%外盘平盘", "0% Flat", "neutral"),)),
     "M2.18": AxisSpec("level_band", "%", 0.8, ref_lines=(RefLineSpec(-2.5, "-2.5%利差中枢", "-2.5% Mid", "neutral"),)),
+    "M2.19": AxisSpec("level_band", "x", 15.0, hard_min=0.0),
     # --- Module 3: Hard Tech Offense ---
     "M3.17": AxisSpec("bounded_pct", "%", 15.0, hard_min=0.0, hard_max=70.0, ref_lines=(RefLineSpec(17.5, "17.5%冰点", "17.5% Ice", "bull"), RefLineSpec(38.5, "38.5%红灯", "38.5% Red", "bear"))),
     "M3.18": AxisSpec("bounded_pct", "%", 35.0, pivot=50.0, hard_min=0.0, hard_max=100.0, ref_lines=(RefLineSpec(40.0, "40%缩圈线", "40% Narrow", "warn"), RefLineSpec(65.0, "65%强势", "65% Strong", "bull"))),

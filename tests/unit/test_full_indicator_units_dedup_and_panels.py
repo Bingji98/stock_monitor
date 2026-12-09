@@ -255,7 +255,7 @@ for (const mod of Object.values(snap.modules)) {{
   }}
   visibleCount += kept.length;
 }}
-if (visibleCount !== 39) throw new Error(`Expected exactly 39 matrix cards after promoting 5 big charts, got ${{visibleCount}}`);
+if (visibleCount !== 41) throw new Error(`Expected exactly 41 matrix cards after promoting 5 big charts, got ${{visibleCount}}`);
 if (!I18N.zh.secHeadersFmt(30).includes("20D夏普") || !I18N.en.secHeadersFmt(30).includes("20D Sharpe")) {{
   throw new Error("Expected 20D Sharpe column in sector table headers after M3.21 promotion");
 }}

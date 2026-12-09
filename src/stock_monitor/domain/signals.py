@@ -40,6 +40,7 @@ class IndicatorReading:
     signal: SignalState = SignalState.NEUTRAL_HOLD
     interpretation: str = ""
     extra: dict[str, Any] = field(default_factory=dict)
+    learning_tier: str = "L2"
 
     @property
     def trend_arrow(self) -> str:
@@ -66,6 +67,7 @@ class IndicatorReading:
             "signal": self.signal.value,
             "interpretation": self.interpretation,
             "extra": self.extra,
+            "learning_tier": self.learning_tier,
         }
 
 
@@ -114,7 +116,7 @@ class ScoreCard:
         }
 
 
-SNAPSHOT_SCHEMA_VERSION = 16
+SNAPSHOT_SCHEMA_VERSION = 17
 
 
 @dataclass(frozen=True)

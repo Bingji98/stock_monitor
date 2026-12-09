@@ -109,12 +109,15 @@ def _compute_trace_telemetry(
 def _series_to_date_map(s: pd.Series) -> dict[str, float | None]:
     if s is None or s.empty:
         return {}
-    idx_strs = [d.strftime("%Y-%m-%d") for d in pd.to_datetime(s.index)]
-    vals = s.astype(float).to_numpy()
-    out: dict[str, float | None] = {}
-    for dt_s, v in zip(idx_strs, vals):
-        out[dt_s] = _clean_float(v)
-    return out
+    dt_idx = s.index if isinstance(s.index, pd.DatetimeIndex) else pd.to_datetime(s.index)
+    idx_strs = dt_idx.strftime("%Y-%m-%d").tolist()
+    arr = s.astype(float).to_numpy(copy=False)
+    finite = np.isfinite(arr)
+    rounded = np.where(finite, np.round(arr, 4), 0.0).tolist()
+    return {
+        dt_s: (val if is_ok else None)
+        for dt_s, val, is_ok in zip(idx_strs, rounded, finite.tolist())
+    }
 
 
 def build_indicator_reading(
@@ -335,6 +338,8 @@ def build_indicator_reading(
         ]
     extra_payload["curve_summaries"] = curve_summaries
 
+    meta_entry = INDICATOR_META_BY_ID.get(indicator_id)
+    tier = meta_entry.learning_tier if meta_entry is not None else "L2"
     return IndicatorReading(
         indicator_id=indicator_id,
         name=name,
@@ -348,6 +353,7 @@ def build_indicator_reading(
         signal=effective_signal,
         interpretation=effective_interp,
         extra=extra_payload,
+        learning_tier=tier,
     )
 
 

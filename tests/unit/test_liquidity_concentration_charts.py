@@ -299,8 +299,8 @@ for (const mod of Object.values(snap.modules)) {{
   }}
   visibleCards += kept.length;
 }}
-if (visibleCards !== 39) {{
-  throw new Error(`Expected 39 orthogonal matrix cards after promoting 5 hero charts, got ${{visibleCards}}`);
+if (visibleCards !== 41) {{
+  throw new Error(`Expected 41 orthogonal matrix cards after promoting 5 hero charts, got ${{visibleCards}}`);
 }}
 console.log("CONCENTRATION_CHARTS_OK");
 """

@@ -36,6 +36,12 @@ class MarketDataProvider:
         self.max_staleness_days = max_staleness_days
         self.as_of_ts: pd.Timestamp | None = pd.Timestamp(as_of_date) if as_of_date else None
         self._resolved_sse_ceiling: pd.Timestamp | None = None
+        self._cache: dict[tuple[Any, ...], Any] = {}
+
+    def clear_cache(self) -> None:
+        """Reset request-scoped memoization cache and resolved SSE ceiling."""
+        self._cache.clear()
+        self._resolved_sse_ceiling = None
 
     @property
     def effective_as_of_ts(self) -> pd.Timestamp | None:
@@ -61,13 +67,17 @@ class MarketDataProvider:
         return df.loc[df["trade_date"] <= ceil_ts]
 
     def get_sse_dates(self) -> pd.DatetimeIndex:
-        mb = self._clip_index(self.store.read_market_breadth())
+        key = ("sse_dates",)
+        if key in self._cache:
+            return self._cache[key]
+        mb = self.get_broad_internals()
         if not mb.empty:
-            return pd.DatetimeIndex(mb.index)
-        idx_df = self._clip_col(self.store.read_index_bars(["000300.SH"]))
-        if not idx_df.empty:
-            return pd.DatetimeIndex(idx_df["trade_date"])
-        return pd.DatetimeIndex([])
+            res = pd.DatetimeIndex(mb.index)
+        else:
+            idx_df = self._clip_col(self.store.read_index_bars(["000300.SH"]))
+            res = pd.DatetimeIndex(idx_df["trade_date"]) if not idx_df.empty else pd.DatetimeIndex([])
+        self._cache[key] = res
+        return res
 
     def get_asset_bars(
         self,
@@ -75,6 +85,18 @@ class MarketDataProvider:
         price_mode: Literal["adj_bwd", "raw"] = "adj_bwd",
     ) -> pd.DataFrame:
         """Return daily bar frame indexed by trade_date for any index, ETF, equity, or custom basket."""
+        cache_key = ("asset_bars", symbol, price_mode)
+        if cache_key in self._cache:
+            return self._cache[cache_key]
+        res = self._compute_asset_bars(symbol, price_mode=price_mode)
+        self._cache[cache_key] = res
+        return res
+
+    def _compute_asset_bars(
+        self,
+        symbol: str,
+        price_mode: Literal["adj_bwd", "raw"] = "adj_bwd",
+    ) -> pd.DataFrame:
         spec = self.universe.get_asset(symbol)
 
         # 1. Check equity_bars first for individual equities
@@ -393,56 +415,73 @@ class MarketDataProvider:
         }
 
     def get_broad_internals(self) -> pd.DataFrame:
-        return self._clip_index(self.store.read_market_breadth())
+        key = ("broad_internals",)
+        if key not in self._cache:
+            self._cache[key] = self._clip_index(self.store.read_market_breadth())
+        return self._cache[key]
 
     def get_sw_sector_table(self) -> pd.DataFrame:
-        return self._clip_col(self.store.read_sw_sector_daily())
+        key = ("sw_sector_table",)
+        if key not in self._cache:
+            self._cache[key] = self._clip_col(self.store.read_sw_sector_daily())
+        return self._cache[key]
 
     def get_futures(self, symbol: str) -> pd.DataFrame:
-        df = self._clip_col(self.store.read_futures_daily([symbol]))
-        if df.empty:
-            return df
-        return df.set_index("trade_date").sort_index()
+        key = ("futures", symbol)
+        if key not in self._cache:
+            df = self._clip_col(self.store.read_futures_daily([symbol]))
+            self._cache[key] = df if df.empty else df.set_index("trade_date").sort_index()
+        return self._cache[key]
 
     def get_industrial_backwardation_pct(self) -> pd.Series:
-        ind_syms = ["CU", "AL", "RB", "HC", "FG", "SA", "MA", "TA", "JM", "SI"]
-        df = self._clip_col(self.store.read_futures_daily(ind_syms))
-        if df.empty:
-            return pd.Series(dtype=float)
-        piv = df.pivot(index="trade_date", columns="symbol", values="near_higher_than_far").sort_index()
-        return 100.0 * piv.mean(axis=1)
+        key = ("industrial_backwardation_pct",)
+        if key not in self._cache:
+            ind_syms = ["CU", "AL", "RB", "HC", "FG", "SA", "MA", "TA", "JM", "SI"]
+            df = self._clip_col(self.store.read_futures_daily(ind_syms))
+            if df.empty:
+                self._cache[key] = pd.Series(dtype=float)
+            else:
+                piv = df.pivot(index="trade_date", columns="symbol", values="near_higher_than_far").sort_index()
+                self._cache[key] = 100.0 * piv.mean(axis=1)
+        return self._cache[key]
 
     def get_options(self, underlying: str) -> pd.DataFrame:
-        df = self._clip_col(self.store.read_options_daily([underlying]))
-        if df.empty:
-            return df
-        return df.set_index("trade_date").sort_index()
+        key = ("options", underlying)
+        if key not in self._cache:
+            df = self._clip_col(self.store.read_options_daily([underlying]))
+            self._cache[key] = df if df.empty else df.set_index("trade_date").sort_index()
+        return self._cache[key]
 
     def get_macro_aligned(
         self,
         series_id: str,
         target_dates: pd.DatetimeIndex | None = None,
     ) -> pd.DataFrame:
-        raw = self._clip_col(self.store.read_macro_series([series_id]))
+        raw_s, cal = self.get_macro_raw(series_id)
         tgt = target_dates if target_dates is not None else self.get_sse_dates()
-        if raw.empty or len(tgt) == 0:
+        if raw_s.empty or len(tgt) == 0:
             return pd.DataFrame({"value": np.nan, "is_stale": True}, index=tgt)
-        cal = ExchangeCalendar(str(raw["calendar"].iloc[0]))
-        src = raw.set_index("trade_date")["value"].sort_index()
-        return align_series_causal(
-            source=src,
-            source_calendar=cal,
-            target_dates=tgt,
-            target_calendar=ExchangeCalendar.SSE,
-            max_staleness_days=self.max_staleness_days,
-        )
+        cache_key = ("macro_aligned", series_id, len(tgt), tgt[-1])
+        if cache_key not in self._cache:
+            self._cache[cache_key] = align_series_causal(
+                source=raw_s,
+                source_calendar=cal,
+                target_dates=tgt,
+                target_calendar=ExchangeCalendar.SSE,
+                max_staleness_days=self.max_staleness_days,
+            )
+        return self._cache[cache_key]
 
     def get_macro_raw(self, series_id: str) -> tuple[pd.Series, ExchangeCalendar]:
-        raw = self._clip_col(self.store.read_macro_series([series_id]))
-        if raw.empty:
-            return pd.Series(dtype=float), ExchangeCalendar.SSE
-        cal = ExchangeCalendar(str(raw["calendar"].iloc[0]))
-        return raw.set_index("trade_date")["value"].sort_index(), cal
+        key = ("macro_raw", series_id)
+        if key not in self._cache:
+            raw = self._clip_col(self.store.read_macro_series([series_id]))
+            if raw.empty:
+                self._cache[key] = (pd.Series(dtype=float), ExchangeCalendar.SSE)
+            else:
+                cal = ExchangeCalendar(str(raw["calendar"].iloc[0]))
+                self._cache[key] = (raw.set_index("trade_date")["value"].sort_index(), cal)
+        return self._cache[key]
 
     @staticmethod
     def _align_t1_disclosed(

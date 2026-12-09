@@ -9,8 +9,10 @@ import re
 from typing import Any, Callable
 
 from starlette.applications import Starlette
+from starlette.middleware import Middleware
+from starlette.middleware.gzip import GZipMiddleware
 from starlette.requests import Request
-from starlette.responses import HTMLResponse, JSONResponse
+from starlette.responses import HTMLResponse, JSONResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
@@ -141,7 +143,7 @@ def create_app(
             return SafeJSONResponse({"error": f"Live sync failed: {exc}"}, status_code=502)
         return SafeJSONResponse(payload)
 
-    async def cockpit_api(request: Request) -> SafeJSONResponse:
+    async def cockpit_api(request: Request) -> Response:
         scen = request.query_params.get("scenario", svc.active_scenario)
         lang = request.query_params.get("lang", "en").lower()
         force_refresh = request.query_params.get("refresh", "0") == "1"
@@ -150,13 +152,15 @@ def create_app(
         as_of = request.query_params.get("as_of")
         if as_of and not _DATE_RE.match(as_of):
             return SafeJSONResponse({"error": "Invalid as_of date format (expected YYYY-MM-DD)"}, status_code=400)
-        payload = svc.get_cockpit_payload(
+        payload, etag = svc.get_cockpit_response(
             scenario=scen,
             lang=lang,
             as_of=as_of,
             force_refresh=force_refresh,
         )
-        return SafeJSONResponse(payload)
+        if not force_refresh and request.headers.get("if-none-match") == etag:
+            return Response(status_code=304, headers={"ETag": etag, "Cache-Control": "no-cache"})
+        return SafeJSONResponse(payload, headers={"ETag": etag, "Cache-Control": "no-cache"})
 
     async def universe_list_api(_request: Request) -> SafeJSONResponse:
         return SafeJSONResponse({"assets": [a.to_dict() for a in svc.universe.list_assets()]})
@@ -231,7 +235,8 @@ def create_app(
         Route("/api/v1/universe/{symbol:path}", endpoint=remove_asset_api, methods=["DELETE"]),
         Mount("/static", app=NoCacheStaticFiles(directory=str(static_dir)), name="static"),
     ]
-    return Starlette(debug=False, routes=routes)
+    middleware = [Middleware(GZipMiddleware, minimum_size=1024, compresslevel=6)]
+    return Starlette(debug=False, routes=routes, middleware=middleware)
 
 
 def create_default_app() -> Starlette:

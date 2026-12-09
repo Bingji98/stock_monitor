@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+import hashlib
 from pathlib import Path
 from typing import Any, Callable
 
@@ -75,6 +76,8 @@ class CockpitService:
         self.scenarios = self.engine.available_scenarios()
         self._demo_engines: dict[str, DashboardEngine] = {}
         self._now_fn = now_fn
+        self._payload_cache: dict[tuple[str, str, str | None], tuple[str, str, dict[str, Any]]] = {}
+        self._cache_generation: int = 0
 
         configured_mode = default_mode or str(self.cfg.ingest.get("default_source", "live"))
         self.active_scenario = "live" if configured_mode == "live" else "balanced"
@@ -92,17 +95,25 @@ class CockpitService:
     def now_cst(self) -> datetime:
         return (self._now_fn() if self._now_fn else datetime.now(CST_TZ)).astimezone(CST_TZ)
 
+    def invalidate_payload_cache(self) -> None:
+        self._cache_generation += 1
+        self._payload_cache.clear()
+
     def seed_demo(self, scenario: str = "balanced", lookback_days: int = 320) -> BarbellCockpitSnapshot:
-        return self.engine.seed_demo_and_compute(scenario=scenario, lookback_days=lookback_days)
+        snap = self.engine.seed_demo_and_compute(scenario=scenario, lookback_days=lookback_days)
+        self.invalidate_payload_cache()
+        return snap
 
     def sync_live(self, *, fast_incremental: bool = False) -> tuple[BarbellCockpitSnapshot, dict[str, Any]]:
         snap, telemetry = self.engine.sync_realtime_and_compute(fast_incremental=fast_incremental)
         self.last_synced_at = str(telemetry.get("synced_at", self.now_cst().strftime("%Y-%m-%d %H:%M:%S")))
+        self.invalidate_payload_cache()
         return snap, telemetry
 
     def backfill_breadth(self, *, max_workers: int = 24) -> tuple[BarbellCockpitSnapshot, dict[str, Any]]:
         snap, info = self.engine.backfill_full_breadth_and_compute(max_workers=max_workers)
         self.last_synced_at = self.now_cst().strftime("%Y-%m-%d %H:%M:%S")
+        self.invalidate_payload_cache()
         return snap, info
 
     def get_status_snapshot(self, scenario: str | None = None) -> dict[str, Any]:
@@ -202,7 +213,70 @@ class CockpitService:
         self.last_synced_at = str(telemetry.get("synced_at", self.now_cst().strftime("%Y-%m-%d %H:%M:%S")))
         return snap.to_dict(), False, reason
 
+    def _current_db_stamp(self, scen: str) -> str:
+        if scen == "live":
+            meta = self.store.load_latest_cockpit_snapshot_meta("live")
+            if meta is not None:
+                return f"{meta[0]}:{meta[2].isoformat()}:{self._cache_generation}"
+        return f"gen:{self._cache_generation}"
+
+    def _compute_etag(self, scen: str, lang: str, active_as_of: str, stamp: str) -> str:
+        raw = f"v{SNAPSHOT_SCHEMA_VERSION}|{scen}|{lang}|{active_as_of}|{stamp}|{self.last_synced_at}".encode("utf-8")
+        return f'"{hashlib.sha256(raw).hexdigest()[:16]}"'
+
+    def get_cockpit_response(
+        self,
+        *,
+        scenario: str | None = None,
+        lang: str = "en",
+        as_of: str | None = None,
+        force_refresh: bool = False,
+        force_manual_sync: bool = False,
+    ) -> tuple[dict[str, Any], str]:
+        scen = "live" if force_manual_sync else (scenario or self.active_scenario)
+        cache_key = (scen, lang, as_of)
+        stamp = self._current_db_stamp(scen)
+        if not force_refresh and not force_manual_sync:
+            cached = self._payload_cache.get(cache_key)
+            if cached is not None and cached[0] == stamp:
+                self.active_scenario = scen
+                return cached[2], cached[1]
+
+        payload = self._build_cockpit_payload(
+            scenario=scenario,
+            lang=lang,
+            as_of=as_of,
+            force_refresh=force_refresh,
+            force_manual_sync=force_manual_sync,
+        )
+        new_stamp = self._current_db_stamp(payload["scenario"])
+        etag = self._compute_etag(payload["scenario"], lang, str(payload.get("active_as_of", "")), new_stamp)
+        if force_manual_sync or force_refresh:
+            self._payload_cache.clear()
+        elif len(self._payload_cache) >= 16:
+            self._payload_cache.pop(next(iter(self._payload_cache)))
+        self._payload_cache[(payload["scenario"], lang, as_of)] = (new_stamp, etag, payload)
+        return payload, etag
+
     def get_cockpit_payload(
+        self,
+        *,
+        scenario: str | None = None,
+        lang: str = "en",
+        as_of: str | None = None,
+        force_refresh: bool = False,
+        force_manual_sync: bool = False,
+    ) -> dict[str, Any]:
+        payload, _ = self.get_cockpit_response(
+            scenario=scenario,
+            lang=lang,
+            as_of=as_of,
+            force_refresh=force_refresh,
+            force_manual_sync=force_manual_sync,
+        )
+        return payload
+
+    def _build_cockpit_payload(
         self,
         *,
         scenario: str | None = None,
@@ -256,6 +330,7 @@ class CockpitService:
         }
 
     def _refresh_after_universe_change(self, recompute_only: bool = False) -> dict[str, Any]:
+        self.invalidate_payload_cache()
         scen = self.active_scenario
         if recompute_only:
             return self.active_engine(scen).compute_snapshot(scenario=scen).to_dict()

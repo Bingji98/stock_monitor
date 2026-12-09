@@ -590,7 +590,10 @@ def evaluate_broad_market_module(
         cfg=cfg,
     )
 
-    readings = (r_erp, r_trin, r_breadth, r_mcc, r_nh, r_liq, r_conc, r_mrg, r_bb, r_zbt, r_mcap, r_turn_tn)
+    from stock_monitor.modules._learning_indicators import build_m113_style_spectrum
+
+    r_style = build_m113_style_spectrum(provider, cfg, win_pct=win_pct, min_p=min_p)
+    readings = (r_erp, r_trin, r_breadth, r_mcc, r_nh, r_liq, r_conc, r_mrg, r_bb, r_zbt, r_mcap, r_turn_tn, r_style)
     bull_trend = cur_ma200 >= 50.0
     erp_score = to_polarity_score_0_100(r_erp.percentile_3y, higher_is_bullish=True)
     inv_pe_score = to_polarity_score_0_100(pe_pct, higher_is_bullish=False)

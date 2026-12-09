@@ -90,6 +90,7 @@ def test_module2_trimmed_futures_and_4_option_cards_full_contract(tmp_path: Path
         "M2.16",  # Stock-Bond 40D Correlation & Double-Kill
         "M2.17",  # Offshore 5D Lead Composite
         "M2.18",  # China-US 10Y Yield Spread
+        "M2.19",  # Macro Growth & Reflation Clock (Copper/Gold & NHCI)
     ]
 
     by_id = {r.indicator_id: r for r in sm_card.readings}
@@ -131,8 +132,8 @@ def test_module2_trimmed_futures_and_4_option_cards_full_contract(tmp_path: Path
 
     # Catalog & Module 2 weights check (44 core indicators + 5 checklist rules + M6.A/M6.B = 51 items)
     cat_zh = render_catalog(cfg, lang="zh", snapshot_dict=snap.to_dict())
-    assert cat_zh["core_indicator_count"] == 44
-    assert cat_zh["total_items"] == 51
+    assert cat_zh["core_indicator_count"] == 46
+    assert cat_zh["total_items"] == 53
     mod2 = next(m for m in MODULES_CATALOG if m.module_id == "smart_money")
     for oid in ("M2.12", "M2.13", "M2.14", "M2.15"):
         assert oid in mod2.scoring_formula.zh and oid in mod2.scoring_formula.en

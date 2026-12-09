@@ -24,16 +24,43 @@ def winsorize_mad_causal(
 ) -> pd.Series:
     """Causal rolling Median Absolute Deviation (MAD) outlier clipping."""
     s = series.astype(float)
+    n_len = len(s)
     med = s.rolling(window=window, min_periods=min_periods).median()
-
-    def _mad(vals: np.ndarray) -> float:
-        valid = vals[~np.isnan(vals)]
-        if len(valid) < min_periods:
-            return np.nan
-        m = float(np.median(valid))
-        return float(np.median(np.abs(valid - m)))
-
-    mad = s.rolling(window=window, min_periods=min_periods).apply(_mad, raw=True)
+    if n_len == 0 or window <= 0:
+        mad = pd.Series(np.nan, index=s.index, dtype=float)
+    else:
+        arr = s.to_numpy(dtype=float, copy=False)
+        med_arr = med.to_numpy(dtype=float, copy=False)
+        mad_arr = np.full(n_len, np.nan, dtype=float)
+        # Vectorized sliding window for full windows; compact loop for warmup prefix
+        prefix_end = min(n_len, window - 1)
+        for idx in range(min_periods - 1, prefix_end):
+            m = med_arr[idx]
+            if np.isnan(m):
+                continue
+            seg = arr[: idx + 1]
+            valid = seg[~np.isnan(seg)]
+            if len(valid) >= min_periods:
+                mad_arr[idx] = float(np.median(np.abs(valid - m)))
+        if n_len >= window:
+            win_view = np.lib.stride_tricks.sliding_window_view(arr, window)
+            tail_med = med_arr[window - 1 :]
+            valid_mask = ~np.isnan(win_view)
+            counts = valid_mask.sum(axis=1)
+            has_nan_rows = counts < window
+            abs_dev = np.abs(win_view - tail_med[:, None])
+            tail_mad = np.full(len(tail_med), np.nan, dtype=float)
+            # Fast path for rows without NaNs (exact C-level partition)
+            full_rows = (~has_nan_rows) & (~np.isnan(tail_med))
+            if np.any(full_rows):
+                tail_mad[full_rows] = np.median(abs_dev[full_rows], axis=1)
+            # Fallback path only for rows containing NaNs with >= min_periods valid values
+            partial_idx = np.flatnonzero(has_nan_rows & (counts >= min_periods) & (~np.isnan(tail_med)))
+            for r_idx in partial_idx:
+                row_vals = abs_dev[r_idx]
+                tail_mad[r_idx] = float(np.median(row_vals[valid_mask[r_idx]]))
+            mad_arr[window - 1 :] = tail_mad
+        mad = pd.Series(mad_arr, index=s.index, dtype=float)
     fallback_std = s.rolling(window=window, min_periods=min_periods).std(ddof=1)
     sigma_eq = (1.4826 * mad).where(mad > 1e-12, fallback_std)
     upper = med + n_mad * sigma_eq
@@ -51,20 +78,11 @@ def rolling_percentile_causal(
 ) -> pd.Series:
     """Strictly causal rolling empirical percentile rank (0..100) without lookahead."""
     s = series.astype(float)
-
-    def _pct_rank(vals: np.ndarray) -> float:
-        last = vals[-1]
-        if np.isnan(last):
-            return np.nan
-        valid = vals[~np.isnan(vals)]
-        n = len(valid)
-        if n < min_periods:
-            return np.nan
-        less = float(np.sum(valid < last))
-        equal = float(np.sum(valid == last))
-        return 100.0 * (less + 0.5 * (equal - 1.0)) / max(n - 1, 1)
-
-    return s.rolling(window=window, min_periods=min_periods).apply(_pct_rank, raw=True)
+    roll = s.rolling(window=window, min_periods=min_periods)
+    rank = roll.rank(method="average", pct=False)
+    cnt = roll.count()
+    pct = 100.0 * (rank - 1.0) / (cnt - 1.0).clip(lower=1.0)
+    return pct.where(s.notna() & (cnt >= min_periods))
 
 
 def rolling_zscore_causal(

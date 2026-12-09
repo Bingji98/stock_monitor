@@ -90,6 +90,39 @@ assets:
     tags: ["bond", "safe_haven"]
     benchmark: "000300.SH"
 
+  - symbol: "000016.SH"
+    name: "SSE 50 (Mega-Cap Value Anchor)"
+    asset_class: "index"
+    calendar: "SSE"
+    barbell_role: "benchmark"
+    include_in_barbell: false
+    tags: ["broad", "mega_cap", "value"]
+
+  - symbol: "000905.SH"
+    name: "CSI 500 (Mid-Cap Balanced Growth)"
+    asset_class: "index"
+    calendar: "SSE"
+    barbell_role: "benchmark"
+    include_in_barbell: false
+    tags: ["broad", "mid_cap"]
+
+  - symbol: "399006.SZ"
+    name: "ChiNext Index (Institutional Growth)"
+    asset_class: "index"
+    calendar: "SSE"
+    barbell_role: "benchmark"
+    include_in_barbell: false
+    tags: ["broad", "growth", "chinext"]
+
+  - symbol: "513630.SH"
+    name: "HK Dividend ETF (Offshore High-Yield Anchor)"
+    asset_class: "etf"
+    calendar: "SSE"
+    barbell_role: "benchmark"
+    include_in_barbell: false
+    tags: ["dividend", "hk_dividend"]
+    benchmark: "000922.CSI"
+
   # --- Mid-Layer 7-Track Zero-Overlap Tech Rotation Suite (60 A-Share Leaders w/ 15% Cap + HK Tech ETF) ---
   - symbol: "SECTOR:COMPUTING"
     name: "Computing Infrastructure (Optical, AI Server, PCB & Liquid-Cooled AIDC)"

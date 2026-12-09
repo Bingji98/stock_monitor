@@ -97,7 +97,7 @@ def test_all_43_indicators_expose_localized_curve_summaries_and_clean_notes(tmp_
             note = ex.get("context_note") or ""
             assert "{'Electronics'" not in note
             assert "{'Electronics'" not in r["interpretation"]
-    assert total == 44
+    assert total == 46
 
     # Verify English mode (`lang="en"`) also populates off-curve context_note parity
     snap_en = localize_snapshot(snap, "en")

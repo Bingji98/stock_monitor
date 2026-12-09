@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Sequence
@@ -87,12 +88,32 @@ class SQLiteStore:
     def __init__(self, db_path: str | Path) -> None:
         self.db_path = Path(db_path)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self._local = threading.local()
 
-    def _connect(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(str(self.db_path))
+    def _get_connection(self) -> sqlite3.Connection:
+        conn: sqlite3.Connection | None = getattr(self._local, "conn", None)
+        if conn is not None:
+            try:
+                conn.execute("SELECT 1")
+                return conn
+            except sqlite3.Error:
+                self._local.conn = None
+        conn = sqlite3.connect(str(self.db_path), timeout=30.0)
         conn.execute("PRAGMA journal_mode=WAL;")
         conn.execute("PRAGMA synchronous=NORMAL;")
+        conn.execute("PRAGMA cache_size=-16000;")
+        conn.execute("PRAGMA temp_store=MEMORY;")
+        self._local.conn = conn
         return conn
+
+    def _connect(self) -> sqlite3.Connection:
+        return self._get_connection()
+
+    def close(self) -> None:
+        conn: sqlite3.Connection | None = getattr(self._local, "conn", None)
+        if conn is not None:
+            conn.close()
+            self._local.conn = None
 
     def init_schema(self) -> None:
         ddl = """
@@ -256,6 +277,12 @@ class SQLiteStore:
             codes_json TEXT NOT NULL,
             updated_at TEXT NOT NULL
         );
+
+        CREATE INDEX IF NOT EXISTS idx_equity_bars_trade_date ON equity_bars(trade_date);
+        CREATE INDEX IF NOT EXISTS idx_index_bars_trade_date ON index_bars(trade_date);
+        CREATE INDEX IF NOT EXISTS idx_futures_daily_trade_date ON futures_daily(trade_date);
+        CREATE INDEX IF NOT EXISTS idx_options_daily_trade_date ON options_daily(trade_date);
+        CREATE INDEX IF NOT EXISTS idx_margin_equity_daily_trade_date ON margin_equity_daily(trade_date);
         """
         with self._connect() as conn:
             conn.executescript(ddl)

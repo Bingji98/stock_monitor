@@ -97,6 +97,7 @@ class DashboardEngine:
             if as_of_date
             else self.provider
         )
+        active_provider.clear_cache()
         sse_dates = active_provider.get_sse_dates()
         as_of_str = sse_dates[-1].strftime("%Y-%m-%d") if len(sse_dates) > 0 else (as_of_date or "2026-11-30")
         eff_now = None if as_of_date else (now_cst or (datetime.now(timezone(timedelta(hours=8))) if scenario == "live" else None))
@@ -132,14 +133,22 @@ class DashboardEngine:
             div_meta=div_meta,
         )
 
-        # Module 6A (M6.35): Evaluate ALL sector_baskets & Barbell core legs (including official 000922.CSI defense index)
+        # Module 6A (M6.35): Evaluate ALL sector_baskets & Barbell core legs (reuse tech_offense diagnostics)
+        precomputed_sectors: dict[str, dict[str, Any]] = {
+            str(d["symbol"]): d
+            for d in (tech_meta.get("sub_sector_diagnostics") or [])
+            if isinstance(d, dict) and d.get("symbol")
+        }
         sector_specs = [
             a
             for a in self.universe.list_assets()
             if a.asset_class == AssetClass.SECTOR_BASKET or a.include_in_barbell
         ]
         sector_diags: list[dict[str, Any]] = [
-            evaluate_sector_basket(sp, active_provider, self.cfg) for sp in sector_specs
+            precomputed_sectors[sp.symbol]
+            if sp.symbol in precomputed_sectors
+            else evaluate_sector_basket(sp, active_provider, self.cfg)
+            for sp in sector_specs
         ]
         sector_diags.sort(key=lambda d: 0.0 if d.get("score") is None else float(d["score"]), reverse=True)
         sec_map = {d["symbol"]: d for d in sector_diags}

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from stock_monitor.catalog.entries_learning import ENTRIES_LEARNING
 from stock_monitor.catalog.entries_m1 import ENTRIES_M1
 from stock_monitor.catalog.entries_m2 import ENTRIES_M2
 from stock_monitor.catalog.entries_m3 import ENTRIES_M3
@@ -20,7 +21,7 @@ from stock_monitor.catalog.schema import (
 from stock_monitor.config import AppConfig
 
 INDICATORS_CATALOG: tuple[IndicatorDocSpec, ...] = (
-    ENTRIES_M1 + ENTRIES_M2 + ENTRIES_M3 + ENTRIES_M4 + ENTRIES_M5_M6
+    ENTRIES_M1 + ENTRIES_M2 + ENTRIES_M3 + ENTRIES_M4 + ENTRIES_M5_M6 + ENTRIES_LEARNING
 )
 INDICATORS_BY_ID: dict[str, IndicatorDocSpec] = {item.indicator_id: item for item in INDICATORS_CATALOG}
 

@@ -84,6 +84,7 @@ class LiveDerivativesSyncMixin:
         try:
             d_obj = date.fromisoformat(dt_iso[:10])
             ymd = d_obj.strftime("%Y%m%d")
+            # CFFEX static CSV endpoint only serves HTTP (TLS port 443 times out)
             url = f"http://www.cffex.com.cn/sj/hqsj/rtj/{ymd[:6]}/{ymd[6:]}/{ymd}_1.csv"
             r = self._get_with_retry(client, url, retries=2)
             if r.status_code != 200:
@@ -128,6 +129,7 @@ class LiveDerivativesSyncMixin:
         try:
             d_obj = date.fromisoformat(dt_iso[:10])
             path = f"{d_obj.strftime('%Y%m')}/{d_obj.strftime('%d')}/{product}.xml"
+            # CFFEX seat XML endpoint only serves HTTP (TLS port 443 times out)
             r = self._get_with_retry(client, f"http://www.cffex.com.cn/sj/ccpm/{path}", retries=2)
             if r.status_code != 200 or "<positionRank" not in r.text:
                 return None

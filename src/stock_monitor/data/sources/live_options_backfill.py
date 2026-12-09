@@ -282,6 +282,7 @@ class LiveOptionsBackfillMixin:
         try:
             d_obj = date.fromisoformat(dt_iso[:10])
             ymd = d_obj.strftime("%Y%m%d")
+            # CFFEX static CSV endpoint only serves HTTP (TLS port 443 times out)
             url = f"http://www.cffex.com.cn/sj/hqsj/rtj/{ymd[:6]}/{ymd[6:]}/{ymd}_1.csv"
             r = self._get_with_retry(client, url, retries=2)
             if not (isinstance(getattr(r, "status_code", None), int) and r.status_code == 200):

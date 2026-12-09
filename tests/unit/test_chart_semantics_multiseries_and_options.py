@@ -28,7 +28,7 @@ def test_domain_chart_spec_covers_all_43_indicators_with_semantic_modes() -> Non
     from stock_monitor.domain.chart_spec import INDICATOR_AXIS_SPECS, get_indicator_axis_spec
 
     core_ids = [k for k, v in INDICATORS_BY_ID.items() if v.category == "core_indicator"]
-    assert len(core_ids) == 44
+    assert len(core_ids) == 46
     for iid in core_ids:
         assert iid in INDICATOR_AXIS_SPECS, f"Missing AxisSpec for {iid}"
         spec = get_indicator_axis_spec(iid)

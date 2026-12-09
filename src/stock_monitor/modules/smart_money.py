@@ -616,7 +616,10 @@ def evaluate_smart_money_module(
         cfg=cfg,
     )
 
-    readings = (r_basis, r_slope, r_oi, r_opt_300, r_opt_1000, r_vrp, r_xopt, r_sb, r_off, r_cn_us)
+    from stock_monitor.modules._learning_indicators import build_m219_macro_commodity_clock
+
+    r_macro_clock = build_m219_macro_commodity_clock(provider, cfg, win_pct=win_pct, min_p=min_p)
+    readings = (r_basis, r_slope, r_oi, r_opt_300, r_opt_1000, r_vrp, r_xopt, r_sb, r_off, r_cn_us, r_macro_clock)
 
     def _reading_score(
         rd: IndicatorReading,

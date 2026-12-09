@@ -58,6 +58,77 @@ class LiveMacroSectorSyncMixin:
                     continue
         if rows:
             store.upsert_etf_shares(pd.DataFrame(rows))
+        self._backfill_etf_shares_from_eastmoney(client, store)
+
+    def _backfill_etf_shares_from_eastmoney(
+        self,
+        client: httpx.Client,
+        store: SQLiteStore,
+        min_rows: int = 60,
+    ) -> None:
+        """Backfill historical broad ETF share counts from Eastmoney when local history is sparse."""
+        existing = store.read_etf_shares()
+        counts = existing.groupby("symbol").size().to_dict() if not existing.empty else {}
+        sparse_syms = [sym for sym, _ in _BROAD_ETF_SHARE_CODES if counts.get(sym, 0) < min_rows]
+        if not sparse_syms:
+            return
+        hist_rows: list[dict[str, Any]] = []
+        for sym in sparse_syms:
+            code = sym.split(".")[0]
+            url = (
+                "https://datacenter-web.eastmoney.com/api/data/v1/get?"
+                f"reportName=RPT_FUND_SCALELIST&columns=TRADE_DATE,TOTAL_SHARE,CLOSE_PRICE"
+                f"&filter=(SECURITY_CODE%3D%22{code}%22)&pageNumber=1&pageSize=180"
+                f"&sortColumns=TRADE_DATE&sortTypes=-1"
+            )
+            try:
+                rj = self._get_with_retry(client, url, retries=2).json()
+                data = ((rj.get("result") or {}).get("data")) or []
+            except Exception:
+                continue
+            for rec in data:
+                dt_raw = str(rec.get("TRADE_DATE") or "")[:10]
+                if len(dt_raw) != 10:
+                    continue
+                try:
+                    sh = float(rec.get("TOTAL_SHARE") or 0.0)
+                    px = float(rec.get("CLOSE_PRICE") or 0.0)
+                except (TypeError, ValueError):
+                    continue
+                if sh > 1e6 and px > 0.0:
+                    hist_rows.append({"symbol": sym, "trade_date": dt_raw, "shares": sh, "close": px})
+        if hist_rows:
+            store.upsert_etf_shares(pd.DataFrame(hist_rows))
+
+    def _fetch_cn_m1_m2_macro(self, client: httpx.Client) -> pd.DataFrame:
+        """Fetch China monthly M1/M2 YoY & M1-M2 scissors from Eastmoney with strict causal publication lag."""
+        url = (
+            "https://datacenter-web.eastmoney.com/api/data/v1/get?"
+            "reportName=RPT_ECONOMY_CURRENCY_SUPPLY&columns=REPORT_DATE,BASIC_CURRENCY_SAME,CURRENCY_SAME"
+            "&pageNumber=1&pageSize=60&sortTypes=-1&sortColumns=REPORT_DATE"
+        )
+        try:
+            rj = self._get_with_retry(client, url, retries=2).json()
+            data = ((rj.get("result") or {}).get("data")) or []
+        except Exception:
+            return pd.DataFrame()
+        out_rows: list[dict[str, Any]] = []
+        for rec in data:
+            raw_dt = str(rec.get("REPORT_DATE") or "")[:10]
+            if len(raw_dt) != 10:
+                continue
+            try:
+                m1 = float(rec.get("CURRENCY_SAME"))
+                m2 = float(rec.get("BASIC_CURRENCY_SAME"))
+            except (TypeError, ValueError):
+                continue
+            # PBOC releases month M currency supply around day 10-15 of month M+1: offset month-end + 15d for strict causality
+            pub_ts = pd.Timestamp(raw_dt) + pd.offsets.MonthEnd(0) + pd.Timedelta(days=15)
+            pub_str = pub_ts.strftime("%Y-%m-%d")
+            out_rows.append({"series_id": "CN_M1_YOY", "calendar": "SSE", "trade_date": pub_str, "value": m1})
+            out_rows.append({"series_id": "CN_M2_YOY", "calendar": "SSE", "trade_date": pub_str, "value": m2})
+            out_rows.append({"series_id": "CN_M1_M2_SPREAD", "calendar": "SSE", "trade_date": pub_str, "value": round(m1 - m2, 4)})
+        return pd.DataFrame(out_rows)
 
     def _ingest_tmt_sectors(
         self,
@@ -182,6 +253,10 @@ class LiveMacroSectorSyncMixin:
                         }
                     ).dropna()
                     frames.append(sub)
+
+        m1m2_df = self._fetch_cn_m1_m2_macro(client)
+        if not m1m2_df.empty:
+            frames.append(m1m2_df)
 
         hstech_k = self._fetch_qq_kline(client, "hkHSTECH", fqt="qfq", lmt=lmt, market="hk")
         if not hstech_k.empty:
