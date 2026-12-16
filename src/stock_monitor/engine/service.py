@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 import hashlib
 from pathlib import Path
+import threading
 from typing import Any, Callable
 
 from stock_monitor.catalog import render_catalog
@@ -78,13 +79,14 @@ class CockpitService:
         self._now_fn = now_fn
         self._payload_cache: dict[tuple[str, str, str | None], tuple[str, str, dict[str, Any]]] = {}
         self._cache_generation: int = 0
+        self._sync_lock = threading.RLock()
 
         configured_mode = default_mode or str(self.cfg.ingest.get("default_source", "live"))
         self.active_scenario = "live" if configured_mode == "live" else "balanced"
-        init_meta = self.store.load_latest_cockpit_snapshot_meta("live")
+        init_stamp = self.store.load_latest_cockpit_snapshot_stamp("live")
         self.last_synced_at = (
-            init_meta[2].astimezone(CST_TZ).strftime("%Y-%m-%d %H:%M:%S")
-            if init_meta is not None
+            init_stamp[1].astimezone(CST_TZ).strftime("%Y-%m-%d %H:%M:%S")
+            if init_stamp is not None
             else self.now_cst().strftime("%Y-%m-%d %H:%M:%S")
         )
 
@@ -168,7 +170,7 @@ class CockpitService:
             require_non_null_ids=("M1.11", "M1.12", "M3.25"),
         ):
             return False
-        if len(self.store.read_margin_market()) < 60 or len(self.store.read_margin_equities()) < 60:
+        if not self.store.has_margin_warmup_rows(60):
             return False
         return True
 
@@ -182,14 +184,16 @@ class CockpitService:
         return snap_dict
 
     def get_or_sync_live(self, *, force_manual: bool = False, auto_refresh: bool = False) -> tuple[dict[str, Any], bool, str]:
+        if force_manual:
+            with self._sync_lock:
+                has_prior = self.store.load_latest_cockpit_snapshot_stamp(scenario="live") is not None
+                snap, telemetry = self.engine.sync_realtime_and_compute(fast_incremental=has_prior)
+                self.last_synced_at = str(telemetry.get("synced_at", self.now_cst().strftime("%Y-%m-%d %H:%M:%S")))
+                return snap.to_dict(), False, "manual_force_sync"
+
         meta = self.store.load_latest_cockpit_snapshot_meta(scenario="live")
         row_cnt, max_dt = self.store.get_breadth_stats()
         schema_ok = self.is_live_snapshot_valid(meta[0] if meta is not None else None)
-
-        if force_manual:
-            snap, telemetry = self.engine.sync_realtime_and_compute(fast_incremental=(meta is not None))
-            self.last_synced_at = str(telemetry.get("synced_at", self.now_cst().strftime("%Y-%m-%d %H:%M:%S")))
-            return snap.to_dict(), False, "manual_force_sync"
 
         if meta is not None and schema_ok and not auto_refresh:
             self.last_synced_at = meta[2].astimezone(CST_TZ).strftime("%Y-%m-%d %H:%M:%S")
@@ -209,15 +213,16 @@ class CockpitService:
         else:
             reason = "schema_upgrade_backfill"
 
-        snap, telemetry = self.engine.sync_realtime_and_compute(fast_incremental=(meta is not None))
-        self.last_synced_at = str(telemetry.get("synced_at", self.now_cst().strftime("%Y-%m-%d %H:%M:%S")))
-        return snap.to_dict(), False, reason
+        with self._sync_lock:
+            snap, telemetry = self.engine.sync_realtime_and_compute(fast_incremental=(meta is not None))
+            self.last_synced_at = str(telemetry.get("synced_at", self.now_cst().strftime("%Y-%m-%d %H:%M:%S")))
+            return snap.to_dict(), False, reason
 
     def _current_db_stamp(self, scen: str) -> str:
         if scen == "live":
-            meta = self.store.load_latest_cockpit_snapshot_meta("live")
-            if meta is not None:
-                return f"{meta[0]}:{meta[2].isoformat()}:{self._cache_generation}"
+            stamp_meta = self.store.load_latest_cockpit_snapshot_stamp("live")
+            if stamp_meta is not None:
+                return f"{stamp_meta[0]}:{stamp_meta[1].isoformat()}:{self._cache_generation}"
         return f"gen:{self._cache_generation}"
 
     def _compute_etag(self, scen: str, lang: str, active_as_of: str, stamp: str) -> str:

@@ -227,9 +227,14 @@ def test_a5_incremental_equity_pull_fetches_hfq_on_ex_dividend_day_and_parses_st
         )
     )
     src._fetch_official_valuations = MagicMock(return_value={})  # type: ignore[method-assign]
+    src._fetch_etf_float_mvs_batch = MagicMock(return_value={})  # type: ignore[method-assign]
+    src._compute_hk_tech_breadth = MagicMock(return_value=(pd.Series(dtype=float), pd.Series(dtype=float)))  # type: ignore[method-assign]
+    src._ingest_live_etf_shares = MagicMock()  # type: ignore[method-assign]
     src._ingest_tmt_sectors = MagicMock()  # type: ignore[method-assign]
     src._ingest_macro_and_offshore = MagicMock()  # type: ignore[method-assign]
+    src._ingest_monetary_and_hibor = MagicMock()  # type: ignore[method-assign]
     src._ingest_breadth_and_margin = MagicMock()  # type: ignore[method-assign]
+    src._ingest_equity_margin = MagicMock()  # type: ignore[method-assign]
     src._ingest_all_futures = MagicMock()  # type: ignore[method-assign]
     src._ingest_options = MagicMock()  # type: ignore[method-assign]
 
@@ -652,6 +657,7 @@ def test_c3_c4_c6_nhci_chaining_options_null_and_yield_curve_offshore_alignment(
     src._fetch_sse_options_live = MagicMock(  # type: ignore[method-assign]
         return_value={"510300.SH": {"ivix": 19.5, "volume_pcr": 0.88, "oi_pcr": 1.12, "skew_25d": 1.4}}
     )
+    src._backfill_missing_options_history = MagicMock(return_value={})  # type: ignore[method-assign]
     src._fetch_cffex_mo_pcr = MagicMock(return_value=None)  # type: ignore[attr-defined]
     src._ingest_options(MagicMock(), store, lmt=70)
     opt_300 = store.read_options_daily(["510300.SH"])

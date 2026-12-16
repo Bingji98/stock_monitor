@@ -24,6 +24,8 @@ from stock_monitor.operators.microstructure import (
     compute_volume_price_corr,
 )
 from stock_monitor.operators.normalization import (
+    latest_percentile_causal,
+    latest_zscore_causal,
     rolling_percentile_causal,
     rolling_zscore_causal,
     safe_denom,
@@ -69,6 +71,8 @@ __all__ = [
     "compute_sma",
     "compute_term_structure_slope",
     "compute_top_k_turnover_concentration",
+    "latest_percentile_causal",
+    "latest_zscore_causal",
     "rolling_percentile_causal",
     "rolling_zscore_causal",
     "safe_denom",

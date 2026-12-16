@@ -12,7 +12,7 @@ from stock_monitor.data.provider import MarketDataProvider
 from stock_monitor.domain.enums import SignalState
 from stock_monitor.domain.universe import AssetSpec
 from stock_monitor.operators.microstructure import compute_realized_vol_ann
-from stock_monitor.operators.normalization import rolling_percentile_causal, safe_denom
+from stock_monitor.operators.normalization import latest_percentile_causal, safe_denom
 from stock_monitor.operators.regression import compute_right_skewed_rsrs
 from stock_monitor.operators.trend import (
     compute_bias_pct,
@@ -83,7 +83,7 @@ def evaluate_sector_basket(
     else:
         crowding_s = 100.0 * bars["amount"].astype(float) / safe_denom(mkt_amt)
 
-    crowding_pct_s = rolling_percentile_causal(crowding_s, window=win_pct, min_periods=min_p)
+    crowd_pct_opt = latest_percentile_causal(crowding_s, window=win_pct, min_periods=min_p, last_valid=True)
 
     # 2. Internal MA20 / MA60 breadth & narrow-leadership divergence check
     ma20_b = bars["ma20_breadth_pct"] if "ma20_breadth_pct" in bars.columns else pd.Series(50.0, index=close.index)
@@ -111,7 +111,7 @@ def evaluate_sector_basket(
 
     rsrs_val = float(rsrs_df["right_skewed_rsrs"].dropna().iloc[-1]) if not rsrs_df["right_skewed_rsrs"].dropna().empty else 0.0
     sharpe_val = float(sharpe_s.dropna().iloc[-1]) if not sharpe_s.dropna().empty else 0.0
-    crowd_pct = float(crowding_pct_s.dropna().iloc[-1]) if not crowding_pct_s.dropna().empty else 50.0
+    crowd_pct = float(crowd_pct_opt) if crowd_pct_opt is not None else 50.0
     llt_up = float(llt_slope_pct.dropna().iloc[-1]) > 0.0 if not llt_slope_pct.dropna().empty else False
     quad = str(rrg_df["quadrant"].iloc[-1])
     def _pct_ret(days: int) -> float | None:
@@ -165,13 +165,14 @@ def evaluate_sector_basket(
         if not m_bask.empty and not m_bask["rzyezb_pct"].dropna().empty:
             zb_s = m_bask["rzyezb_pct"]
             sec_mrg_ratio = round(float(zb_s.dropna().iloc[-1]), 2)
-            zb_pct_s = rolling_percentile_causal(
+            zb_pct_opt = latest_percentile_causal(
                 zb_s,
                 window=cfg.windows.get("percentile_lookback", 750),
                 min_periods=cfg.windows.get("min_percentile_periods", 60),
+                last_valid=True,
             )
-            if not zb_pct_s.dropna().empty:
-                sec_mrg_pct3y = round(float(zb_pct_s.dropna().iloc[-1]), 1)
+            if zb_pct_opt is not None:
+                sec_mrg_pct3y = round(float(zb_pct_opt), 1)
             if not m_bask["rzjme_5d_yi"].dropna().empty:
                 sec_mrg_net5d = round(float(m_bask["rzjme_5d_yi"].dropna().iloc[-1]), 2)
             if not m_bask["obs_date"].dropna().empty:

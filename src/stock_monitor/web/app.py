@@ -9,6 +9,7 @@ import re
 from typing import Any, Callable
 
 from starlette.applications import Starlette
+from starlette.concurrency import run_in_threadpool
 from starlette.middleware import Middleware
 from starlette.middleware.gzip import GZipMiddleware
 from starlette.requests import Request
@@ -32,13 +33,11 @@ class SafeJSONResponse(JSONResponse):
     """JSONResponse that strictly converts NaN/Inf to null (valid RFC 8259 JSON)."""
 
     def render(self, content: Any) -> bytes:
-        clean = sanitize_for_json(content)
-        return json.dumps(
-            clean,
-            ensure_ascii=False,
-            allow_nan=False,
-            separators=(",", ":"),
-        ).encode("utf-8")
+        try:
+            return json.dumps(content, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
+        except (ValueError, TypeError):
+            clean = sanitize_for_json(content)
+            return json.dumps(clean, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
 
 
 class NoCacheStaticFiles(StaticFiles):
@@ -115,7 +114,8 @@ def create_app(
 
     async def catalog_api(request: Request) -> SafeJSONResponse:
         lang = request.query_params.get("lang", "zh")
-        return SafeJSONResponse(svc.get_catalog_payload(lang=lang))
+        payload = await run_in_threadpool(svc.get_catalog_payload, lang=lang)
+        return SafeJSONResponse(payload)
 
     async def health_api(_request: Request) -> SafeJSONResponse:
         return SafeJSONResponse(
@@ -138,7 +138,11 @@ def create_app(
     async def sync_live_api(request: Request) -> SafeJSONResponse:
         lang = request.query_params.get("lang", "zh").lower()
         try:
-            payload = svc.get_cockpit_payload(lang=lang, force_manual_sync=True)
+            payload = await run_in_threadpool(
+                svc.get_cockpit_payload,
+                lang=lang,
+                force_manual_sync=True,
+            )
         except Exception as exc:
             return SafeJSONResponse({"error": f"Live sync failed: {exc}"}, status_code=502)
         return SafeJSONResponse(payload)
@@ -152,7 +156,8 @@ def create_app(
         as_of = request.query_params.get("as_of")
         if as_of and not _DATE_RE.match(as_of):
             return SafeJSONResponse({"error": "Invalid as_of date format (expected YYYY-MM-DD)"}, status_code=400)
-        payload, etag = svc.get_cockpit_response(
+        payload, etag = await run_in_threadpool(
+            svc.get_cockpit_response,
             scenario=scen,
             lang=lang,
             as_of=as_of,

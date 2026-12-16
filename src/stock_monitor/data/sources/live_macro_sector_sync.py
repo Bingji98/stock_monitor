@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
+from datetime import date, datetime, timedelta
 import logging
 import re
 from typing import Any
@@ -64,16 +64,16 @@ class LiveMacroSectorSyncMixin:
         self,
         client: httpx.Client,
         store: SQLiteStore,
-        min_rows: int = 60,
+        min_rows: int = 5,
     ) -> None:
-        """Backfill historical broad ETF share counts from Eastmoney when local history is sparse."""
+        """Backfill historical broad ETF share counts from Eastmoney when local history is cold/sparse."""
         existing = store.read_etf_shares()
         counts = existing.groupby("symbol").size().to_dict() if not existing.empty else {}
         sparse_syms = [sym for sym, _ in _BROAD_ETF_SHARE_CODES if counts.get(sym, 0) < min_rows]
         if not sparse_syms:
             return
-        hist_rows: list[dict[str, Any]] = []
-        for sym in sparse_syms:
+
+        def _pull_etf_hist(sym: str) -> list[dict[str, Any]]:
             code = sym.split(".")[0]
             url = (
                 "https://datacenter-web.eastmoney.com/api/data/v1/get?"
@@ -85,7 +85,8 @@ class LiveMacroSectorSyncMixin:
                 rj = self._get_with_retry(client, url, retries=1).json()
                 data = ((rj.get("result") or {}).get("data")) or []
             except Exception:
-                break
+                return []
+            out: list[dict[str, Any]] = []
             for rec in data:
                 dt_raw = str(rec.get("TRADE_DATE") or "")[:10]
                 if len(dt_raw) != 10:
@@ -96,7 +97,13 @@ class LiveMacroSectorSyncMixin:
                 except (TypeError, ValueError):
                     continue
                 if sh > 1e6 and px > 0.0:
-                    hist_rows.append({"symbol": sym, "trade_date": dt_raw, "shares": sh, "close": px})
+                    out.append({"symbol": sym, "trade_date": dt_raw, "shares": sh, "close": px})
+            return out
+
+        hist_rows: list[dict[str, Any]] = []
+        with ThreadPoolExecutor(max_workers=min(4, len(sparse_syms))) as pool:
+            for part in pool.map(_pull_etf_hist, sparse_syms):
+                hist_rows.extend(part)
         if hist_rows:
             store.upsert_etf_shares(pd.DataFrame(hist_rows))
 
@@ -137,13 +144,20 @@ class LiveMacroSectorSyncMixin:
         tot_amt_s: pd.Series,
         lmt: int,
     ) -> None:
-        elec_k = self._fetch_qq_kline(client, "sz399811", lmt=lmt)  # CSSW Electronics
-        info_k = self._fetch_qq_kline(client, "sh000993", lmt=lmt)  # CSI All-Share InfoTech (Electronics + Computers)
-        comm_k = self._fetch_qq_kline(client, "sh000994", lmt=lmt)  # CSI All-Share Comm Services (Comm + Media)
-        media_k = self._fetch_qq_kline(client, "sz399971", lmt=lmt)  # CSI Media
+        tmt_codes = ("sz399811", "sh000993", "sh000994", "sz399971")
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            elec_k, info_k, comm_k, media_k = list(
+                pool.map(lambda c: self._fetch_qq_kline(client, c, lmt=lmt), tmt_codes)
+            )
 
+        is_inc = lmt < self.lookback_bars and not tot_amt_s.empty
+        min_tmt_dt = (
+            (date.fromisoformat(str(sorted(tot_amt_s.index)[0])[:10]) - timedelta(days=140)).isoformat()
+            if is_inc
+            else None
+        )
         all_tmt_tickers = sorted({s for grp in _TMT_SECTOR_SAMPLE_MAP.values() for s in grp})
-        eq_tmt = store.read_equity_bars(all_tmt_tickers)
+        eq_tmt = store.read_equity_bars(all_tmt_tickers, min_trade_date=min_tmt_dt)
         sec_ma20: dict[str, pd.Series] = {}
         sec_ma60: dict[str, pd.Series] = {}
         if not eq_tmt.empty:
@@ -156,7 +170,6 @@ class LiveMacroSectorSyncMixin:
                     sec_ma20[s_name] = compute_pct_above_ma(piv[cols], 20).ffill().fillna(50.0)
                     sec_ma60[s_name] = compute_pct_above_ma(piv[cols], 60).ffill().fillna(50.0)
 
-        is_inc = lmt < self.lookback_bars and not tot_amt_s.empty
         ex_sw = store.read_sw_sector_daily() if is_inc else pd.DataFrame()
         # Strict non-overlapping partition of CSI All-Share TMT (sh000993 + sh000994) without overwriting valid DB rows on transient sub-index timeouts
         sec_series: dict[str, pd.Series] = {}
@@ -220,84 +233,93 @@ class LiveMacroSectorSyncMixin:
         frames: list[pd.DataFrame] = []
         pg_size = 50 if lmt <= 40 else 500
         pages = 1 if lmt <= 40 else (2 if lmt < self.lookback_bars else 3)
-        t_rows: list[dict[str, Any]] = []
-        for pn in range(1, pages + 1):
-            try:
-                url = (
-                    f"https://datacenter-web.eastmoney.com/api/data/v1/get?"
-                    f"reportName=RPTA_WEB_TREASURYYIELD&columns=ALL&pageNumber={pn}&pageSize={pg_size}"
-                    f"&sortTypes=-1&sortColumns=SOLAR_DATE"
-                )
-                rj = self._get_with_retry(client, url).json()
-                batch = ((rj.get("result") or {}).get("data")) or []
-                t_rows.extend(batch)
-                if len(batch) < pg_size:
+
+        def _pull_treasury() -> list[dict[str, Any]]:
+            rows: list[dict[str, Any]] = []
+            for pn in range(1, pages + 1):
+                try:
+                    url = (
+                        f"https://datacenter-web.eastmoney.com/api/data/v1/get?"
+                        f"reportName=RPTA_WEB_TREASURYYIELD&columns=ALL&pageNumber={pn}&pageSize={pg_size}"
+                        f"&sortTypes=-1&sortColumns=SOLAR_DATE"
+                    )
+                    rj = self._get_with_retry(client, url).json()
+                    batch = ((rj.get("result") or {}).get("data")) or []
+                    rows.extend(batch)
+                    if len(batch) < pg_size:
+                        break
+                except Exception:
                     break
-            except Exception:
-                break
+            return rows
+
+        def _pull_fx() -> str:
+            try:
+                return self._get_with_retry(
+                    client,
+                    "https://vip.stock.finance.sina.com.cn/forex/api/jsonp.php/var%20_fx=/NewForexService.getDayKLine?symbol=fx_susdcnh",
+                ).text
+            except Exception as exc:
+                logger.debug("USDCNH fetch failed: %s", exc)
+                return ""
+
+        a_syms = [a for a, _ in _DUAL_LISTED_AH_PAIRS]
+        eq_a = store.read_equity_bars(a_syms)
+        hk_lmt = max(int((lmt or self.lookback_bars) * 1.15) + 30, 45)
+
+        def _pull_hk_pair(pair: tuple[str, str]) -> tuple[str, pd.Series]:
+            a_s, hk_code = pair
+            hk_df = self._fetch_qq_kline(client, hk_code, fqt="", lmt=hk_lmt, market="hk")
+            return (a_s, pd.Series(dtype=float)) if hk_df.empty else (a_s, hk_df.set_index("trade_date")["close"].sort_index())
+
+        with ThreadPoolExecutor(max_workers=10) as pool:
+            f_tr = pool.submit(_pull_treasury)
+            f_m1m2 = pool.submit(self._fetch_cn_m1_m2_macro, client)
+            f_hst = pool.submit(self._fetch_qq_kline, client, "hkHSTECH", fqt="qfq", lmt=lmt, market="hk")
+            f_sox = pool.submit(self._fetch_qq_kline, client, "usSOXX.OQ", fqt="qfq", lmt=lmt, market="us")
+            f_ndx = pool.submit(self._fetch_qq_kline, client, "usQQQ.OQ", fqt="qfq", lmt=lmt, market="us")
+            f_a50 = pool.submit(self._fetch_sina_futures, client, "CHA50CFD", global_fut=True, lmt=lmt)
+            f_fx = pool.submit(_pull_fx)
+            hk_futs = [pool.submit(_pull_hk_pair, p) for p in _DUAL_LISTED_AH_PAIRS] if not eq_a.empty else []
+
+            t_rows = f_tr.result()
+            m1m2_df = f_m1m2.result()
+            hstech_k = f_hst.result()
+            sox_k = f_sox.result()
+            ndx_k = f_ndx.result()
+            a50_k = f_a50.result()
+            fx_txt = f_fx.result()
+            hk_res = dict(f.result() for f in hk_futs)
+
         if t_rows:
             tdf = pd.DataFrame(t_rows)
             dts = pd.to_datetime(tdf["SOLAR_DATE"]).dt.strftime("%Y-%m-%d")
-            for sid, cal, col in [
-                ("CN10Y", "SSE", "EMM00166466"),
-                ("CN30Y", "SSE", "EMM00166469"),
-                ("US10Y", "US", "EMG00001310"),
-            ]:
+            for sid, cal, col in [("CN10Y", "SSE", "EMM00166466"), ("CN30Y", "SSE", "EMM00166469"), ("US10Y", "US", "EMG00001310")]:
                 if col in tdf.columns:
-                    sub = pd.DataFrame(
-                        {
-                            "series_id": sid,
-                            "calendar": cal,
-                            "trade_date": dts,
-                            "value": pd.to_numeric(tdf[col], errors="coerce"),
-                        }
-                    ).dropna()
-                    frames.append(sub)
-
-        m1m2_df = self._fetch_cn_m1_m2_macro(client)
+                    frames.append(pd.DataFrame({"series_id": sid, "calendar": cal, "trade_date": dts, "value": pd.to_numeric(tdf[col], errors="coerce")}).dropna())
         if not m1m2_df.empty:
             frames.append(m1m2_df)
-
-        hstech_k = self._fetch_qq_kline(client, "hkHSTECH", fqt="qfq", lmt=lmt, market="hk")
         if not hstech_k.empty:
             frames.append(pd.DataFrame({"series_id": "HSTECH", "calendar": "HKEX", "trade_date": hstech_k["trade_date"], "value": hstech_k["close"]}))
-
-        sox_k = self._fetch_qq_kline(client, "usSOXX.OQ", fqt="qfq", lmt=lmt, market="us")
         if not sox_k.empty:
             frames.append(pd.DataFrame({"series_id": "SOX", "calendar": "US", "trade_date": sox_k["trade_date"], "value": sox_k["close"]}))
-
-        ndx_k = self._fetch_qq_kline(client, "usQQQ.OQ", fqt="qfq", lmt=lmt, market="us")
         if not ndx_k.empty:
             frames.append(pd.DataFrame({"series_id": "NDX", "calendar": "US", "trade_date": ndx_k["trade_date"], "value": ndx_k["close"]}))
-
-        a50_k = self._fetch_sina_futures(client, "CHA50CFD", global_fut=True, lmt=lmt)
         if not a50_k.empty:
             frames.append(pd.DataFrame({"series_id": "A50", "calendar": "SGX", "trade_date": a50_k["trade_date"], "value": a50_k["close"]}))
 
         cnh_s = pd.Series(dtype=float)
         fx_bars_n = max(int((lmt or self.lookback_bars) * 1.40) + 80, 45)
-        try:
-            fx_txt = self._get_with_retry(
-                client,
-                "https://vip.stock.finance.sina.com.cn/forex/api/jsonp.php/var%20_fx=/NewForexService.getDayKLine?symbol=fx_susdcnh",
-            ).text
-            m_fx = re.search(r'\("([^"]+)"\)', fx_txt)
-            if m_fx:
-                fx_rows = [seg.split(",") for seg in m_fx.group(1).split("|") if seg]
-                fx_df = pd.DataFrame(
-                    [{"trade_date": r[0], "value": float(r[4])} for r in fx_rows if len(r) >= 5]
-                ).iloc[-fx_bars_n:]
-                cnh_s = fx_df.set_index("trade_date")["value"].sort_index()
-                frames.append(pd.DataFrame({"series_id": "USDCNH", "calendar": "FX24", "trade_date": fx_df["trade_date"], "value": fx_df["value"]}))
-        except Exception as exc:
-            logger.debug("USDCNH fetch failed: %s", exc)
+        m_fx = re.search(r'\("([^"]+)"\)', fx_txt) if fx_txt else None
+        if m_fx:
+            fx_rows = [seg.split(",") for seg in m_fx.group(1).split("|") if seg]
+            fx_df = pd.DataFrame([{"trade_date": r[0], "value": float(r[4])} for r in fx_rows if len(r) >= 5]).iloc[-fx_bars_n:]
+            cnh_s = fx_df.set_index("trade_date")["value"].sort_index()
+            frames.append(pd.DataFrame({"series_id": "USDCNH", "calendar": "FX24", "trade_date": fx_df["trade_date"], "value": fx_df["value"]}))
         if cnh_s.empty:
             ex_fx = store.read_macro_series(["USDCNH"])
             if not ex_fx.empty:
                 cnh_s = ex_fx.assign(dt=ex_fx["trade_date"].dt.strftime("%Y-%m-%d")).set_index("dt")["value"].sort_index()
 
-        a_syms = [a for a, _ in _DUAL_LISTED_AH_PAIRS]
-        eq_a = store.read_equity_bars(a_syms)
         built_ah = False
         if not eq_a.empty:
             eq_a = eq_a.assign(dt=eq_a["trade_date"].dt.strftime("%Y-%m-%d"))
@@ -306,19 +328,6 @@ class LiveMacroSectorSyncMixin:
             if lmt < self.lookback_bars:
                 a_piv = a_piv.iloc[-max(lmt, 1) :]
                 mv_piv = mv_piv.reindex(a_piv.index)
-
-            hk_lmt = max(int((lmt or self.lookback_bars) * 1.15) + 30, 45)
-
-            def _pull_hk_pair(pair: tuple[str, str]) -> tuple[str, pd.Series]:
-                a_s, hk_code = pair
-                # Raw unadjusted HKD close (`fqt=""`) matches raw unadjusted RMB A-share close 1:1
-                hk_df = self._fetch_qq_kline(client, hk_code, fqt="", lmt=hk_lmt, market="hk")
-                if hk_df.empty:
-                    return a_s, pd.Series(dtype=float)
-                return a_s, hk_df.set_index("trade_date")["close"].sort_index()
-
-            with ThreadPoolExecutor(max_workers=5) as pool:
-                hk_res = dict(pool.map(_pull_hk_pair, _DUAL_LISTED_AH_PAIRS))
 
             hk_cols = {a_s: s for a_s, s in hk_res.items() if not s.empty and a_s in a_piv.columns}
             if hk_cols:

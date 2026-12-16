@@ -12,7 +12,7 @@ from stock_monitor.data.provider import MarketDataProvider
 from stock_monitor.domain.enums import SignalState
 from stock_monitor.domain.universe import AssetSpec
 from stock_monitor.operators.microstructure import compute_amihud_illiq
-from stock_monitor.operators.normalization import rolling_percentile_causal, safe_denom
+from stock_monitor.operators.normalization import latest_percentile_causal, safe_denom
 from stock_monitor.operators.regression import compute_right_skewed_rsrs
 from stock_monitor.operators.trend import (
     compute_atr,
@@ -90,7 +90,7 @@ def evaluate_stock_diagnostics(
     rsi_14 = compute_rsi(close, window=rsi_w)
 
     turnover_pct = 100.0 * amt / safe_denom(mv)
-    turn_pct_3y = rolling_percentile_causal(turnover_pct, window=win_pct, min_periods=40)
+    turn_pct_opt = latest_percentile_causal(turnover_pct, window=win_pct, min_periods=40, last_valid=True)
     illiq_s = compute_amihud_illiq(
         pd.DataFrame({"stk": close.pct_change()}),
         pd.DataFrame({"stk": amt}),
@@ -133,7 +133,7 @@ def evaluate_stock_diagnostics(
     rsrs_val = float(rsrs_df["right_skewed_rsrs"].dropna().iloc[-1]) if not rsrs_df["right_skewed_rsrs"].dropna().empty else 0.0
     cur_bias = float(bias_20.dropna().iloc[-1]) if not bias_20.dropna().empty else 0.0
     cur_rsi = float(rsi_14.dropna().iloc[-1]) if not rsi_14.dropna().empty else 50.0
-    cur_turn_pct = float(turn_pct_3y.dropna().iloc[-1]) if not turn_pct_3y.dropna().empty else 50.0
+    cur_turn_pct = float(turn_pct_opt) if turn_pct_opt is not None else 50.0
 
     # Individual Stock Margin Balance & Circulating Cap Ratio (T+1 causal disclosure)
     stk_mrg_map = provider.get_margin_equity_causal([spec.symbol], close.index)
@@ -146,9 +146,9 @@ def evaluate_stock_diagnostics(
     if not stk_mrg_df.empty and not stk_mrg_df["rzyezb_pct"].dropna().empty:
         zb_stk = stk_mrg_df["rzyezb_pct"]
         stk_mrg_ratio = round(float(zb_stk.dropna().iloc[-1]), 2)
-        zb_stk_pct = rolling_percentile_causal(zb_stk, window=win_pct, min_periods=40)
-        if not zb_stk_pct.dropna().empty:
-            stk_mrg_pct3y = round(float(zb_stk_pct.dropna().iloc[-1]), 1)
+        zb_stk_opt = latest_percentile_causal(zb_stk, window=win_pct, min_periods=40, last_valid=True)
+        if zb_stk_opt is not None:
+            stk_mrg_pct3y = round(float(zb_stk_opt), 1)
         if not stk_mrg_df["rzye_yi"].dropna().empty:
             stk_mrg_bal = round(float(stk_mrg_df["rzye_yi"].dropna().iloc[-1]), 2)
         if not stk_mrg_df["rzjme_5d_yi"].dropna().empty:

@@ -71,6 +71,67 @@ def winsorize_mad_causal(
     return clipped.where(valid_bounds, s)
 
 
+def latest_percentile_causal(
+    series: pd.Series,
+    window: int = 750,
+    min_periods: int = 30,
+    *,
+    last_valid: bool = False,
+) -> float | None:
+    """O(W) causal empirical percentile rank (0..100) at the final (or last valid) observation."""
+    if series is None or series.empty or window <= 0:
+        return None
+    if not last_valid:
+        tail = series.iloc[-window:].to_numpy(dtype=float, copy=False)
+        last = float(tail[-1])
+        if math.isnan(last):
+            return None
+        valid = tail[~np.isnan(tail)]
+        cnt = int(valid.size)
+        if cnt < min_periods:
+            return None
+        less = int(np.sum(valid < last))
+        equal = int(np.sum(valid == last))
+        return 100.0 * (less + 0.5 * (equal - 1.0)) / float(max(cnt - 1, 1))
+
+    arr = series.to_numpy(dtype=float, copy=False)
+    finite_idx = np.flatnonzero(~np.isnan(arr))
+    for pos in reversed(finite_idx.tolist()):
+        win = arr[max(0, pos - window + 1) : pos + 1]
+        valid = win[~np.isnan(win)]
+        cnt = int(valid.size)
+        if cnt < min_periods:
+            continue
+        last = float(arr[pos])
+        less = int(np.sum(valid < last))
+        equal = int(np.sum(valid == last))
+        return 100.0 * (less + 0.5 * (equal - 1.0)) / float(max(cnt - 1, 1))
+    return None
+
+
+def latest_zscore_causal(
+    series: pd.Series,
+    window: int = 750,
+    min_periods: int = 30,
+) -> float | None:
+    """O(W) causal Z-score at the final observation, returning None when variance is ~0."""
+    if series is None or series.empty or window <= 0:
+        return None
+    tail = series.iloc[-window:].to_numpy(dtype=float, copy=False)
+    last = float(tail[-1])
+    if math.isnan(last):
+        return None
+    valid = tail[~np.isnan(tail)]
+    cnt = int(valid.size)
+    if cnt < min_periods or cnt < 2:
+        return None
+    mean_v = float(np.mean(valid))
+    std_v = float(np.std(valid, ddof=1))
+    if not math.isfinite(std_v) or abs(std_v) < 1e-12:
+        return None
+    return (last - mean_v) / std_v
+
+
 def rolling_percentile_causal(
     series: pd.Series,
     window: int = 750,

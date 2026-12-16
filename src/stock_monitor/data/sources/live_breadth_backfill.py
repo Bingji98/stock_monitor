@@ -255,7 +255,7 @@ class LiveBreadthBackfillMixin:
             return out
 
         rows: list[dict[str, Any]] = []
-        with ThreadPoolExecutor(max_workers=8) as pool:
+        with ThreadPoolExecutor(max_workers=16) as pool:
             for part in pool.map(_fetch_batch, chunks):
                 rows.extend(part)
         return deduplicate_active_all_a_snapshot(pd.DataFrame(rows))

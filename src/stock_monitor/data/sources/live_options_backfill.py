@@ -12,6 +12,7 @@ import json
 import logging
 import math
 import re
+import threading
 from typing import Any
 
 import httpx
@@ -279,18 +280,48 @@ class LiveOptionsBackfillMixin:
     """Mixin providing historical CFFEX IO/MO and Sina 588000 ETF option surface backfills."""
 
     def _fetch_cffex_rtj_text(self, client: httpx.Client, dt_iso: str) -> str:
+        cache: dict[tuple[int, int, str], str] = getattr(self, "_rtj_text_cache", None)  # type: ignore[assignment]
+        lock: threading.Lock | None = getattr(self, "_rtj_text_lock", None)
+        if cache is None or lock is None:
+            cache = {}
+            lock = threading.Lock()
+            self._rtj_text_cache = cache  # type: ignore[attr-defined]
+            self._rtj_text_lock = lock  # type: ignore[attr-defined]
+            self._rtj_inflight = {}  # type: ignore[attr-defined]
+        inflight: dict[tuple[int, int, str], threading.Event] = self._rtj_inflight  # type: ignore[attr-defined]
+        key = (id(getattr(self, "_get_with_retry", None)), id(client), dt_iso[:10])
+        with lock:
+            if key in cache:
+                return cache[key]
+            ev = inflight.get(key)
+            if ev is None:
+                ev = threading.Event()
+                inflight[key] = ev
+                is_owner = True
+            else:
+                is_owner = False
+        if not is_owner:
+            ev.wait(timeout=15.0)
+            with lock:
+                return cache.get(key, "")
+
+        res = ""
         try:
             d_obj = date.fromisoformat(dt_iso[:10])
             ymd = d_obj.strftime("%Y%m%d")
-            # CFFEX static CSV endpoint only serves HTTP (TLS port 443 times out)
             url = f"http://www.cffex.com.cn/sj/hqsj/rtj/{ymd[:6]}/{ymd[6:]}/{ymd}_1.csv"
             r = self._get_with_retry(client, url, retries=2)
-            if not (isinstance(getattr(r, "status_code", None), int) and r.status_code == 200):
-                return ""
-            raw = r.content.decode("gbk", errors="ignore") if isinstance(getattr(r, "content", None), (bytes, bytearray)) else str(getattr(r, "text", "") or "")
-            return raw if "," in raw else ""
+            if isinstance(getattr(r, "status_code", None), int) and r.status_code == 200:
+                raw = r.content.decode("gbk", errors="ignore") if isinstance(getattr(r, "content", None), (bytes, bytearray)) else str(getattr(r, "text", "") or "")
+                res = raw if "," in raw else ""
         except Exception:
-            return ""
+            res = ""
+        finally:
+            with lock:
+                cache[key] = res
+                inflight.pop(key, None)
+                ev.set()
+        return res
 
     def _fetch_sse_588000_history(self, client: httpx.Client, target_dates: list[str]) -> pd.DataFrame:
         """Reconstruct multi-month historical 588000 ETF Option IV, PCR & 25D Call Skew from Sina option K-lines."""
@@ -423,6 +454,8 @@ class LiveOptionsBackfillMixin:
         client: httpx.Client,
         store: SQLiteStore,
         dts: list[str],
+        *,
+        live_covered_latest: tuple[str, set[str]] | None = None,
     ) -> dict[tuple[str, str], dict[str, float]]:
         """Fetch missing historical CFFEX IO/MO and Sina 588000 option rows concurrently."""
         existing = store.read_options_daily(["510300.SH", "000852.SH", "588000.SH"])
@@ -439,8 +472,9 @@ class LiveOptionsBackfillMixin:
         result_map: dict[tuple[str, str], dict[str, float]] = {}
 
         if missing_io:
-            b300 = store.read_index_bars(["000300.SH"])
-            b1000 = store.read_index_bars(["000852.SH"])
+            b_idx = store.read_index_bars(["000300.SH", "000852.SH"])
+            b300 = b_idx[b_idx["symbol"] == "000300.SH"] if not b_idx.empty else pd.DataFrame()
+            b1000 = b_idx[b_idx["symbol"] == "000852.SH"] if not b_idx.empty else pd.DataFrame()
             sp300 = dict(zip(b300["trade_date"].dt.strftime("%Y-%m-%d"), b300["close"].astype(float))) if not b300.empty else {}
             sp1000 = dict(zip(b1000["trade_date"].dt.strftime("%Y-%m-%d"), b1000["close"].astype(float))) if not b1000.empty else {}
 
@@ -448,12 +482,17 @@ class LiveOptionsBackfillMixin:
                 raw = self._fetch_cffex_rtj_text(client, dt_s)
                 return dt_s, _parse_cffex_option_day(raw, dt_s, sp300.get(dt_s), sp1000.get(dt_s))
 
-            with ThreadPoolExecutor(max_workers=20) as pool:
+            with ThreadPoolExecutor(max_workers=min(20, len(missing_io))) as pool:
                 for dt_s, parsed in pool.map(_one_day, missing_io):
                     for und, vals in parsed.items():
                         result_map[(und, dt_s)] = vals
 
-        missing_588 = [d for d in dts[-220:] if d not in have_588]
+        skip_588_dt = (
+            live_covered_latest[0]
+            if (live_covered_latest is not None and "588000.SH" in live_covered_latest[1])
+            else None
+        )
+        missing_588 = [d for d in dts[-220:] if d not in have_588 and d != skip_588_dt]
         if missing_588:
             df_588 = self._fetch_sse_588000_history(client, missing_588)
             if not df_588.empty:

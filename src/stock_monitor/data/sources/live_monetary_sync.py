@@ -619,25 +619,27 @@ class LiveMonetarySyncMixin:
             or cnt_by_sid.get("PBOC_TOTAL_NET_YI", 0) < 750
         )
 
-        frames: list[pd.DataFrame] = []
-        dr_df = self._fetch_dr007_series(client, full_3y_until=latest_date if need_dr_3y else None)
-        if not dr_df.empty:
-            frames.append(dr_df)
+        ncd_lookback = 50 if (need_ncd_3y or lmt > 20) else max(8, int(lmt * 2) + 4)
+        hib_pages = 6 if need_hib_3y else (1 if lmt <= 40 else 2)
+        new_fetched_urls: set[str] = set()
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            f_dr = pool.submit(self._fetch_dr007_series, client, full_3y_until=latest_date if need_dr_3y else None)
+            f_ncd = pool.submit(self._fetch_ncd_1y_aaa, client, latest_date, lookback_days=ncd_lookback, full_3y_backfill=need_ncd_3y)
+            f_hib = pool.submit(self._fetch_cnh_hibor, client, pages=hib_pages)
+            f_pboc = pool.submit(
+                self._fetch_pboc_omo_operations,
+                client,
+                full_3y_backfill=need_pboc_3y,
+                skip_urls=done_urls if done_urls else None,
+                fetched_urls=new_fetched_urls,
+            )
+            dr_df = f_dr.result()
+            ncd_df = f_ncd.result()
+            hibor_df = f_hib.result()
+            fresh_ops, fresh_rates = f_pboc.result()
 
-        ncd_df = self._fetch_ncd_1y_aaa(client, latest_date, lookback_days=50, full_3y_backfill=need_ncd_3y)
-        if not ncd_df.empty:
-            frames.append(ncd_df)
-
-        hibor_df = self._fetch_cnh_hibor(client, pages=6 if need_hib_3y else (1 if lmt <= 40 else 2))
-        if not hibor_df.empty:
-            frames.append(hibor_df)
-
-        fresh_ops, fresh_rates = self._fetch_pboc_omo_operations(
-            client,
-            full_3y_backfill=need_pboc_3y,
-            skip_urls=done_urls if need_pboc_3y else None,
-            fetched_urls=done_urls,
-        )
+        done_urls |= new_fetched_urls
+        frames: list[pd.DataFrame] = [df for df in (dr_df, ncd_df, hibor_df) if not df.empty]
         all_ops = _deduplicate_pboc_ops([*cached_ops, *fresh_ops])
         merged_rates = {**cached_rates, **fresh_rates}
         if all_ops or merged_rates:

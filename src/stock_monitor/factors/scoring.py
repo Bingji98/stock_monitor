@@ -17,7 +17,11 @@ from stock_monitor.domain.enums import SignalState
 from stock_monitor.domain.indicator_meta import INDICATOR_META_BY_ID
 from stock_monitor.domain.signals import IndicatorReading, ScoreCard
 from stock_monitor.domain.trace_spec import evaluate_trace_signal, get_single_curve_labels
-from stock_monitor.operators.normalization import rolling_percentile_causal, rolling_zscore_causal
+from stock_monitor.operators.normalization import (
+    latest_percentile_causal,
+    latest_zscore_causal,
+    rolling_percentile_causal,
+)
 
 SIGNAL_TEXT_EN: dict[str, str] = {
     "bullish_entry": "Bullish / Opportunity",
@@ -93,10 +97,10 @@ def _compute_trace_telemetry(
             "delta_750d": None,
         }
     eff_min = min(min_periods, max(20, len(clean) // 3)) if len(clean) >= 20 else min_periods
-    pct_s = rolling_percentile_causal(clean, window=pct_window, min_periods=eff_min)
+    pct_last = latest_percentile_causal(clean, window=pct_window, min_periods=eff_min)
     return {
         "raw_value": _clean_float(clean.iloc[-1]),
-        "percentile_3y": _clean_float(pct_s.iloc[-1]) if not pct_s.empty else None,
+        "percentile_3y": _clean_float(pct_last),
         "delta_7d": _clean_float(clean.iloc[-1] - clean.iloc[-8]) if len(clean) >= 8 else None,
         "delta_30d": _clean_float(clean.iloc[-1] - clean.iloc[-31]) if len(clean) >= 31 else None,
         "delta_90d": _clean_float(clean.iloc[-1] - clean.iloc[-91]) if len(clean) >= 91 else None,
@@ -179,11 +183,8 @@ def build_indicator_reading(
 
     s = series.astype(float)
     raw = _clean_float(s.iloc[-1])
-    pct_s = rolling_percentile_causal(s, window=pct_window, min_periods=min_periods)
-    z_s = rolling_zscore_causal(s, window=pct_window, min_periods=min_periods)
-
-    pct_val = _clean_float(pct_s.iloc[-1]) if not pct_s.empty else None
-    z_val = _clean_float(z_s.iloc[-1]) if not z_s.empty else None
+    pct_val = _clean_float(latest_percentile_causal(s, window=pct_window, min_periods=min_periods))
+    z_val = _clean_float(latest_zscore_causal(s, window=pct_window, min_periods=min_periods))
     d5 = _clean_float(s.iloc[-1] - s.iloc[-6]) if len(s) >= 6 else None
     d7 = _clean_float(s.iloc[-1] - s.iloc[-8]) if len(s) >= 8 else None
     d20 = _clean_float(s.iloc[-1] - s.iloc[-21]) if len(s) >= 21 else None
@@ -204,8 +205,9 @@ def build_indicator_reading(
     # Embed 1:1 paired dates and values up to 750 sessions (~3 trading years)
     clean_s = s.dropna()
     tail_s = clean_s.iloc[-750:]
-    hist_dates = [d.strftime("%Y-%m-%d") for d in pd.to_datetime(tail_s.index)]
-    hist_vals = [round(float(v), 4) for v in tail_s.to_numpy()]
+    tail_dt_idx = tail_s.index if isinstance(tail_s.index, pd.DatetimeIndex) else pd.to_datetime(tail_s.index)
+    hist_dates = tail_dt_idx.strftime("%Y-%m-%d").tolist()
+    hist_vals = [round(v, 4) for v in tail_s.to_numpy(dtype=float, copy=False).tolist()]
 
     extra_payload = dict(extra or {})
     if indicator_id in PROMOTED_HERO_PANELS:
@@ -368,8 +370,7 @@ def compute_series_stats(
         return None, None, None
     s = series.astype(float)
     raw = _clean_float(s.iloc[-1])
-    pct_s = rolling_percentile_causal(s, window=pct_window, min_periods=min_periods)
-    pct_val = _clean_float(pct_s.iloc[-1]) if not pct_s.empty else None
+    pct_val = _clean_float(latest_percentile_causal(s, window=pct_window, min_periods=min_periods))
     d5 = _clean_float(s.iloc[-1] - s.iloc[-6]) if len(s) >= 6 else None
     return raw, pct_val, d5
 

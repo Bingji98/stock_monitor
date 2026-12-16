@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 import logging
 from typing import Any, Sequence
 
@@ -54,7 +54,21 @@ class LiveMarginSyncMixin:
         *,
         lmt: int = 420,
     ) -> None:
-        eq = store.read_equity_bars(list(_BREADTH_SAMPLE_TICKERS))
+        is_incremental = lmt < self.lookback_bars and not tot_amt_s.empty
+        target_dates = pd.Index(sorted(set(tot_amt_s.index))) if is_incremental else pd.Index([])
+        existing_mb = store.read_market_breadth()
+        min_eq_dt: str | None = None
+        anchor_first_dt: str | None = None
+        if is_incremental and len(target_dates) > 0:
+            anchor_first_dt = str(target_dates[0])[:10]
+            if not existing_mb.empty and "breadth_source" in existing_mb.columns:
+                ex_dts = existing_mb.index.strftime("%Y-%m-%d")
+                full_mask = (ex_dts < latest_date) & existing_mb["breadth_source"].isin(["full_all_a", "live_all_a"]).to_numpy()
+                if full_mask.any():
+                    anchor_first_dt = min(anchor_first_dt, str(ex_dts[full_mask][-1])[:10])
+            min_eq_dt = (date.fromisoformat(anchor_first_dt) - timedelta(days=440)).isoformat()
+
+        eq = store.read_equity_bars(list(_BREADTH_SAMPLE_TICKERS), min_trade_date=min_eq_dt)
         if eq.empty:
             return
         eq["adj_close"] = eq["close"] * eq["adj_factor"]
@@ -63,6 +77,13 @@ class LiveMarginSyncMixin:
         close_piv = eq.pivot(index="trade_date_str", columns="symbol", values="adj_close").sort_index()
         open_piv = eq.pivot(index="trade_date_str", columns="symbol", values="adj_open").reindex(close_piv.index)
         amt_piv = eq.pivot(index="trade_date_str", columns="symbol", values="amount").reindex(close_piv.index).fillna(0.0)
+        if is_incremental and anchor_first_dt and anchor_first_dt in close_piv.index:
+            p0 = int(close_piv.index.get_loc(anchor_first_dt))
+            if p0 > 258:
+                s_pos = p0 - 255
+                close_piv = close_piv.iloc[s_pos:]
+                open_piv = open_piv.iloc[s_pos:]
+                amt_piv = amt_piv.iloc[s_pos:]
         rets_piv = close_piv.pct_change()
 
         bar0_valid = close_piv.iloc[0].notna() & open_piv.iloc[0].notna() if not close_piv.empty else pd.Series(dtype=bool)
@@ -76,13 +97,19 @@ class LiveMarginSyncMixin:
         ma200_s = _causal_pct_above_ma(close_piv, 200, bar0_pct)
         nh60_s = compute_nh_nl_pct(close_piv, 60).fillna(0.0)
         nh250_s = compute_nh_nl_pct(close_piv, 250).fillna(0.0)
-        pcorr_s = compute_mean_pairwise_corr(rets_piv, window=40)
+        if is_incremental and anchor_first_dt and anchor_first_dt in rets_piv.index:
+            pc0 = int(rets_piv.index.get_loc(anchor_first_dt))
+            pcorr_tail = compute_mean_pairwise_corr(rets_piv.iloc[max(0, pc0 - 42) :], window=40)
+            pcorr_s = pcorr_tail.reindex(rets_piv.index)
+        else:
+            pcorr_s = compute_mean_pairwise_corr(rets_piv, window=40)
 
         # Backfill real internal MA20/MA60 breadth onto stored CSI Dividend (000922.CSI / H00922.CSI) & All-A (000985.CSI) index bars
-        is_incremental = lmt < self.lookback_bars and not tot_amt_s.empty
-        target_dates = pd.Index(sorted(set(tot_amt_s.index))) if is_incremental else close_piv.index
+        if not is_incremental:
+            target_dates = close_piv.index
 
-        eq_div = store.read_equity_bars(list(_DIVIDEND_SAMPLE_TICKERS))
+        min_div_dt = (date.fromisoformat(anchor_first_dt) - timedelta(days=140)).isoformat() if (is_incremental and anchor_first_dt) else None
+        eq_div = store.read_equity_bars(list(_DIVIDEND_SAMPLE_TICKERS), min_trade_date=min_div_dt)
         if not eq_div.empty:
             eq_div["adj_close"] = eq_div["close"] * eq_div["adj_factor"]
             eq_div["adj_open"] = eq_div["open"] * eq_div["adj_factor"]
@@ -130,8 +157,7 @@ class LiveMarginSyncMixin:
         trin_s = ((adv_s.clip(lower=1) / dec_s.clip(lower=1)) / (amt_up_s / amt_dn_s)).clip(lower=0.35, upper=3.5)
 
         m_rows: list[dict[str, Any]] = []
-        existing_m_mkt_cnt = len(store.read_margin_market())
-        need_full_m_mkt = lmt > 40 or existing_m_mkt_cnt < 250
+        need_full_m_mkt = lmt > 40 or not store.has_margin_warmup_rows(250)
         m_pg_size = 500 if need_full_m_mkt else 50
         m_pages = 3 if need_full_m_mkt else 1
         for pn in range(1, m_pages + 1):
@@ -243,7 +269,6 @@ class LiveMarginSyncMixin:
         sample_nh60 = nh60_s.copy()
         sample_nh250 = nh250_s.copy()
         sample_pcorr = pcorr_s.copy()
-        existing_mb = store.read_market_breadth()
         if not existing_mb.empty:
             ex_idx = existing_mb.index.strftime("%Y-%m-%d")
             ex_df = existing_mb.copy()
@@ -447,9 +472,8 @@ class LiveMarginSyncMixin:
         if not code_to_sym:
             return
 
-        # Split symbols into warm (>=250 stored rows) vs cold/newly-added (<250 rows) so incremental syncs auto-backfill new tickers
-        ex_eq_m = store.read_margin_equities(list(code_to_sym.values()))
-        sym_counts = ex_eq_m["symbol"].value_counts().to_dict() if not ex_eq_m.empty else {}
+        # Split symbols into warm (>=250 stored rows) vs cold/newly-added (<250 rows) via O(1) SQLite GROUP BY
+        sym_counts = store.get_margin_equity_counts(list(code_to_sym.values()))
         inc_days = max(18, int(lmt * 1.65) + 12)
         warm_codes: list[str] = []
         cold_codes: list[str] = []
@@ -461,11 +485,11 @@ class LiveMarginSyncMixin:
 
         today_d = datetime.now(_CST).date()
         work_jobs: list[tuple[list[str], str]] = []
-        for grp, c_days in ((warm_codes, inc_days), (cold_codes, 1350)):
+        for grp, c_days, chunk_sz in ((warm_codes, inc_days, 24), (cold_codes, 1350, 16)):
             if grp:
                 cut_s = (today_d - timedelta(days=c_days)).isoformat()
-                for i in range(0, len(grp), 16):
-                    work_jobs.append((grp[i : i + 16], cut_s))
+                for i in range(0, len(grp), chunk_sz):
+                    work_jobs.append((grp[i : i + chunk_sz], cut_s))
         out_rows: list[dict[str, Any]] = []
 
         def _fetch_chunk(job: tuple[list[str], str]) -> list[dict[str, Any]]:
@@ -496,7 +520,7 @@ class LiveMarginSyncMixin:
             return chunk_data
 
         if work_jobs:
-            with ThreadPoolExecutor(max_workers=min(4, len(work_jobs))) as pool:
+            with ThreadPoolExecutor(max_workers=min(6, len(work_jobs))) as pool:
                 for batch_rows in pool.map(_fetch_chunk, work_jobs):
                     out_rows.extend(batch_rows)
 
