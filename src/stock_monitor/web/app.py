@@ -168,7 +168,8 @@ def create_app(
         return SafeJSONResponse(payload, headers={"ETag": etag, "Cache-Control": "no-cache"})
 
     async def universe_list_api(_request: Request) -> SafeJSONResponse:
-        return SafeJSONResponse({"assets": [a.to_dict() for a in svc.universe.list_assets()]})
+        assets = await run_in_threadpool(svc.universe.list_assets)
+        return SafeJSONResponse({"assets": [a.to_dict() for a in assets]})
 
     async def add_sector_api(request: Request) -> SafeJSONResponse:
         try:
@@ -187,7 +188,8 @@ def create_app(
         except (json.JSONDecodeError, ValueError) as exc:
             return SafeJSONResponse({"error": str(exc)}, status_code=400)
 
-        spec, snap_dict = svc.add_sector(
+        spec, snap_dict = await run_in_threadpool(
+            svc.add_sector,
             symbol=symbol,
             name=name,
             members=members,
@@ -210,7 +212,8 @@ def create_app(
         except (json.JSONDecodeError, ValueError) as exc:
             return SafeJSONResponse({"error": str(exc)}, status_code=400)
 
-        spec, snap_dict = svc.add_stock(
+        spec, snap_dict = await run_in_threadpool(
+            svc.add_stock,
             symbol=symbol,
             name=name,
             parent_sector=parent_clean,
@@ -223,7 +226,7 @@ def create_app(
             symbol = _validate_symbol(request.path_params.get("symbol"))
         except ValueError as exc:
             return SafeJSONResponse({"error": str(exc)}, status_code=400)
-        snap_dict = svc.remove_asset(symbol)
+        snap_dict = await run_in_threadpool(svc.remove_asset, symbol)
         return SafeJSONResponse({"status": "deleted", "symbol": symbol, "snapshot": snap_dict})
 
     routes = [

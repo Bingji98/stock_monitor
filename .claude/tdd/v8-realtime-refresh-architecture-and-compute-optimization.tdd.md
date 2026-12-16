@@ -8,8 +8,8 @@
   3. *As a cockpit operator, I want `MarketDataProvider` and `CockpitService` to eliminate N+1 SQLite queries and megabyte-dict ETag stringification while keeping the ASGI server responsive during active syncs.*
 
 ## 2. Test Cycle Summary (RED -> GREEN -> REFACTOR)
-- **Regression Suite**: `tests/unit/test_v8_realtime_refresh_performance.py` (6 targeted tests covering O(W) causal tail math, service ETag/sync fast-paths, bulk provider N+1 elimination, 5 incremental re-download traps, multi-host DAG concurrency, and incremental breadth/correlation tail equivalence)
-- **RED Phase** (Commit `6547472`):
+- **Regression Suite**: `tests/unit/test_v8_realtime_refresh_performance.py` (9 targeted tests across 2 TDD iterations covering O(W) causal tail math + `last_valid=True`, service ETag/sync fast-paths + TOCTOU cache protection, bulk provider + `UniverseStore` N+1 elimination, 5 incremental re-download traps, multi-host DAG concurrency, single-flight ABA-safe CFFEX RTJ caching, SQLite post-commit `write_version` + `ISO8601` + `_ALLOWED_TABLES` guard, and incremental breadth/correlation tail equivalence)
+- **Iteration 1 RED Phase** (Commit `6547472`):
   - Executed `.venv/bin/pytest tests/unit/test_v8_realtime_refresh_performance.py -o addopts="" -v --tb=line` before modifying production code — **6/6 FAILED** for the exact audited bottlenecks:
     1. `Missing latest_percentile_causal` (`normalization.py` lacked O(W) tail scalar evaluators).
     2. `_current_db_stamp stringified full payload (551,806 chars)` (and `2,359,185 chars` on the 3.5Y production DB) and `force_manual=True` read full margin tables unnecessarily.
@@ -17,11 +17,15 @@
     4. `Warm etf_shares_daily triggered RPT_FUND_SCALELIST loop!` (alongside PBOC old URL re-downloads, 10-page NCD pagination, live-day `588000` option K-line storms, and duplicate CFFEX CSV downloads).
     5. `HTTP concurrency bottlenecked at max_in_flight=8 (expected >=14)` with sequential 12-stage waterfall.
     6. `Incremental pairwise_corr evaluated [340] rows instead of bounded causal tail!`.
-- **GREEN Phase** (Commit `de41eab`):
-  - Implemented `latest_percentile_causal` / `latest_zscore_causal`, `SQLiteStore` `RLock` + `O(1)` stamp/count queries + `json_extract`, `MarketDataProvider` single-pass `_pivot_wide_panel` bulk table memoization + `write_version` cache coherency, `CockpitService` stamp fix & `run_in_threadpool` ASGI offloading, and `LiveMarketSource` multi-host parallel waves + deduplication caches.
+- **Iteration 1 GREEN & REFACTOR Phases** (Commits `de41eab`, `632c382`):
+  - Implemented `latest_percentile_causal` / `latest_zscore_causal`, `SQLiteStore` `RLock` + `O(1)` stamp/count queries + `json_extract`, `MarketDataProvider` single-pass `_pivot_wide_panel` bulk table memoization + `write_version` cache coherency, `CockpitService` stamp fix & `run_in_threadpool` ASGI offloading, and `LiveMarketSource` fine-grained multi-host dependency DAG (`0.91s` vs `5.42s` at 20ms RTT, `6.0x` faster).
   - Rerunning `test_v8_realtime_refresh_performance.py`: **6/6 PASSED (`4.16s`)**.
-- **REFACTOR Phase**:
-  - Upgraded `LiveMarketSource.sync_all` from a 2-wave barrier to a fine-grained future-dependency DAG (overlapping `_ingest_all_futures`, `_ingest_monetary_and_hibor`, `_ingest_options`, and `_ingest_equity_margin` directly behind `_ingest_wave1_equities`), cutting simulated 20ms-RTT `sync_all(fast_incremental=True)` wall time further from `1.22s` down to **`0.91s` (`6.0x` faster than the `5.42s` baseline; `max_in_flight=55` vs `8`)**.
+- **Iteration 2 RED Phase — Code-Review Concurrency & N+1 Hardening** (Commit `aed208d`):
+  - Added tests 7–9 reproducing all `ecc:code-review` Pass 1 findings (`SQLiteStore._read_table_by_key` whitelist & `ISO8601` mixed dates, post-commit `write_version`, concurrent `_fetch_cffex_rtj_text` single-flight + ABA-safe weakref key, `CockpitService` TOCTOU generation/stamp guard + ASGI threadpool offloading for universe CRUD, `UniverseStore` `write_version` caching eliminating 281 `load_universe_overrides()` queries per snapshot, and non-empty sentinel for empty `margin_equity_daily` panels).
+  - Executed pytest before applying fixes: **3/3 new tests FAILED in RED** (`DatabaseError` instead of `ValueError`, `8` duplicate concurrent CFFEX GETs instead of `1`, `281` `load_universe_overrides` calls instead of `<=2`).
+- **Iteration 2 GREEN Phase**:
+  - Hardened `SQLiteStore`, `UniverseStore`, `MarketDataProvider` (re-entrant `self._lock` across all public getters), `CockpitService` (`_cache_lock` + `_sync_lock` + generation TOCTOU check), `web/app.py` (`run_in_threadpool` on universe endpoints), `live_source.py`, and `live_options_backfill.py` (single-flight + `weakref` ABA guard + `max(30.0, timeout * 3.5)` wait budget).
+  - Rerunning `test_v8_realtime_refresh_performance.py`: **9/9 PASSED (`5.53s`)**.
 
 ## 3. Test Specification & Guarantees
 | # | What is guaranteed | Test file & case | Type | Result | Evidence |
@@ -32,6 +36,9 @@
 | 4 | Incremental syncs skip already-recorded PBOC announcement URLs, warm `RPT_FUND_SCALELIST` loops, live-covered `588000` option K-line storms, and duplicate CFFEX `{dt}_1.csv` fetches | `tests/unit/test_v8_realtime_refresh_performance.py::test_incremental_monetary_etf_and_options_eliminate_perpetual_redownload_traps` | unit | PASS | `pytest ... -v` |
 | 5 | Fine-grained multi-host DAG reaches `max_in_flight >= 14` (`55` observed) and completes incremental sync `<1.65s` at 12ms RTT | `tests/unit/test_v8_realtime_refresh_performance.py::test_sync_all_multi_host_dag_concurrency_speedup_and_exact_parity` | integration | PASS | `pytest ... -v` |
 | 6 | Bounded incremental breadth & 40D pairwise correlation tail window (`<=60` rows) matches full-history computation to `1e-9` | `tests/unit/test_v8_realtime_refresh_performance.py::test_incremental_breadth_tail_window_exact_parity_with_full_history` | unit | PASS | `pytest ... -v` |
+| 7 | `latest_percentile_causal(..., last_valid=True)` matches `rolling_percentile_causal(...).dropna().iloc[-1]`, `SQLiteStore._read_table_by_key` enforces `_ALLOWED_TABLES` whitelist + `ISO8601` parsing, and `write_version` increments strictly post-commit | `tests/unit/test_v8_realtime_refresh_performance.py::test_latest_percentile_last_valid_and_sqlite_iso_whitelist` | unit | PASS | `pytest ... -v` |
+| 8 | Concurrent `_fetch_cffex_rtj_text` deduplicates in-flight HTTP GETs (`1` call for `8` concurrent callers) with bound-method/weakref safety, and `CockpitService` prevents stale read responses from poisoning `_payload_cache` during concurrent `sync` | `tests/unit/test_v8_realtime_refresh_performance.py::test_concurrent_cffex_rtj_singleflight_and_cockpit_service_toctou_protection` | unit | PASS | `pytest ... -v` |
+| 9 | `UniverseStore` `write_version`-keyed catalog cache reduces `load_universe_overrides` calls per snapshot from `281` to `<=2`, and empty `margin_equity_daily` panels avoid `10` fallback basket/equity queries | `tests/unit/test_v8_realtime_refresh_performance.py::test_universe_override_caching_and_empty_margin_table_avoid_n_plus_1_queries` | integration | PASS | `pytest ... -v` |
 
 ## 4. Pre- vs. Post-Optimization Benchmarks & Golden Parity Proof (Real 3.5-Year DB)
 - **Full 3.5Y Golden Snapshot Parity (`875` sessions, `raw` + `zh` + `en`, `6.77 MB` JSON)**:
@@ -47,5 +54,5 @@
 
 ## 5. Coverage & Hygiene Gate
 - Command: `.venv/bin/python scripts/check_coverage.py`
-- Result: **`PASS: Coverage 92.2% >= 85.0%` (`7,870 / 8,532` statements hit)**, 100% pass rate across all 38 test suites.
-- File Length Gate: Max file under `src/stock_monitor/` is `702` lines (`<= 710` target, `< 800` hard cap).
+- Result: **`PASS: Coverage 92.1% >= 85.0%` (`7,958 / 8,637` statements hit)**, 100% pass rate across all 38 test suites (`51s`).
+- File Length Gate: Max file under `src/stock_monitor/` is `707` lines (`<= 710` target, `< 800` hard cap).

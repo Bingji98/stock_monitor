@@ -257,8 +257,9 @@ class SQLiteStore:
         CREATE INDEX IF NOT EXISTS idx_options_daily_trade_date ON options_daily(trade_date);
         CREATE INDEX IF NOT EXISTS idx_margin_equity_daily_trade_date ON margin_equity_daily(trade_date);
         """
-        with self._write_lock, self._connect() as conn:
-            conn.executescript(ddl)
+        with self._write_lock:
+            with self._connect() as conn:
+                conn.executescript(ddl)
 
     def _build_upsert_sql(self, table: str, cols: list[str]) -> str:
         pk_cols = _TABLE_PK_COLS[table]
@@ -315,8 +316,9 @@ class SQLiteStore:
             tuple(None if pd.isna(v) else (v.item() if hasattr(v, "item") else v) for v in row)
             for row in work.itertuples(index=False, name=None)
         ]
-        with self._write_lock, self._connect() as conn:
-            conn.executemany(sql, records)
+        with self._write_lock:
+            with self._connect() as conn:
+                conn.executemany(sql, records)
             self.write_version += 1
 
     def upsert_equity_bars(self, df: pd.DataFrame) -> None:
@@ -353,6 +355,10 @@ class SQLiteStore:
         keys: Sequence[str] | None = None,
         numeric_cols: Sequence[str] = (),
     ) -> pd.DataFrame:
+        if table not in _ALLOWED_TABLES:
+            raise ValueError(f"Disallowed SQLite table name: {table}")
+        if key_col is not None and not _IDENT_RE.match(key_col):
+            raise ValueError(f"Invalid SQL column identifier: {key_col}")
         with self._connect() as conn:
             if key_col and keys:
                 ph = ", ".join(["?"] * len(keys))
@@ -360,7 +366,7 @@ class SQLiteStore:
             else:
                 df = pd.read_sql_query(f"SELECT * FROM {table} ORDER BY trade_date ASC", conn)
         if not df.empty:
-            df["trade_date"] = pd.to_datetime(df["trade_date"], format="%Y-%m-%d", errors="coerce")
+            df["trade_date"] = pd.to_datetime(df["trade_date"], format="ISO8601", errors="coerce")
             for col in numeric_cols:
                 if col in df.columns:
                     df[col] = pd.to_numeric(df[col], errors="coerce")
@@ -380,11 +386,12 @@ class SQLiteStore:
 
     def save_universe_override(self, symbol: str, spec_dict: dict[str, Any], is_deleted: bool = False) -> None:
         now = datetime.now(timezone.utc).isoformat()
-        with self._write_lock, self._connect() as conn:
-            conn.execute(
-                "INSERT OR REPLACE INTO universe_overrides (symbol, spec_json, is_deleted, updated_at) VALUES (?, ?, ?, ?)",
-                (symbol, json.dumps(spec_dict, ensure_ascii=False), int(is_deleted), now),
-            )
+        with self._write_lock:
+            with self._connect() as conn:
+                conn.execute(
+                    "INSERT OR REPLACE INTO universe_overrides (symbol, spec_json, is_deleted, updated_at) VALUES (?, ?, ?, ?)",
+                    (symbol, json.dumps(spec_dict, ensure_ascii=False), int(is_deleted), now),
+                )
             self.write_version += 1
 
     def load_universe_overrides(self) -> list[tuple[str, dict[str, Any], bool]]:
@@ -538,17 +545,18 @@ class SQLiteStore:
         """Persist active limit-up stock codes for `trade_date` so `T+1` next-day premium resolves in O(1)."""
         clean_codes = sorted({str(c).strip().split(".")[0] for c in codes if str(c).strip()})
         now = datetime.now(timezone.utc).isoformat()
-        with self._write_lock, self._connect() as conn:
-            conn.execute(
-                """
-                INSERT INTO daily_limit_up_roster (trade_date, codes_json, updated_at)
-                VALUES (?, ?, ?)
-                ON CONFLICT (trade_date) DO UPDATE SET
-                    codes_json = excluded.codes_json,
-                    updated_at = excluded.updated_at
-                """,
-                (str(trade_date)[:10], json.dumps(clean_codes, ensure_ascii=False), now),
-            )
+        with self._write_lock:
+            with self._connect() as conn:
+                conn.execute(
+                    """
+                    INSERT INTO daily_limit_up_roster (trade_date, codes_json, updated_at)
+                    VALUES (?, ?, ?)
+                    ON CONFLICT (trade_date) DO UPDATE SET
+                        codes_json = excluded.codes_json,
+                        updated_at = excluded.updated_at
+                    """,
+                    (str(trade_date)[:10], json.dumps(clean_codes, ensure_ascii=False), now),
+                )
             self.write_version += 1
 
     def read_prev_limit_up_roster(self, before_trade_date: str) -> tuple[str | None, list[str]]:
@@ -603,7 +611,7 @@ class SQLiteStore:
                 params=params or None,
             )
         if not df.empty:
-            df["trade_date"] = pd.to_datetime(df["trade_date"], format="%Y-%m-%d", errors="coerce")
+            df["trade_date"] = pd.to_datetime(df["trade_date"], format="ISO8601", errors="coerce")
         return df
 
     def read_index_bars(self, symbols: Sequence[str] | None = None) -> pd.DataFrame:

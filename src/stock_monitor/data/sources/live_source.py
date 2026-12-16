@@ -105,6 +105,9 @@ class LiveMarketSource(
         self._kline_cache: dict[tuple[str, str, int, str], pd.DataFrame] | None = None
         self._kline_inflight: dict[tuple[str, str, int, str], threading.Event] = {}
         self._kline_lock = threading.Lock()
+        self._rtj_text_cache: dict[tuple[int, int, str], str] = {}
+        self._rtj_inflight: dict[tuple[int, int, str], threading.Event] = {}
+        self._rtj_text_lock = threading.Lock()
 
     def _fetch_csindex_perf(self, client: httpx.Client, index_code: str, start_ymd: str, end_ymd: str) -> pd.DataFrame:
         """Fetch official CSIndex daily close, constituent count, and PE_TTM (`peg`)."""
@@ -248,7 +251,7 @@ class LiveMarketSource(
                     self._kline_inflight[key] = ev
                     is_owner = True
             if not is_owner and ev is not None:
-                ev.wait(timeout=15.0)
+                ev.wait(timeout=max(30.0, float(self.timeout) * 3.5))
                 with self._kline_lock:
                     hit = cache.get(key)
                 return hit.copy() if hit is not None else pd.DataFrame()
@@ -677,8 +680,8 @@ class LiveMarketSource(
         finally:
             self._kline_cache = None
             self._kline_inflight.clear()
-            if hasattr(self, "_rtj_text_cache"):
-                self._rtj_text_cache.clear()  # type: ignore[attr-defined]
+            self._rtj_text_cache.clear()
+            self._rtj_inflight.clear()
 
         return {
             "latest_trade_date": latest_date,

@@ -14,6 +14,7 @@ import math
 import re
 import threading
 from typing import Any
+import weakref
 
 import httpx
 import numpy as np
@@ -276,23 +277,44 @@ def _parse_cffex_option_day(
     return out
 
 
+_RTJ_INIT_LOCK = threading.Lock()
+
+
+def _ref_token(obj: Any) -> tuple[bool, Any]:
+    if obj is None:
+        return (False, None)
+    try:
+        return (True, weakref.ref(obj))
+    except TypeError:
+        return (False, obj)
+
+
+def _ref_matches(tok: tuple[bool, Any], obj: Any) -> bool:
+    is_wref, val = tok
+    return (val() is obj) if is_wref else (val is obj)
+
+
 class LiveOptionsBackfillMixin:
     """Mixin providing historical CFFEX IO/MO and Sina 588000 ETF option surface backfills."""
 
     def _fetch_cffex_rtj_text(self, client: httpx.Client, dt_iso: str) -> str:
-        cache: dict[tuple[int, int, str], str] = getattr(self, "_rtj_text_cache", None)  # type: ignore[assignment]
         lock: threading.Lock | None = getattr(self, "_rtj_text_lock", None)
-        if cache is None or lock is None:
-            cache = {}
-            lock = threading.Lock()
-            self._rtj_text_cache = cache  # type: ignore[attr-defined]
-            self._rtj_text_lock = lock  # type: ignore[attr-defined]
-            self._rtj_inflight = {}  # type: ignore[attr-defined]
+        if lock is None:
+            with _RTJ_INIT_LOCK:
+                lock = getattr(self, "_rtj_text_lock", None)
+                if lock is None:
+                    self._rtj_text_cache = {}  # type: ignore[attr-defined]
+                    self._rtj_inflight = {}  # type: ignore[attr-defined]
+                    lock = threading.Lock()
+                    self._rtj_text_lock = lock  # type: ignore[attr-defined]
+        cache: dict[tuple[int, int, str], tuple[tuple[bool, Any], tuple[bool, Any], str]] = self._rtj_text_cache  # type: ignore[attr-defined]
         inflight: dict[tuple[int, int, str], threading.Event] = self._rtj_inflight  # type: ignore[attr-defined]
-        key = (id(getattr(self, "_get_with_retry", None)), id(client), dt_iso[:10])
+        cur_hook = self.__dict__.get("_get_with_retry")
+        key = (id(cur_hook), id(client), dt_iso[:10])
         with lock:
-            if key in cache:
-                return cache[key]
+            hit = cache.get(key)
+            if hit is not None and _ref_matches(hit[0], client) and _ref_matches(hit[1], cur_hook):
+                return hit[2]
             ev = inflight.get(key)
             if ev is None:
                 ev = threading.Event()
@@ -301,9 +323,13 @@ class LiveOptionsBackfillMixin:
             else:
                 is_owner = False
         if not is_owner:
-            ev.wait(timeout=15.0)
+            wait_s = max(30.0, float(getattr(self, "timeout", 8.0)) * 3.5)
+            ev.wait(timeout=wait_s)
             with lock:
-                return cache.get(key, "")
+                hit = cache.get(key)
+                if hit is not None and _ref_matches(hit[0], client) and _ref_matches(hit[1], cur_hook):
+                    return hit[2]
+                return ""
 
         res = ""
         try:
@@ -318,7 +344,9 @@ class LiveOptionsBackfillMixin:
             res = ""
         finally:
             with lock:
-                cache[key] = res
+                if len(cache) >= 256 and key not in cache:
+                    cache.pop(next(iter(cache)))
+                cache[key] = (_ref_token(client), _ref_token(cur_hook), res)
                 inflight.pop(key, None)
                 ev.set()
         return res

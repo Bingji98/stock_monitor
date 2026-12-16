@@ -79,6 +79,7 @@ class CockpitService:
         self._now_fn = now_fn
         self._payload_cache: dict[tuple[str, str, str | None], tuple[str, str, dict[str, Any]]] = {}
         self._cache_generation: int = 0
+        self._cache_lock = threading.RLock()
         self._sync_lock = threading.RLock()
 
         configured_mode = default_mode or str(self.cfg.ingest.get("default_source", "live"))
@@ -98,25 +99,31 @@ class CockpitService:
         return (self._now_fn() if self._now_fn else datetime.now(CST_TZ)).astimezone(CST_TZ)
 
     def invalidate_payload_cache(self) -> None:
-        self._cache_generation += 1
-        self._payload_cache.clear()
+        with self._cache_lock:
+            self._cache_generation += 1
+            self._payload_cache.clear()
 
     def seed_demo(self, scenario: str = "balanced", lookback_days: int = 320) -> BarbellCockpitSnapshot:
-        snap = self.engine.seed_demo_and_compute(scenario=scenario, lookback_days=lookback_days)
-        self.invalidate_payload_cache()
-        return snap
+        with self._sync_lock:
+            snap = self.engine.seed_demo_and_compute(scenario=scenario, lookback_days=lookback_days)
+            self.invalidate_payload_cache()
+            return snap
 
     def sync_live(self, *, fast_incremental: bool = False) -> tuple[BarbellCockpitSnapshot, dict[str, Any]]:
-        snap, telemetry = self.engine.sync_realtime_and_compute(fast_incremental=fast_incremental)
-        self.last_synced_at = str(telemetry.get("synced_at", self.now_cst().strftime("%Y-%m-%d %H:%M:%S")))
-        self.invalidate_payload_cache()
-        return snap, telemetry
+        with self._sync_lock:
+            snap, telemetry = self.engine.sync_realtime_and_compute(fast_incremental=fast_incremental)
+            with self._cache_lock:
+                self.last_synced_at = str(telemetry.get("synced_at", self.now_cst().strftime("%Y-%m-%d %H:%M:%S")))
+            self.invalidate_payload_cache()
+            return snap, telemetry
 
     def backfill_breadth(self, *, max_workers: int = 24) -> tuple[BarbellCockpitSnapshot, dict[str, Any]]:
-        snap, info = self.engine.backfill_full_breadth_and_compute(max_workers=max_workers)
-        self.last_synced_at = self.now_cst().strftime("%Y-%m-%d %H:%M:%S")
-        self.invalidate_payload_cache()
-        return snap, info
+        with self._sync_lock:
+            snap, info = self.engine.backfill_full_breadth_and_compute(max_workers=max_workers)
+            with self._cache_lock:
+                self.last_synced_at = self.now_cst().strftime("%Y-%m-%d %H:%M:%S")
+            self.invalidate_payload_cache()
+            return snap, info
 
     def get_status_snapshot(self, scenario: str | None = None) -> dict[str, Any]:
         snap_dict = self.store.load_latest_cockpit_snapshot(scenario=scenario)
@@ -137,7 +144,8 @@ class CockpitService:
 
     def get_catalog_payload(self, lang: str = "zh") -> dict[str, Any]:
         lang_norm = "zh" if lang.strip().lower().startswith("zh") else "en"
-        scen = self.active_scenario
+        with self._cache_lock:
+            scen = self.active_scenario
         if scen == "live":
             raw_snap = self.store.load_latest_cockpit_snapshot(scenario="live")
             if not self.is_live_snapshot_valid(raw_snap):
@@ -151,14 +159,15 @@ class CockpitService:
         return render_catalog(self.cfg, lang=lang_norm, snapshot_dict=loc_snap)
 
     def get_demo_engine(self, scenario: str) -> DashboardEngine:
-        d_eng = self._demo_engines.get(scenario)
-        if d_eng is None:
-            demo_db = self.resolved_db.with_name(f"{self.resolved_db.stem}_demo_{scenario}.db")
-            d_store = SQLiteStore(demo_db)
-            d_store.init_schema()
-            d_eng = DashboardEngine(cfg=self.cfg, store=d_store, universe=self.universe)
-            self._demo_engines[scenario] = d_eng
-        return d_eng
+        with self._cache_lock:
+            d_eng = self._demo_engines.get(scenario)
+            if d_eng is None:
+                demo_db = self.resolved_db.with_name(f"{self.resolved_db.stem}_demo_{scenario}.db")
+                d_store = SQLiteStore(demo_db)
+                d_store.init_schema()
+                d_eng = DashboardEngine(cfg=self.cfg, store=d_store, universe=self.universe)
+                self._demo_engines[scenario] = d_eng
+            return d_eng
 
     def active_engine(self, scenario: str) -> DashboardEngine:
         return self.engine if scenario == "live" else self.get_demo_engine(scenario)
@@ -188,34 +197,42 @@ class CockpitService:
             with self._sync_lock:
                 has_prior = self.store.load_latest_cockpit_snapshot_stamp(scenario="live") is not None
                 snap, telemetry = self.engine.sync_realtime_and_compute(fast_incremental=has_prior)
-                self.last_synced_at = str(telemetry.get("synced_at", self.now_cst().strftime("%Y-%m-%d %H:%M:%S")))
+                with self._cache_lock:
+                    self.last_synced_at = str(telemetry.get("synced_at", self.now_cst().strftime("%Y-%m-%d %H:%M:%S")))
+                self.invalidate_payload_cache()
                 return snap.to_dict(), False, "manual_force_sync"
 
-        meta = self.store.load_latest_cockpit_snapshot_meta(scenario="live")
-        row_cnt, max_dt = self.store.get_breadth_stats()
-        schema_ok = self.is_live_snapshot_valid(meta[0] if meta is not None else None)
+        def _try_live_cache() -> tuple[dict[str, Any] | None, str, bool]:
+            meta = self.store.load_latest_cockpit_snapshot_meta(scenario="live")
+            schema_ok = self.is_live_snapshot_valid(meta[0] if meta is not None else None)
+            if meta is not None and schema_ok and not auto_refresh:
+                with self._cache_lock:
+                    self.last_synced_at = meta[2].astimezone(CST_TZ).strftime("%Y-%m-%d %H:%M:%S")
+                return meta[0], "historical_cache", True
+            if schema_ok:
+                row_cnt, max_dt = self.store.get_breadth_stats()
+                use_cache, r_str = evaluate_live_cache_policy(
+                    row_cnt, max_dt, meta[2] if meta is not None else None, now_cst=self.now_cst(), ttl_seconds=30.0
+                )
+                if use_cache and meta is not None:
+                    with self._cache_lock:
+                        self.last_synced_at = meta[2].astimezone(CST_TZ).strftime("%Y-%m-%d %H:%M:%S")
+                    return meta[0], r_str, True
+                return None, r_str, meta is not None
+            return None, "schema_upgrade_backfill", meta is not None
 
-        if meta is not None and schema_ok and not auto_refresh:
-            self.last_synced_at = meta[2].astimezone(CST_TZ).strftime("%Y-%m-%d %H:%M:%S")
-            return meta[0], True, "historical_cache"
-
-        if schema_ok:
-            use_cache, reason = evaluate_live_cache_policy(
-                row_cnt,
-                max_dt,
-                meta[2] if meta is not None else None,
-                now_cst=self.now_cst(),
-                ttl_seconds=30.0,
-            )
-            if use_cache and meta is not None:
-                self.last_synced_at = meta[2].astimezone(CST_TZ).strftime("%Y-%m-%d %H:%M:%S")
-                return meta[0], True, reason
-        else:
-            reason = "schema_upgrade_backfill"
+        hit_snap, reason, has_meta = _try_live_cache()
+        if hit_snap is not None:
+            return hit_snap, True, reason
 
         with self._sync_lock:
-            snap, telemetry = self.engine.sync_realtime_and_compute(fast_incremental=(meta is not None))
-            self.last_synced_at = str(telemetry.get("synced_at", self.now_cst().strftime("%Y-%m-%d %H:%M:%S")))
+            hit_snap, reason, has_meta = _try_live_cache()
+            if hit_snap is not None:
+                return hit_snap, True, reason
+            snap, telemetry = self.engine.sync_realtime_and_compute(fast_incremental=has_meta)
+            with self._cache_lock:
+                self.last_synced_at = str(telemetry.get("synced_at", self.now_cst().strftime("%Y-%m-%d %H:%M:%S")))
+            self.invalidate_payload_cache()
             return snap.to_dict(), False, reason
 
     def _current_db_stamp(self, scen: str) -> str:
@@ -238,30 +255,35 @@ class CockpitService:
         force_refresh: bool = False,
         force_manual_sync: bool = False,
     ) -> tuple[dict[str, Any], str]:
-        scen = "live" if force_manual_sync else (scenario or self.active_scenario)
-        cache_key = (scen, lang, as_of)
-        stamp = self._current_db_stamp(scen)
-        if not force_refresh and not force_manual_sync:
-            cached = self._payload_cache.get(cache_key)
-            if cached is not None and cached[0] == stamp:
-                self.active_scenario = scen
-                return cached[2], cached[1]
+        with self._cache_lock:
+            scen = "live" if force_manual_sync else (scenario or self.active_scenario)
+            cache_key = (scen, lang, as_of)
+            pre_gen = self._cache_generation
+            stamp = self._current_db_stamp(scen)
+            if not force_refresh and not force_manual_sync:
+                cached = self._payload_cache.get(cache_key)
+                if cached is not None and cached[0] == stamp:
+                    self.active_scenario = scen
+                    return cached[2], cached[1]
 
         payload = self._build_cockpit_payload(
-            scenario=scenario,
+            scenario=scen,
             lang=lang,
             as_of=as_of,
             force_refresh=force_refresh,
             force_manual_sync=force_manual_sync,
         )
-        new_stamp = self._current_db_stamp(payload["scenario"])
-        etag = self._compute_etag(payload["scenario"], lang, str(payload.get("active_as_of", "")), new_stamp)
-        if force_manual_sync or force_refresh:
-            self._payload_cache.clear()
-        elif len(self._payload_cache) >= 16:
-            self._payload_cache.pop(next(iter(self._payload_cache)))
-        self._payload_cache[(payload["scenario"], lang, as_of)] = (new_stamp, etag, payload)
-        return payload, etag
+        with self._cache_lock:
+            new_stamp = self._current_db_stamp(payload["scenario"])
+            etag = self._compute_etag(payload["scenario"], lang, str(payload.get("active_as_of", "")), new_stamp)
+            if force_manual_sync or force_refresh:
+                self._payload_cache.clear()
+                self._payload_cache[(payload["scenario"], lang, as_of)] = (new_stamp, etag, payload)
+            elif self._cache_generation == pre_gen and new_stamp == stamp:
+                if len(self._payload_cache) >= 16:
+                    self._payload_cache.pop(next(iter(self._payload_cache)))
+                self._payload_cache[(payload["scenario"], lang, as_of)] = (new_stamp, etag, payload)
+            return payload, etag
 
     def get_cockpit_payload(
         self,
@@ -290,17 +312,16 @@ class CockpitService:
         force_refresh: bool = False,
         force_manual_sync: bool = False,
     ) -> dict[str, Any]:
-        scen = scenario or self.active_scenario
+        with self._cache_lock:
+            scen = "live" if force_manual_sync else (scenario or self.active_scenario)
+            self.active_scenario = scen
         act_eng = self.active_engine(scen)
         cache_hit = False
         sync_reason = "demo"
 
         if force_manual_sync:
-            scen = "live"
-            self.active_scenario = "live"
             snap_dict, cache_hit, sync_reason = self.get_or_sync_live(force_manual=True)
         elif scen == "live":
-            self.active_scenario = "live"
             base_snap, cache_hit, sync_reason = self.get_or_sync_live(
                 force_manual=False,
                 auto_refresh=(force_refresh and not as_of),
@@ -311,7 +332,6 @@ class CockpitService:
                 else base_snap
             )
         else:
-            self.active_scenario = scen
             base_snap = self.ensure_demo_seeded(scen)
             snap_dict = (
                 act_eng.compute_snapshot(scenario=scen, as_of_date=as_of).to_dict()
@@ -322,10 +342,12 @@ class CockpitService:
         sse_dates = [d.strftime("%Y-%m-%d") for d in reversed(act_eng.provider.get_sse_dates())]
         active_as_of = snap_dict.get("as_of_date") or (sse_dates[0] if sse_dates else "")
         localized_snap = localize_snapshot(snap_dict, lang=lang, cfg=self.cfg)
+        with self._cache_lock:
+            synced_at = self.last_synced_at
         return {
             "scenario": scen,
             "lang": lang,
-            "last_synced_at": self.last_synced_at,
+            "last_synced_at": synced_at,
             "cache_hit": cache_hit,
             "sync_reason": sync_reason,
             "active_as_of": active_as_of,
@@ -335,19 +357,26 @@ class CockpitService:
         }
 
     def _refresh_after_universe_change(self, recompute_only: bool = False) -> dict[str, Any]:
-        self.invalidate_payload_cache()
-        scen = self.active_scenario
-        if recompute_only:
-            return self.active_engine(scen).compute_snapshot(scenario=scen).to_dict()
-        if scen == "live":
-            if self.store.load_latest_cockpit_snapshot(scenario="live") is not None:
-                snap, telemetry = self.engine.sync_realtime_and_compute(fast_incremental=False)
-                self.last_synced_at = str(telemetry.get("synced_at", self.last_synced_at))
-                return snap.to_dict()
-            if self.store.get_breadth_stats()[0] > 0:
-                return self.engine.compute_snapshot(scenario="live").to_dict()
-            return self.engine.seed_demo_and_compute(scenario="balanced", lookback_days=240).to_dict()
-        return self.get_demo_engine(scen).seed_demo_and_compute(scenario=scen, lookback_days=280).to_dict()
+        with self._sync_lock:
+            self.invalidate_payload_cache()
+            with self._cache_lock:
+                scen = self.active_scenario
+            if recompute_only:
+                out = self.active_engine(scen).compute_snapshot(scenario=scen).to_dict()
+            elif scen == "live":
+                if self.store.load_latest_cockpit_snapshot_stamp(scenario="live") is not None:
+                    snap, telemetry = self.engine.sync_realtime_and_compute(fast_incremental=False)
+                    with self._cache_lock:
+                        self.last_synced_at = str(telemetry.get("synced_at", self.last_synced_at))
+                    out = snap.to_dict()
+                elif self.store.get_breadth_stats()[0] > 0:
+                    out = self.engine.compute_snapshot(scenario="live").to_dict()
+                else:
+                    out = self.engine.seed_demo_and_compute(scenario="balanced", lookback_days=240).to_dict()
+            else:
+                out = self.get_demo_engine(scen).seed_demo_and_compute(scenario=scen, lookback_days=280).to_dict()
+            self.invalidate_payload_cache()
+            return out
 
     def add_sector(
         self,

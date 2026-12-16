@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from typing import Any, Sequence
 
 from stock_monitor.data.sqlite_store import SQLiteStore
@@ -16,15 +17,24 @@ class UniverseStore:
         raw_assets = getattr(base_assets_or_cfg, "assets", base_assets_or_cfg)
         self._base_assets: tuple[AssetSpec, ...] = tuple(raw_assets)
         self._store = store
+        self._lock = threading.RLock()
+        self._cached_version: int = -1
+        self._cached_catalog: dict[str, AssetSpec] | None = None
 
     def _merged_map(self) -> dict[str, AssetSpec]:
-        catalog: dict[str, AssetSpec] = {spec.symbol: spec for spec in self._base_assets}
-        for symbol, spec_dict, is_deleted in self._store.load_universe_overrides():
-            if is_deleted:
-                catalog.pop(symbol, None)
-            else:
-                catalog[symbol] = AssetSpec.from_dict(spec_dict)
-        return catalog
+        ver = getattr(self._store, "write_version", 0)
+        with self._lock:
+            if self._cached_catalog is not None and self._cached_version == ver:
+                return dict(self._cached_catalog)
+            catalog: dict[str, AssetSpec] = {spec.symbol: spec for spec in self._base_assets}
+            for symbol, spec_dict, is_deleted in self._store.load_universe_overrides():
+                if is_deleted:
+                    catalog.pop(symbol, None)
+                else:
+                    catalog[symbol] = AssetSpec.from_dict(spec_dict)
+            self._cached_catalog = catalog
+            self._cached_version = ver
+            return dict(catalog)
 
     def list_assets(
         self,

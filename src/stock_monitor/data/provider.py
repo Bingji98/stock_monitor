@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from typing import Any, Literal, Sequence
 
 import numpy as np
@@ -35,38 +36,53 @@ class MarketDataProvider:
         self.universe = universe
         self.max_staleness_days = max_staleness_days
         self.as_of_ts: pd.Timestamp | None = pd.Timestamp(as_of_date) if as_of_date else None
+        self._lock = threading.RLock()
         self._resolved_sse_ceiling: pd.Timestamp | None = None
         self._cache: dict[tuple[Any, ...], Any] = {}
-        self._cached_state_token: tuple[Any, ...] = self._current_state_token()
+        self._cached_ver_only: int = -1
+        self._cached_state_token: tuple[Any, ...] = ()
+        self._sync_version()
 
     def _current_state_token(self) -> tuple[Any, ...]:
-        uni_sig = tuple((a.symbol, a.members, a.weighting, a.etf_proxy) for a in self.universe.list_assets())
-        return (getattr(self.store, "write_version", 0), uni_sig)
+        ver = getattr(self.store, "write_version", 0)
+        if ver == self._cached_ver_only and self._cached_state_token:
+            return self._cached_state_token
+        uni_sig = tuple(
+            (a.symbol, a.asset_class, a.members, a.weighting, a.etf_proxy, a.benchmark, a.parent_sector, tuple(sorted(a.sub_bucket_map.items())))
+            for a in self.universe.list_assets()
+        )
+        return (ver, uni_sig)
 
     def _sync_version(self) -> None:
-        tok = self._current_state_token()
-        if self._cached_state_token != tok:
-            self._cache.clear()
-            self._resolved_sse_ceiling = None
-            self._cached_state_token = tok
+        with self._lock:
+            tok = self._current_state_token()
+            if self._cached_state_token != tok:
+                self._cache.clear()
+                self._resolved_sse_ceiling = None
+                self._cached_state_token = tok
+                self._cached_ver_only = int(tok[0])
 
     def clear_cache(self) -> None:
         """Reset request-scoped memoization cache and resolved SSE ceiling."""
-        self._cache.clear()
-        self._resolved_sse_ceiling = None
-        self._cached_state_token = self._current_state_token()
+        with self._lock:
+            self._cache.clear()
+            self._resolved_sse_ceiling = None
+            self._cached_ver_only = -1
+            self._cached_state_token = self._current_state_token()
+            self._cached_ver_only = int(self._cached_state_token[0])
 
     @property
     def effective_as_of_ts(self) -> pd.Timestamp | None:
         """Authoritative SSE session ceiling preventing post-midnight T+1 offshore/FX bars from leaking forward."""
-        self._sync_version()
-        if self.as_of_ts is not None:
-            return self.as_of_ts
-        if self._resolved_sse_ceiling is None:
-            anchor_dt = self.store.get_latest_sse_anchor_date()
-            if anchor_dt:
-                self._resolved_sse_ceiling = pd.Timestamp(anchor_dt)
-        return self._resolved_sse_ceiling
+        with self._lock:
+            self._sync_version()
+            if self.as_of_ts is not None:
+                return self.as_of_ts
+            if self._resolved_sse_ceiling is None:
+                anchor_dt = self.store.get_latest_sse_anchor_date()
+                if anchor_dt:
+                    self._resolved_sse_ceiling = pd.Timestamp(anchor_dt)
+            return self._resolved_sse_ceiling
 
     def _clip_index(self, df: pd.DataFrame) -> pd.DataFrame:
         ceil_ts = self.effective_as_of_ts
@@ -85,11 +101,7 @@ class MarketDataProvider:
         key = ("_table_index_bars",)
         if key not in self._cache:
             all_idx = self._clip_col(self.store.read_index_bars())
-            self._cache[key] = (
-                {}
-                if all_idx.empty
-                else {str(sym): grp.sort_values("trade_date") for sym, grp in all_idx.groupby("symbol", sort=False)}
-            )
+            self._cache[key] = {} if all_idx.empty else {str(sym): grp.sort_values("trade_date") for sym, grp in all_idx.groupby("symbol", sort=False)}
         return self._cache[key]
 
     def _collect_universe_equities(self) -> set[str]:
@@ -123,7 +135,7 @@ class MarketDataProvider:
             uni_syms = self._collect_universe_equities()
             eq = self._clip_col(self.store.read_equity_bars(sorted(uni_syms)) if uni_syms else self.store.read_equity_bars())
             if eq.empty:
-                self._cache[key] = ({}, {}, uni_syms)
+                self._cache[key] = ({}, {"present": pd.DataFrame()}, uni_syms)
             else:
                 by_sym = {str(sym): grp.sort_values("trade_date") for sym, grp in eq.groupby("symbol", sort=False)}
                 wide = self._pivot_wide_panel(
@@ -135,28 +147,30 @@ class MarketDataProvider:
         return self._cache[key]
 
     def get_sse_dates(self) -> pd.DatetimeIndex:
-        self._sync_version()
-        key = ("sse_dates",)
-        if key in self._cache:
-            return self._cache[key]
-        mb = self.get_broad_internals()
-        if not mb.empty:
-            res = pd.DatetimeIndex(mb.index)
-        else:
-            idx_df = self._get_index_map().get("000300.SH", pd.DataFrame())
-            res = pd.DatetimeIndex(idx_df["trade_date"]) if not idx_df.empty else pd.DatetimeIndex([])
-        self._cache[key] = res
-        return res
+        with self._lock:
+            self._sync_version()
+            key = ("sse_dates",)
+            if key in self._cache:
+                return self._cache[key]
+            mb = self.get_broad_internals()
+            if not mb.empty:
+                res = pd.DatetimeIndex(mb.index)
+            else:
+                idx_df = self._get_index_map().get("000300.SH", pd.DataFrame())
+                res = pd.DatetimeIndex(idx_df["trade_date"]) if not idx_df.empty else pd.DatetimeIndex([])
+            self._cache[key] = res
+            return res
 
     def get_asset_bars(self, symbol: str, price_mode: Literal["adj_bwd", "raw"] = "adj_bwd") -> pd.DataFrame:
         """Return daily bar frame indexed by trade_date for any index, ETF, equity, or custom basket."""
-        self._sync_version()
-        cache_key = ("asset_bars", symbol, price_mode)
-        if cache_key in self._cache:
-            return self._cache[cache_key]
-        res = self._compute_asset_bars(symbol, price_mode=price_mode)
-        self._cache[cache_key] = res
-        return res
+        with self._lock:
+            self._sync_version()
+            cache_key = ("asset_bars", symbol, price_mode)
+            if cache_key in self._cache:
+                return self._cache[cache_key]
+            res = self._compute_asset_bars(symbol, price_mode=price_mode)
+            self._cache[cache_key] = res
+            return res
 
     def _compute_asset_bars(self, symbol: str, price_mode: Literal["adj_bwd", "raw"] = "adj_bwd") -> pd.DataFrame:
         spec = self.universe.get_asset(symbol)
@@ -333,33 +347,30 @@ class MarketDataProvider:
 
     def get_sub_bucket_closes(self, basket_symbol: str) -> pd.DataFrame:
         """Synthesize equal/MV weighted sub-bucket index series (e.g. stable vs cyclical dividend)."""
-        spec = self.universe.get_asset(basket_symbol)
-        if spec is None or not spec.sub_bucket_map:
-            return pd.DataFrame()
-        out: dict[str, pd.Series] = {}
-        for bucket_name, members in spec.sub_bucket_map.items():
-            sub_spec = AssetSpec(
-                symbol=f"{basket_symbol}:{bucket_name}",
-                name=bucket_name,
-                asset_class=AssetClass.SECTOR_BASKET,
-                members=members,
-                weighting=spec.weighting,
-            )
-            bars = self._synthesize_basket(sub_spec, price_mode="adj_bwd")
-            if not bars.empty:
-                out[bucket_name] = bars["close"]
-        return pd.DataFrame(out)
+        with self._lock:
+            spec = self.universe.get_asset(basket_symbol)
+            if spec is None or not spec.sub_bucket_map:
+                return pd.DataFrame()
+            out: dict[str, pd.Series] = {}
+            for bucket_name, members in spec.sub_bucket_map.items():
+                sub_spec = AssetSpec(
+                    symbol=f"{basket_symbol}:{bucket_name}",
+                    name=bucket_name,
+                    asset_class=AssetClass.SECTOR_BASKET,
+                    members=members,
+                    weighting=spec.weighting,
+                )
+                bars = self._synthesize_basket(sub_spec, price_mode="adj_bwd")
+                if not bars.empty:
+                    out[bucket_name] = bars["close"]
+            return pd.DataFrame(out)
 
     def get_broad_tech_benchmarks(self, fallback_specs: Sequence[AssetSpec] = ()) -> dict[str, Any]:
-        """Synthesize survivorship-bias-free Official Broad Tech Composite & A-share vs HK Tech legs.
+        """Synthesize survivorship-bias-free Official Broad Tech Composite (45% 000993 + 20% 000994 + 20% 399808 + 15% 513180)."""
+        with self._lock:
+            return self._compute_broad_tech_benchmarks(fallback_specs)
 
-        Official Broad Tech Composite (`TECH_BROAD`):
-          - 45% `000993.CSI` (CSI All-Share InfoTech, ~700 stocks)
-          - 20% `000994.CSI` (CSI All-Share Comm Services, ~250 stocks)
-          - 20% `399808.SZ`  (CSI New Energy, 80 stocks)
-          - 15% `513180.SH`  (SSE Hang Seng Tech ETF, RMB-denominated 15:00 CST close)
-        Falls back to daily equal-weighted `fallback_specs` only when official tech index bars are absent.
-        """
+    def _compute_broad_tech_benchmarks(self, fallback_specs: Sequence[AssetSpec] = ()) -> dict[str, Any]:
         broad_weights = (("000993.CSI", 0.45), ("000994.CSI", 0.20), ("399808.SZ", 0.20), ("513180.SH", 0.15))
         ashare_weights = (("000993.CSI", 0.45), ("000994.CSI", 0.20), ("399808.SZ", 0.20))
         idx_map = self._get_index_map()
@@ -461,89 +472,84 @@ class MarketDataProvider:
         }
 
     def get_broad_internals(self) -> pd.DataFrame:
-        self._sync_version()
-        key = ("broad_internals",)
-        if key not in self._cache:
-            self._cache[key] = self._clip_index(self.store.read_market_breadth())
-        return self._cache[key]
+        with self._lock:
+            self._sync_version()
+            key = ("broad_internals",)
+            if key not in self._cache:
+                self._cache[key] = self._clip_index(self.store.read_market_breadth())
+            return self._cache[key]
 
     def get_sw_sector_table(self) -> pd.DataFrame:
-        self._sync_version()
-        key = ("sw_sector_table",)
-        if key not in self._cache:
-            self._cache[key] = self._clip_col(self.store.read_sw_sector_daily())
-        return self._cache[key]
+        with self._lock:
+            self._sync_version()
+            key = ("sw_sector_table",)
+            if key not in self._cache:
+                self._cache[key] = self._clip_col(self.store.read_sw_sector_daily())
+            return self._cache[key]
 
     def _get_futures_map(self) -> dict[str, pd.DataFrame]:
         self._sync_version()
         key = ("_table_futures",)
         if key not in self._cache:
             all_fut = self._clip_col(self.store.read_futures_daily())
-            self._cache[key] = (
-                {}
-                if all_fut.empty
-                else {str(sym): grp.sort_values("trade_date") for sym, grp in all_fut.groupby("symbol", sort=False)}
-            )
+            self._cache[key] = {} if all_fut.empty else {str(sym): grp.sort_values("trade_date") for sym, grp in all_fut.groupby("symbol", sort=False)}
         return self._cache[key]
 
     def get_futures(self, symbol: str) -> pd.DataFrame:
-        self._sync_version()
-        key = ("futures", symbol)
-        if key not in self._cache:
-            df = self._get_futures_map().get(symbol, pd.DataFrame())
-            self._cache[key] = df if df.empty else df.set_index("trade_date").sort_index()
-        return self._cache[key]
+        with self._lock:
+            self._sync_version()
+            key = ("futures", symbol)
+            if key not in self._cache:
+                df = self._get_futures_map().get(symbol, pd.DataFrame())
+                self._cache[key] = df if df.empty else df.set_index("trade_date").sort_index()
+            return self._cache[key]
 
     def get_industrial_backwardation_pct(self) -> pd.Series:
-        self._sync_version()
-        key = ("industrial_backwardation_pct",)
-        if key not in self._cache:
-            ind_syms = ["CU", "AL", "RB", "HC", "FG", "SA", "MA", "TA", "JM", "SI"]
-            f_map = self._get_futures_map()
-            parts = [f_map[s] for s in ind_syms if s in f_map and not f_map[s].empty]
-            if not parts:
-                self._cache[key] = pd.Series(dtype=float)
-            else:
-                df = pd.concat(parts, ignore_index=True)
-                piv = df.pivot(index="trade_date", columns="symbol", values="near_higher_than_far").sort_index()
-                self._cache[key] = 100.0 * piv.mean(axis=1)
-        return self._cache[key]
+        with self._lock:
+            self._sync_version()
+            key = ("industrial_backwardation_pct",)
+            if key not in self._cache:
+                ind_syms = ["CU", "AL", "RB", "HC", "FG", "SA", "MA", "TA", "JM", "SI"]
+                f_map = self._get_futures_map()
+                parts = [f_map[s] for s in ind_syms if s in f_map and not f_map[s].empty]
+                if not parts:
+                    self._cache[key] = pd.Series(dtype=float)
+                else:
+                    df = pd.concat(parts, ignore_index=True)
+                    piv = df.pivot(index="trade_date", columns="symbol", values="near_higher_than_far").sort_index()
+                    self._cache[key] = 100.0 * piv.mean(axis=1)
+            return self._cache[key]
 
     def _get_options_map(self) -> dict[str, pd.DataFrame]:
         self._sync_version()
         key = ("_table_options",)
         if key not in self._cache:
             all_opt = self._clip_col(self.store.read_options_daily())
-            self._cache[key] = (
-                {}
-                if all_opt.empty
-                else {str(u): grp.sort_values("trade_date") for u, grp in all_opt.groupby("underlying", sort=False)}
-            )
+            self._cache[key] = {} if all_opt.empty else {str(u): grp.sort_values("trade_date") for u, grp in all_opt.groupby("underlying", sort=False)}
         return self._cache[key]
 
     def get_options(self, underlying: str) -> pd.DataFrame:
-        self._sync_version()
-        key = ("options", underlying)
-        if key not in self._cache:
-            df = self._get_options_map().get(underlying, pd.DataFrame())
-            self._cache[key] = df if df.empty else df.set_index("trade_date").sort_index()
-        return self._cache[key]
+        with self._lock:
+            self._sync_version()
+            key = ("options", underlying)
+            if key not in self._cache:
+                df = self._get_options_map().get(underlying, pd.DataFrame())
+                self._cache[key] = df if df.empty else df.set_index("trade_date").sort_index()
+            return self._cache[key]
 
     def get_macro_aligned(self, series_id: str, target_dates: pd.DatetimeIndex | None = None) -> pd.DataFrame:
-        raw_s, cal = self.get_macro_raw(series_id)
-        tgt = target_dates if target_dates is not None else self.get_sse_dates()
-        if raw_s.empty or len(tgt) == 0:
-            return pd.DataFrame({"value": np.nan, "is_stale": True}, index=tgt)
-        cache_key = ("macro_aligned", series_id, len(tgt), tgt[-1])
-        if cache_key not in self._cache:
-            self._cache[cache_key] = align_series_causal(
-                source=raw_s,
-                source_calendar=cal,
-                target_dates=tgt,
-                target_calendar=ExchangeCalendar.SSE,
-                max_staleness_days=self.max_staleness_days,
-            )
-        return self._cache[cache_key]
+        with self._lock:
+            raw_s, cal = self.get_macro_raw(series_id)
+            tgt = target_dates if target_dates is not None else self.get_sse_dates()
+            if raw_s.empty or len(tgt) == 0:
+                return pd.DataFrame({"value": np.nan, "is_stale": True}, index=tgt)
+            cache_key = ("macro_aligned", series_id, len(tgt), tgt[-1])
+            if cache_key not in self._cache:
+                self._cache[cache_key] = align_series_causal(
+                    source=raw_s, source_calendar=cal, target_dates=tgt,
+                    target_calendar=ExchangeCalendar.SSE, max_staleness_days=self.max_staleness_days,
+                )
+            return self._cache[cache_key]
 
     def _get_macro_map(self) -> dict[str, tuple[pd.Series, ExchangeCalendar]]:
         self._sync_version()
@@ -559,11 +565,12 @@ class MarketDataProvider:
         return self._cache[key]
 
     def get_macro_raw(self, series_id: str) -> tuple[pd.Series, ExchangeCalendar]:
-        self._sync_version()
-        key = ("macro_raw", series_id)
-        if key not in self._cache:
-            self._cache[key] = self._get_macro_map().get(series_id, (pd.Series(dtype=float), ExchangeCalendar.SSE))
-        return self._cache[key]
+        with self._lock:
+            self._sync_version()
+            key = ("macro_raw", series_id)
+            if key not in self._cache:
+                self._cache[key] = self._get_macro_map().get(series_id, (pd.Series(dtype=float), ExchangeCalendar.SSE))
+            return self._cache[key]
 
     @staticmethod
     def _align_t1_disclosed(
@@ -596,21 +603,22 @@ class MarketDataProvider:
 
     def get_margin_market_causal(self, target_dates: pd.DatetimeIndex | None = None) -> pd.DataFrame:
         """Return All-A stock margin balance, cap ratio (`RZYEZB`), and 5D net flow aligned strictly `< T`."""
-        self._sync_version()
-        tgt = target_dates if target_dates is not None else self.get_sse_dates()
-        raw_key = ("_table_margin_market",)
-        if raw_key not in self._cache:
-            self._cache[raw_key] = self._clip_col(self.store.read_margin_market())
-        raw = self._cache[raw_key]
-        cols = ("rzye_yi", "rzyezb_pct", "rzmre_yi", "rzjme_yi", "rzjme_5d_yi", "ltsz_yi")
-        if raw.empty or len(tgt) == 0:
-            return self._align_t1_disclosed(pd.DataFrame(), tgt, cols)
-        cache_key = ("margin_market_causal", len(tgt), tgt[-1])
-        if cache_key not in self._cache:
-            work = raw.sort_values("trade_date").drop_duplicates("trade_date", keep="last").copy()
-            work["rzjme_5d_yi"] = work["rzjme_yi"].rolling(5, min_periods=1).sum()
-            self._cache[cache_key] = self._align_t1_disclosed(work, tgt, cols)
-        return self._cache[cache_key]
+        with self._lock:
+            self._sync_version()
+            tgt = target_dates if target_dates is not None else self.get_sse_dates()
+            raw_key = ("_table_margin_market",)
+            if raw_key not in self._cache:
+                self._cache[raw_key] = self._clip_col(self.store.read_margin_market())
+            raw = self._cache[raw_key]
+            cols = ("rzye_yi", "rzyezb_pct", "rzmre_yi", "rzjme_yi", "rzjme_5d_yi", "ltsz_yi")
+            if raw.empty or len(tgt) == 0:
+                return self._align_t1_disclosed(pd.DataFrame(), tgt, cols)
+            cache_key = ("margin_market_causal", len(tgt), tgt[-1])
+            if cache_key not in self._cache:
+                work = raw.sort_values("trade_date").drop_duplicates("trade_date", keep="last").copy()
+                work["rzjme_5d_yi"] = work["rzjme_yi"].rolling(5, min_periods=1).sum()
+                self._cache[cache_key] = self._align_t1_disclosed(work, tgt, cols)
+            return self._cache[cache_key]
 
     def _get_margin_equity_panels(self) -> tuple[dict[str, pd.DataFrame], dict[str, pd.DataFrame], set[str]]:
         self._sync_version()
@@ -622,7 +630,7 @@ class MarketDataProvider:
                     m_syms.add(sp.etf_proxy)
             raw = self._clip_col(self.store.read_margin_equities(sorted(m_syms)) if m_syms else self.store.read_margin_equities())
             if raw.empty:
-                self._cache[key] = ({}, {}, m_syms)
+                self._cache[key] = ({}, {"present": pd.DataFrame()}, m_syms)
             else:
                 by_sym = {str(sym): grp.sort_values("trade_date") for sym, grp in raw.groupby("symbol", sort=False)}
                 wide = self._pivot_wide_panel(raw, ("rzye_yi", "rzyezb_pct", "rzmre_yi", "rzjme_yi"))
@@ -631,27 +639,29 @@ class MarketDataProvider:
 
     def get_margin_equity_causal(self, symbols: Sequence[str], target_dates: pd.DatetimeIndex | None = None) -> dict[str, pd.DataFrame]:
         """Return per-equity T+1 causally aligned margin frames (`obs_dt < session_dt`)."""
-        tgt = target_dates if target_dates is not None else self.get_sse_dates()
-        cols = ("rzye_yi", "rzyezb_pct", "rzmre_yi", "rzjme_yi", "rzjme_5d_yi")
-        if not symbols or len(tgt) == 0:
-            return {}
-        by_sym, _, m_syms = self._get_margin_equity_panels()
-        missing = [s for s in symbols if s not in m_syms]
-        extra_raw = self._clip_col(self.store.read_margin_equities(missing)) if missing else pd.DataFrame()
-        out: dict[str, pd.DataFrame] = {}
-        for sym in symbols:
-            if sym in m_syms:
-                base = by_sym.get(sym, pd.DataFrame())
-            else:
-                base = extra_raw[extra_raw["symbol"] == sym] if not extra_raw.empty else pd.DataFrame()
-            sub = base.sort_values("trade_date").drop_duplicates("trade_date", keep="last").copy() if not base.empty else pd.DataFrame()
-            if not sub.empty:
-                sub["rzjme_5d_yi"] = sub["rzjme_yi"].rolling(5, min_periods=1).sum()
-            out[sym] = self._align_t1_disclosed(sub, tgt, cols)
-        return out
+        with self._lock:
+            tgt = target_dates if target_dates is not None else self.get_sse_dates()
+            cols = ("rzye_yi", "rzyezb_pct", "rzmre_yi", "rzjme_yi", "rzjme_5d_yi")
+            if not symbols or len(tgt) == 0:
+                return {}
+            by_sym, _, m_syms = self._get_margin_equity_panels()
+            missing = [s for s in symbols if s not in m_syms]
+            extra_raw = self._clip_col(self.store.read_margin_equities(missing)) if missing else pd.DataFrame()
+            out: dict[str, pd.DataFrame] = {}
+            for sym in symbols:
+                base = by_sym.get(sym, pd.DataFrame()) if sym in m_syms else (extra_raw[extra_raw["symbol"] == sym] if not extra_raw.empty else pd.DataFrame())
+                sub = base.sort_values("trade_date").drop_duplicates("trade_date", keep="last").copy() if not base.empty else pd.DataFrame()
+                if not sub.empty:
+                    sub["rzjme_5d_yi"] = sub["rzjme_yi"].rolling(5, min_periods=1).sum()
+                out[sym] = self._align_t1_disclosed(sub, tgt, cols)
+            return out
 
     def get_basket_margin_causal(self, members: Sequence[str], target_dates: pd.DatetimeIndex | None = None) -> pd.DataFrame:
         """Aggregate constituent margin balance & exact implied-float-cap ratio (`RZYE / FloatCap`) causally."""
+        with self._lock:
+            return self._compute_basket_margin_causal(members, target_dates)
+
+    def _compute_basket_margin_causal(self, members: Sequence[str], target_dates: pd.DatetimeIndex | None = None) -> pd.DataFrame:
         tgt = target_dates if target_dates is not None else self.get_sse_dates()
         cols = ("rzye_yi", "rzyezb_pct", "rzmre_yi", "rzjme_yi", "rzjme_5d_yi")
         if not members or len(tgt) == 0:
