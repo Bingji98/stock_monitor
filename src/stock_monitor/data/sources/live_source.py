@@ -615,16 +615,6 @@ class LiveMarketSource(
                     if eq_list:
                         store.upsert_equity_bars(pd.concat(eq_list, ignore_index=True))
 
-                # Wave 1: Persist base index_bars, equity_bars & etf_shares_daily concurrently
-                with ThreadPoolExecutor(max_workers=3) as w1_pool:
-                    w1_tasks = [
-                        w1_pool.submit(_ingest_wave1_indices),
-                        w1_pool.submit(_ingest_wave1_equities),
-                        w1_pool.submit(self._ingest_live_etf_shares, client, store, latest_date),
-                    ]
-                    for fut in w1_tasks:
-                        fut.result()
-
                 sse_idx_dates = pd.DatetimeIndex(pd.to_datetime(tot_amt_s.index)).sort_values() if not tot_amt_s.empty else pd.DatetimeIndex([])
                 margin_equities: set[str] = set()
                 for sp in assets:
@@ -635,19 +625,54 @@ class LiveMarketSource(
                     margin_equities.update(sp.members)
                     for bm in sp.sub_bucket_map.values():
                         margin_equities.update(bm)
+                sorted_mrg_eqs = sorted(margin_equities)
 
-                # Wave 2: Concurrently ingest all 7 disjoint downstream tables after Wave 1 barrier
-                with ThreadPoolExecutor(max_workers=7) as w2_pool:
-                    w2_tasks = [
-                        w2_pool.submit(self._ingest_tmt_sectors, client, store, tot_amt_s, lmt=lmt),
-                        w2_pool.submit(self._ingest_macro_and_offshore, client, store, lmt=lmt),
-                        w2_pool.submit(self._ingest_monetary_and_hibor, client, store, latest_date, sse_idx_dates, lmt=lmt),
-                        w2_pool.submit(self._ingest_breadth_and_margin, client, store, tot_amt_s, live_metrics, latest_date, lmt=lmt),
-                        w2_pool.submit(self._ingest_equity_margin, client, store, sorted(margin_equities), lmt=lmt),
-                        w2_pool.submit(self._ingest_all_futures, client, store, lmt=lmt),
-                        w2_pool.submit(self._ingest_options, client, store, lmt=lmt),
+                # Fine-grained Multi-Host Topological DAG: overlap Sina/CFFEX/CFETS/PBOC/EastMoney with Tencent equity K-lines
+                with ThreadPoolExecutor(max_workers=10) as dag_pool:
+                    f_idx = dag_pool.submit(_ingest_wave1_indices)
+                    f_eq = dag_pool.submit(_ingest_wave1_equities)
+                    f_etf = dag_pool.submit(self._ingest_live_etf_shares, client, store, latest_date)
+                    f_fut = dag_pool.submit(self._ingest_all_futures, client, store, lmt=lmt)
+
+                    def _after_indices_monetary() -> None:
+                        f_idx.result()
+                        self._ingest_monetary_and_hibor(client, store, latest_date, sse_idx_dates, lmt=lmt)
+
+                    def _after_indices_options() -> None:
+                        f_idx.result()
+                        self._ingest_options(client, store, lmt=lmt)
+
+                    def _after_indices_eq_margin() -> None:
+                        f_idx.result()
+                        self._ingest_equity_margin(client, store, sorted_mrg_eqs, lmt=lmt)
+
+                    def _after_equities_tmt() -> None:
+                        f_eq.result()
+                        self._ingest_tmt_sectors(client, store, tot_amt_s, lmt=lmt)
+
+                    def _after_equities_macro() -> None:
+                        f_eq.result()
+                        self._ingest_macro_and_offshore(client, store, lmt=lmt)
+
+                    def _after_base_breadth() -> None:
+                        f_idx.result()
+                        f_eq.result()
+                        f_etf.result()
+                        self._ingest_breadth_and_margin(client, store, tot_amt_s, live_metrics, latest_date, lmt=lmt)
+
+                    dag_tasks = [
+                        f_idx,
+                        f_eq,
+                        f_etf,
+                        f_fut,
+                        dag_pool.submit(_after_indices_monetary),
+                        dag_pool.submit(_after_indices_options),
+                        dag_pool.submit(_after_indices_eq_margin),
+                        dag_pool.submit(_after_equities_tmt),
+                        dag_pool.submit(_after_equities_macro),
+                        dag_pool.submit(_after_base_breadth),
                     ]
-                    for fut in w2_tasks:
+                    for fut in dag_tasks:
                         fut.result()
         finally:
             self._kline_cache = None

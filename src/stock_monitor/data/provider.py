@@ -37,20 +37,24 @@ class MarketDataProvider:
         self.as_of_ts: pd.Timestamp | None = pd.Timestamp(as_of_date) if as_of_date else None
         self._resolved_sse_ceiling: pd.Timestamp | None = None
         self._cache: dict[tuple[Any, ...], Any] = {}
-        self._cached_store_version: int = getattr(store, "write_version", 0)
+        self._cached_state_token: tuple[Any, ...] = self._current_state_token()
+
+    def _current_state_token(self) -> tuple[Any, ...]:
+        uni_sig = tuple((a.symbol, a.members, a.weighting, a.etf_proxy) for a in self.universe.list_assets())
+        return (getattr(self.store, "write_version", 0), uni_sig)
 
     def _sync_version(self) -> None:
-        cur_v = getattr(self.store, "write_version", 0)
-        if self._cached_store_version != cur_v:
+        tok = self._current_state_token()
+        if self._cached_state_token != tok:
             self._cache.clear()
             self._resolved_sse_ceiling = None
-            self._cached_store_version = cur_v
+            self._cached_state_token = tok
 
     def clear_cache(self) -> None:
         """Reset request-scoped memoization cache and resolved SSE ceiling."""
         self._cache.clear()
         self._resolved_sse_ceiling = None
-        self._cached_store_version = getattr(self.store, "write_version", 0)
+        self._cached_state_token = self._current_state_token()
 
     @property
     def effective_as_of_ts(self) -> pd.Timestamp | None:
@@ -274,15 +278,12 @@ class MarketDataProvider:
         else:
             w_raw = pd.DataFrame(1.0, index=close_piv.index, columns=close_piv.columns)
 
-        # Mask weights strictly by active trading constituents each day so unlisted/halted NaNs never shrink row sum < 1
         active_mask = close_piv.notna()
         w_active = w_raw.where(active_mask, 0.0)
         w_sum = w_active.sum(axis=1).replace(0.0, np.nan)
-        active_cnt = active_mask.sum(axis=1).replace(0, 1)
-        fallback_eq = active_mask.astype(float).div(active_cnt, axis=0)
+        fallback_eq = active_mask.astype(float).div(active_mask.sum(axis=1).replace(0, 1), axis=0)
         weights = w_active.div(w_sum, axis=0).where(w_sum.notna(), fallback_eq)
         if spec.weighting == "free_float_mv":
-            # Cap single-stock weight (15% for >=9-stock baskets, or 1.25/N) so mega-caps cannot hijack a sector track
             raw_cnt = active_mask.sum(axis=1).to_numpy()
             cap_vec = np.where(raw_cnt >= 6, np.maximum(0.15, 1.25 / np.maximum(raw_cnt, 1)), 1.0)
             w_arr = weights.to_numpy(copy=True)
@@ -303,13 +304,11 @@ class MarketDataProvider:
             weights = pd.DataFrame(w_arr, index=weights.index, columns=weights.columns)
 
         rets = close_piv.pct_change().where(active_mask, 0.0).fillna(0.0)
-        port_ret = (rets * weights).sum(axis=1)
-        idx_close = 1000.0 * (1.0 + port_ret).cumprod()
-
-        # Approximate intraday envelope proportionally around active constituent weighted ratios
-        rel_open = ((open_piv / close_piv.replace(0.0, np.nan)).where(active_mask, 0.0) * weights).sum(axis=1)
-        rel_high = ((high_piv / close_piv.replace(0.0, np.nan)).where(active_mask, 0.0) * weights).sum(axis=1)
-        rel_low = ((low_piv / close_piv.replace(0.0, np.nan)).where(active_mask, 0.0) * weights).sum(axis=1)
+        idx_close = 1000.0 * (1.0 + (rets * weights).sum(axis=1)).cumprod()
+        safe_close = close_piv.replace(0.0, np.nan)
+        rel_open = ((open_piv / safe_close).where(active_mask, 0.0) * weights).sum(axis=1)
+        rel_high = ((high_piv / safe_close).where(active_mask, 0.0) * weights).sum(axis=1)
+        rel_low = ((low_piv / safe_close).where(active_mask, 0.0) * weights).sum(axis=1)
         has_active = active_mask.any(axis=1)
         rel_open = rel_open.where(has_active & (rel_open > 0.0), 1.0)
         rel_high = rel_high.where(has_active & (rel_high > 0.0), 1.0)
