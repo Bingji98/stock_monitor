@@ -105,7 +105,7 @@ class LiveMarketSource(
         self._kline_cache: dict[tuple[str, str, int, str], pd.DataFrame] | None = None
         self._kline_inflight: dict[tuple[str, str, int, str], threading.Event] = {}
         self._kline_lock = threading.Lock()
-        self._rtj_text_cache: dict[tuple[int, int, str], str] = {}
+        self._rtj_text_cache: dict[tuple[int, int, str], tuple[tuple[bool, Any], tuple[bool, Any], str]] = {}
         self._rtj_inflight: dict[tuple[int, int, str], threading.Event] = {}
         self._rtj_text_lock = threading.Lock()
 
