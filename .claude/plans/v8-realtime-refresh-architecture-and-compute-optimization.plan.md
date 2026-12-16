@@ -104,6 +104,14 @@ Empirical profiling of `data/stock_monitor.db` (59 MB + 18 MB WAL, 875 trading s
 - **Action**: Verify zero diff against the pre-optimization golden snapshot on full 3.5-year live DB data and demo scenarios, verify all files `<= 710` lines, run `scripts/check_coverage.py`, and run `code-reviewer` until zero CRITICAL/HIGH/MEDIUM/LOW issues remain.
 - **Validate**: `.venv/bin/python scripts/check_coverage.py`
 
+### Task 5: Loop Iteration 2 — Code-Review Concurrency Hardening & `UniverseStore` N+1 Elimination
+- **Action**: Remediate all 8 `code-reviewer` Pass 1 findings via TDD:
+  1. Guard `CockpitService._payload_cache` / state with `_cache_lock`, prevent TOCTOU stale-payload poisoning via generation check + `invalidate_payload_cache()`, add double-checked locking in `get_or_sync_live`, lock `_refresh_after_universe_change`, and offload `add_sector`/`add_stock`/`remove_asset` via `run_in_threadpool`.
+  2. Initialize `_rtj_text_lock` / `_rtj_text_cache` / `_rtj_inflight` in `LiveMarketSource.__init__`, replace transient bound-method `id(getattr(...))` with stable `self.__dict__.get("_get_with_retry")`, and align single-flight wait timeouts (`>= 3.5 * timeout`) with retry budgets.
+  3. Increment `SQLiteStore.write_version` strictly *after* inner `with self._connect() as conn:` transaction `COMMIT`, validate `_ALLOWED_TABLES` / `_IDENT_RE` in `_read_table_by_key`, and use `format="ISO8601"` in `pd.to_datetime`.
+  4. Cache `UniverseStore._merged_map()` keyed on `store.write_version` (eliminating ~300 `load_universe_overrides` queries per snapshot), guard `MarketDataProvider` cache with `RLock`, and use non-empty sentinel dict for empty `equity_bars` / `margin_equity_daily` tables.
+- **Validate**: `.venv/bin/pytest tests/unit/test_v8_realtime_refresh_performance.py -v && .venv/bin/python scripts/check_coverage.py`
+
 ## Validation
 ```bash
 .venv/bin/pytest -q

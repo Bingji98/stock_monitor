@@ -527,3 +527,167 @@ def test_incremental_breadth_tail_window_exact_parity_with_full_history(
     assert inc_pcorr_rows and max(inc_pcorr_rows) <= 60, (
         f"Incremental pairwise_corr evaluated {inc_pcorr_rows} rows instead of bounded causal tail!"
     )
+
+
+def test_latest_percentile_last_valid_and_sqlite_iso_whitelist(tmp_path: Path) -> None:
+    """Verify `last_valid=True` trailing-NaN parity, `_read_table_by_key` identifier whitelist, and ISO8601 dates."""
+    from stock_monitor.operators.normalization import latest_percentile_causal
+
+    rng = np.random.default_rng(1234)
+    idx = pd.bdate_range("2024-01-02", periods=160)
+    vals = rng.normal(10.0, 3.0, size=160)
+    vals[-3:] = np.nan
+    vals[80:84] = vals[-4]
+    s_trail_nan = pd.Series(vals, index=idx)
+    exp_lv = float(rolling_percentile_causal(s_trail_nan, window=100, min_periods=30).dropna().iloc[-1])
+    assert latest_percentile_causal(s_trail_nan, window=100, min_periods=30, last_valid=True) == pytest.approx(
+        exp_lv, abs=1e-10
+    )
+
+    s_under_warm = pd.Series([np.nan] * 50 + [1.0, 2.0, 3.0, np.nan], index=idx[:54])
+    assert latest_percentile_causal(s_under_warm, window=40, min_periods=10, last_valid=True) is None
+
+    store = SQLiteStore(tmp_path / "iso_guard.db")
+    store.init_schema()
+    with pytest.raises(ValueError, match="Disallowed"):
+        store._read_table_by_key("cockpit_snapshots")
+    with pytest.raises(ValueError, match="Invalid"):
+        store._read_table_by_key("index_bars", "symbol; DROP TABLE index_bars", ["000300.SH"])
+
+    # Full ISO timestamp with time suffix must parse cleanly instead of coercing to NaT
+    store.upsert_macro_series(
+        pd.DataFrame([{"series_id": "CN10Y", "calendar": "SSE", "trade_date": "2026-12-16 00:00:00", "value": 1.72}])
+    )
+    mac_df = store.read_macro_series(["CN10Y"])
+    assert not mac_df.empty and mac_df["trade_date"].notna().all()
+
+
+def test_concurrent_cffex_rtj_singleflight_and_cockpit_service_toctou_protection(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """8 concurrent `_fetch_cffex_rtj_text` calls must issue 1 GET, and concurrent sync must never let stale read poison `_payload_cache`."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    src = LiveMarketSource(lookback_bars=120)
+    rtj_calls = 0
+    rtj_lock = threading.Lock()
+    barrier = threading.Barrier(8)
+
+    class _CsvResp:
+        status_code = 200
+        text = "col0,col1\nIM2612,6000\n"
+        content = text.encode("gbk")
+
+    def _slow_rtj_get(_cl: Any, _url: str, retries: int = 2) -> _CsvResp:
+        nonlocal rtj_calls
+        with rtj_lock:
+            rtj_calls += 1
+        time.sleep(0.04)
+        return _CsvResp()
+
+    # Bind on class-like path via monkeypatching httpx.Client.get so `self._get_with_retry` remains a bound method!
+    fake_client = httpx.Client()
+    try:
+        monkeypatch.setattr(fake_client, "get", lambda url, **kw: _slow_rtj_get(fake_client, str(url)))
+
+        def _worker(_i: int) -> str:
+            barrier.wait(timeout=5.0)
+            return src._fetch_cffex_rtj_text(fake_client, "2026-12-15")
+
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            outs = list(pool.map(_worker, range(8)))
+    finally:
+        fake_client.close()
+
+    assert all("IM2612" in o for o in outs)
+    assert rtj_calls == 1, f"Concurrent _fetch_cffex_rtj_text issued {rtj_calls} duplicate GETs instead of 1!"
+
+    # Now verify CockpitService TOCTOU: slow reader building stale 2026-12-15 payload cannot overwrite 2026-12-16 sync cache
+    svc = CockpitService(config_dir=_cfg_dir(), db_path=tmp_path / "toctou.db")
+    old_snap = svc.engine.seed_demo_and_compute("balanced", lookback_days=90)
+    old_dict = old_snap.to_dict()
+    old_dict["as_of_date"] = "2026-12-15"
+    svc.store.save_cockpit_snapshot("2026-12-15", "live", old_dict)
+    # Seed >=60 margin rows so is_live_snapshot_valid passes
+    m_dts = pd.bdate_range(end="2026-12-15", periods=65).strftime("%Y-%m-%d").tolist()
+    svc.store.upsert_margin_market(
+        pd.DataFrame({"trade_date": m_dts, "rzye_yi": 16000.0, "rzyezb_pct": 2.3, "rzmre_yi": 1200.0, "rzjme_yi": 10.0, "ltsz_yi": 700000.0})
+    )
+    svc.store.upsert_margin_equities(
+        pd.DataFrame({"symbol": "600519.SH", "trade_date": m_dts, "rzye_yi": 180.0, "rzyezb_pct": 1.1, "rzmre_yi": 5.0, "rzjme_yi": 0.2})
+    )
+    svc.invalidate_payload_cache()
+
+    reader_loaded_stale = threading.Event()
+    writer_finished_sync = threading.Event()
+    orig_localize = __import__("stock_monitor.engine.service", fromlist=["localize_snapshot"]).localize_snapshot
+
+    def _hooked_localize(snap_d: dict[str, Any], lang: str = "en", cfg: Any = None) -> dict[str, Any]:
+        if snap_d.get("as_of_date") == "2026-12-15" and not writer_finished_sync.is_set():
+            reader_loaded_stale.set()
+            writer_finished_sync.wait(timeout=5.0)
+        return orig_localize(snap_d, lang=lang, cfg=cfg)
+
+    monkeypatch.setattr("stock_monitor.engine.service.localize_snapshot", _hooked_localize)
+
+    from dataclasses import replace
+
+    new_snap = replace(old_snap, as_of_date="2026-12-16")
+
+    def _fake_sync(*, fast_incremental: bool = False) -> tuple[Any, dict[str, Any]]:
+        svc.store.save_cockpit_snapshot("2026-12-16", "live", new_snap.to_dict())
+        return new_snap, {"synced_at": "2026-12-16 14:55:00", "fast": fast_incremental}
+
+    monkeypatch.setattr(svc.engine, "sync_realtime_and_compute", _fake_sync)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        f_reader = pool.submit(svc.get_cockpit_response, scenario="live", lang="zh")
+        assert reader_loaded_stale.wait(timeout=5.0)
+        f_writer = pool.submit(svc.get_cockpit_response, scenario="live", lang="zh", force_manual_sync=True)
+        w_payload, _ = f_writer.result()
+        assert w_payload["active_as_of"] == "2026-12-16"
+        writer_finished_sync.set()
+        f_reader.result()
+
+    # Subsequent cached GET must return the fresh 2026-12-16 payload, NEVER the poisoned 2026-12-15 payload!
+    after_payload, _ = svc.get_cockpit_response(scenario="live", lang="zh")
+    assert after_payload["active_as_of"] == "2026-12-16", (
+        f"Stale TOCTOU reader poisoned _payload_cache with {after_payload['active_as_of']}!"
+    )
+
+
+def test_universe_override_caching_and_empty_margin_table_avoid_n_plus_1_queries(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`compute_snapshot` must cache `load_universe_overrides` (`<=2` calls) and empty `margin_equity_daily` (`<=1` call)."""
+    cfg = load_app_config(_cfg_dir())
+    store = SQLiteStore(tmp_path / "empty_mrg.db")
+    store.init_schema()
+    universe = UniverseStore(cfg, store)
+    engine = DashboardEngine(cfg=cfg, store=store, universe=universe)
+    engine.seed_demo_and_compute("balanced", lookback_days=120)
+
+    uni_loads = 0
+    mrg_reads = 0
+    orig_uni = store.load_universe_overrides
+    orig_mrg = store.read_margin_equities
+
+    def _cnt_uni() -> Any:
+        nonlocal uni_loads
+        uni_loads += 1
+        return orig_uni()
+
+    def _cnt_mrg(*a: Any, **kw: Any) -> pd.DataFrame:
+        nonlocal mrg_reads
+        mrg_reads += 1
+        return orig_mrg(*a, **kw)
+
+    monkeypatch.setattr(store, "load_universe_overrides", _cnt_uni)
+    monkeypatch.setattr(store, "read_margin_equities", _cnt_mrg)
+
+    engine.compute_snapshot(scenario="balanced")
+    assert uni_loads <= 2, f"Expected <=2 load_universe_overrides calls, got {uni_loads}"
+    assert mrg_reads <= 1, f"Expected <=1 read_margin_equities call on empty table, got {mrg_reads}"
+
