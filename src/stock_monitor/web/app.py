@@ -13,7 +13,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.middleware import Middleware
 from starlette.middleware.gzip import GZipMiddleware
 from starlette.requests import Request
-from starlette.responses import HTMLResponse, JSONResponse, Response
+from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
@@ -111,6 +111,13 @@ def create_app(
     async def guide_page(_request: Request) -> HTMLResponse:
         html = (static_dir / "guide.html").read_text(encoding="utf-8")
         return HTMLResponse(html, headers=_no_cache_headers)
+
+    async def favicon_ico(_request: Request) -> FileResponse:
+        return FileResponse(
+            static_dir / "favicon.ico",
+            media_type="image/x-icon",
+            headers={"Cache-Control": "no-cache, must-revalidate"},
+        )
 
     async def catalog_api(request: Request) -> SafeJSONResponse:
         lang = request.query_params.get("lang", "zh")
@@ -232,6 +239,7 @@ def create_app(
     routes = [
         Route("/", endpoint=index_page, methods=["GET"]),
         Route("/guide", endpoint=guide_page, methods=["GET"]),
+        Route("/favicon.ico", endpoint=favicon_ico, methods=["GET"]),
         Route("/api/v1/health", endpoint=health_api, methods=["GET"]),
         Route("/api/v1/catalog", endpoint=catalog_api, methods=["GET"]),
         Route("/api/v1/scenarios", endpoint=scenarios_api, methods=["GET"]),

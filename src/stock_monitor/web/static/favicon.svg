@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#142547"/>
+      <stop offset="60%" stop-color="#0b1326"/>
+      <stop offset="100%" stop-color="#070c18"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0%" stop-color="#fbbf24" stop-opacity="0.78"/>
+      <stop offset="48%" stop-color="#2563eb" stop-opacity="0.42"/>
+      <stop offset="100%" stop-color="#7dd3fc" stop-opacity="0.9"/>
+    </linearGradient>
+    <linearGradient id="beam" x1="0.1" y1="0.85" x2="0.9" y2="0.15">
+      <stop offset="0%" stop-color="#fbbf24"/>
+      <stop offset="48%" stop-color="#34d399"/>
+      <stop offset="100%" stop-color="#38bdf8"/>
+    </linearGradient>
+    <linearGradient id="bar1" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#34d399" stop-opacity="0.58"/>
+      <stop offset="100%" stop-color="#10b981" stop-opacity="0.12"/>
+    </linearGradient>
+    <linearGradient id="bar2" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.64"/>
+      <stop offset="100%" stop-color="#0284c7" stop-opacity="0.14"/>
+    </linearGradient>
+    <radialGradient id="glowTech" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.55"/>
+      <stop offset="100%" stop-color="#38bdf8" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowDiv" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#f59e0b" stop-opacity="0.5"/>
+      <stop offset="100%" stop-color="#f59e0b" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="goldNode" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#fef08a"/>
+      <stop offset="100%" stop-color="#f59e0b"/>
+    </linearGradient>
+    <linearGradient id="cyanNode" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#e0f2fe"/>
+      <stop offset="45%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#0284c7"/>
+    </linearGradient>
+  </defs>
+  <rect x="0" y="0" width="64" height="64" rx="16" fill="url(#bg)"/>
+  <rect x="1" y="1" width="62" height="62" rx="15" fill="none" stroke="url(#rim)" stroke-width="2"/>
+  <circle cx="48.5" cy="17" r="18" fill="url(#glowTech)"/>
+  <circle cx="15.5" cy="45" r="16" fill="url(#glowDiv)"/>
+  <rect x="24" y="40" width="7" height="15" rx="3" fill="url(#bar1)"/>
+  <rect x="34.5" y="43" width="7" height="12" rx="3" fill="url(#bar2)"/>
+  <rect x="45" y="31" width="7" height="24" rx="3" fill="url(#bar2)"/>
+  <path d="M 15.5 45 L 27.5 29.5 L 36.5 36.5 L 48.5 17" fill="none" stroke="#070c18" stroke-width="9.5" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="0.72"/>
+  <path d="M 15.5 45 L 27.5 29.5 L 36.5 36.5 L 48.5 17" fill="none" stroke="url(#beam)" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="15.5" cy="45" r="8.6" fill="#0b1326"/>
+  <circle cx="15.5" cy="45" r="6.6" fill="url(#goldNode)"/>
+  <circle cx="15.5" cy="45" r="2.2" fill="#fffbeb"/>
+  <circle cx="48.5" cy="17" r="9.2" fill="#0b1326"/>
+  <circle cx="48.5" cy="17" r="7.2" fill="url(#cyanNode)"/>
+  <circle cx="48.5" cy="17" r="2.6" fill="#ffffff"/>
+</svg>

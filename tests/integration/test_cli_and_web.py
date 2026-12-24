@@ -42,11 +42,31 @@ def test_starlette_web_api_cockpit_scenarios_and_dynamic_universe_crud(tmp_path:
         assert 'id="scenario-select"' not in r_html.text
         assert 'id="sync-live-btn"' in r_html.text
         assert 'href="/guide"' in r_html.text
+        assert 'href="/static/favicon.svg"' in r_html.text
+        assert 'href="/favicon.ico"' in r_html.text
+
+        # 1a. Custom favicon assets (SVG, ICO, PNG, Apple Touch Icon) serve cleanly
+        r_ico = client.get("/favicon.ico")
+        assert r_ico.status_code == 200
+        assert "icon" in r_ico.headers.get("content-type", "")
+        assert r_ico.content[:4] == b"\x00\x00\x01\x00"
+
+        r_svg = client.get("/static/favicon.svg")
+        assert r_svg.status_code == 200
+        assert "svg" in r_svg.headers.get("content-type", "")
+        assert "<svg" in r_svg.text
+
+        for png_url in ("/static/favicon-32x32.png", "/static/apple-touch-icon.png"):
+            r_png = client.get(png_url)
+            assert r_png.status_code == 200
+            assert "image/png" in r_png.headers.get("content-type", "")
+            assert r_png.content[:4] == b"\x89PNG"
 
         # 1b. Bilingual Indicator Encyclopedia page & Catalog API
         r_guide = client.get("/guide")
         assert r_guide.status_code == 200
         assert 'id="guide-catalog-root"' in r_guide.text
+        assert 'href="/static/favicon.svg"' in r_guide.text
 
         r_cat_zh = client.get("/api/v1/catalog?lang=zh")
         assert r_cat_zh.status_code == 200
