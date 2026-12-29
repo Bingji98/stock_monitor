@@ -234,36 +234,52 @@ def fetch_qq_kline_chunked(
     market: str = "cn",
     fqt: str = "",
     bars_n: int = 1350,
+    recompute_factors: Any = None,
 ) -> pd.DataFrame:
-    """Fetch up to `bars_n` daily bars from Tencent K-line using backward chunking when `bars_n > 640`."""
+    """Fetch up to `bars_n` daily bars from Tencent K-line using backward chunking and continuous corporate factors."""
+    keep_corp = recompute_factors is not None
+    parse_fn = (
+        (lambda payload, code, fqt=fqt: parse_payload(payload, code, fqt=fqt, keep_corp_cols=True))
+        if keep_corp
+        else parse_payload
+    )
     frames: list[pd.DataFrame] = []
+    seen_dates: set[str] = set()
     first_url = build_qq_kline_url(qq_code, market=market, fqt=fqt, bars_n=min(int(bars_n), 850))
-    df_first = parse_payload(fetch_json(first_url), qq_code, fqt=fqt)
+    df_first = parse_fn(fetch_json(first_url), qq_code, fqt=fqt)
     if not df_first.empty:
         frames.append(df_first)
+        seen_dates.update(df_first["trade_date"].astype(str).str[:10].tolist())
         cur_first = str(df_first["trade_date"].iloc[0])[:10]
-        cur_count = len(df_first)
         for _ in range(3):
-            if int(bars_n) <= 640 or cur_count >= int(bars_n):
+            if int(bars_n) <= 640 or len(seen_dates) >= int(bars_n):
                 break
             first_d = date.fromisoformat(cur_first)
-            rem = int(bars_n) - cur_count
+            rem = int(bars_n) - len(seen_dates)
             chunk_n = min(max(rem + 20, 64), 640)
             end_prev = (first_d - timedelta(days=1)).isoformat()
             start_prev = (first_d - timedelta(days=int(chunk_n * 1.65) + 45)).isoformat()
             c_url = build_qq_kline_url(
                 qq_code, market=market, fqt=fqt, bars_n=chunk_n, start_s=start_prev, end_s=end_prev
             )
-            df_old = parse_payload(fetch_json(c_url), qq_code, fqt=fqt)
+            df_old = parse_fn(fetch_json(c_url), qq_code, fqt=fqt)
             if df_old.empty:
                 break
             new_first = str(df_old["trade_date"].iloc[0])[:10]
             if new_first >= cur_first:
                 break
             frames.append(df_old)
+            seen_dates.update(df_old["trade_date"].astype(str).str[:10].tolist())
             cur_first = new_first
-            cur_count = sum(len(f) for f in frames)
     if not frames:
         return pd.DataFrame()
-    merged = pd.concat(frames, ignore_index=True).drop_duplicates(subset=["trade_date"], keep="last")
-    return merged.sort_values("trade_date").iloc[-int(bars_n) :].reset_index(drop=True)
+    # Concatenate oldest-first so the newest chunk always wins on overlap
+    merged = (
+        pd.concat(list(reversed(frames)), ignore_index=True)
+        .drop_duplicates(subset=["trade_date"], keep="last")
+        .sort_values("trade_date")
+        .reset_index(drop=True)
+    )
+    if keep_corp and {"_div_ps", "_split_step"} <= set(merged.columns):
+        merged = recompute_factors(merged).drop(columns=["_div_ps", "_split_step"])
+    return merged.iloc[-int(bars_n) :].reset_index(drop=True)

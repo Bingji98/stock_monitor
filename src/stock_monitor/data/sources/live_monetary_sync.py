@@ -589,16 +589,15 @@ class LiveMonetarySyncMixin:
         )
 
         is_5y = getattr(self, "lookback_bars", 1350) >= 1200
+        tier_key = "5y" if is_5y else "3y"
         min_cnt = 1150 if is_5y else 750
         min_cut = "2022-01-15" if is_5y else "2023-06-15"
-        need_dr_3y = cnt_by_sid.get("DR007", 0) < min_cnt or min_dt_by_sid.get("DR007", "9999") > min_cut
-        need_ncd_3y = cnt_by_sid.get("NCD_1Y_AAA", 0) < min_cnt or min_dt_by_sid.get("NCD_1Y_AAA", "9999") > min_cut
-        need_hib_3y = cnt_by_sid.get("CNH_HIBOR_1W", 0) < min_cnt or min_dt_by_sid.get("CNH_HIBOR_1W", "9999") > min_cut
 
         ledger_path = Path(store.db_path).parent / "pboc_ops_ledger.json"
         cached_ops: list[dict[str, Any]] = []
         cached_rates: dict[str, float] = {}
         done_urls: set[str] = set()
+        bf_meta: dict[str, dict[str, Any]] = {}
         if ledger_path.exists():
             try:
                 raw_ld = json.loads(ledger_path.read_text(encoding="utf-8"))
@@ -606,24 +605,31 @@ class LiveMonetarySyncMixin:
                     cached_ops = list(raw_ld.get("ops") or [])
                     cached_rates = {str(k): float(v) for k, v in (raw_ld.get("policy_rates") or {}).items()}
                     done_urls = set(raw_ld.get("fetched_urls") or [])
+                    bf_meta = dict(raw_ld.get("backfill_meta") or {})
                 elif isinstance(raw_ld, list):
                     cached_ops = raw_ld
             except Exception:
                 cached_ops = []
+
+        now_ts = time.time()
+        def _need_bf(sid: str) -> bool:
+            if cnt_by_sid.get(sid, 0) >= min_cnt and min_dt_by_sid.get(sid, "9999") <= min_cut:
+                return False
+            meta = bf_meta.get(sid) or {}
+            if meta.get("tier") == tier_key and (now_ts - float(meta.get("ts") or 0.0)) < 86400.0:
+                return False
+            return True
+
+        need_dr_3y = _need_bf("DR007")
+        need_ncd_3y = _need_bf("NCD_1Y_AAA")
+        need_hib_3y = _need_bf("CNH_HIBOR_1W")
         omo_dts = [str(op["trade_date"]) for op in cached_ops if op.get("tool") == "omo"]
         mlf_dts = [str(op["trade_date"]) for op in cached_ops if op.get("tool") == "mlf"]
         or_dts = [str(op["trade_date"]) for op in cached_ops if op.get("tool") == "outright"]
         need_pboc_3y = (
-            not omo_dts
-            or min(omo_dts) > "2023-06-05"
-            or len(omo_dts) < 820
-            or len(done_urls) < 1050
-            or not mlf_dts
-            or min(mlf_dts) > "2023-07-01"
-            or len(mlf_dts) < 38
-            or not or_dts
-            or min(or_dts) > "2024-11-05"
-            or cnt_by_sid.get("PBOC_TOTAL_NET_YI", 0) < 750
+            not omo_dts or min(omo_dts) > "2023-06-05" or len(omo_dts) < 820 or len(done_urls) < 1050
+            or not mlf_dts or min(mlf_dts) > "2023-07-01" or len(mlf_dts) < 38
+            or not or_dts or min(or_dts) > "2024-11-05" or cnt_by_sid.get("PBOC_TOTAL_NET_YI", 0) < 750
         )
 
         ncd_lookback = 50 if (need_ncd_3y or lmt > 20) else max(8, int(lmt * 2) + 4)
@@ -645,13 +651,16 @@ class LiveMonetarySyncMixin:
             hibor_df = f_hib.result()
             fresh_ops, fresh_rates = f_pboc.result()
 
+        for sid, flag in (("DR007", need_dr_3y), ("NCD_1Y_AAA", need_ncd_3y), ("CNH_HIBOR_1W", need_hib_3y)):
+            if flag:
+                bf_meta[sid] = {"tier": tier_key, "ts": now_ts}
         done_urls |= new_fetched_urls
         frames: list[pd.DataFrame] = [df for df in (dr_df, ncd_df, hibor_df) if not df.empty]
         all_ops = _deduplicate_pboc_ops([*cached_ops, *fresh_ops])
         merged_rates = {**cached_rates, **fresh_rates}
-        if all_ops or merged_rates:
+        if all_ops or merged_rates or bf_meta:
             try:
-                ledger_payload = {"ops": all_ops, "policy_rates": merged_rates, "fetched_urls": sorted(done_urls)}
+                ledger_payload = {"ops": all_ops, "policy_rates": merged_rates, "fetched_urls": sorted(done_urls), "backfill_meta": bf_meta}
                 ledger_path.write_text(json.dumps(ledger_payload, ensure_ascii=False), encoding="utf-8")
             except Exception:
                 pass
@@ -665,34 +674,12 @@ class LiveMonetarySyncMixin:
         if len(full_sse_dates) > 0:
             pol_s = build_pboc_policy_rate_series(full_sse_dates, live_observations=merged_rates)
             frames.append(
-                pd.DataFrame(
-                    {
-                        "series_id": "PBOC_POLICY_RATE",
-                        "calendar": "SSE",
-                        "trade_date": pol_s.index.strftime("%Y-%m-%d"),
-                        "value": pol_s.to_numpy(),
-                    }
-                )
+                pd.DataFrame({"series_id": "PBOC_POLICY_RATE", "calendar": "SSE", "trade_date": pol_s.index.strftime("%Y-%m-%d"), "value": pol_s.to_numpy()})
             )
             if all_ops:
                 op_min_ts = pd.Timestamp(min(str(op["trade_date"])[:10] for op in all_ops))
-                pboc_dates = full_sse_dates[full_sse_dates >= op_min_ts]
-                net_df = compute_pboc_daily_net_flows(all_ops, pboc_dates)
-                for col, sid in (
-                    ("omo_net_yi", "PBOC_OMO_NET_YI"),
-                    ("outright_net_yi", "PBOC_OUTRIGHT_NET_YI"),
-                    ("mlf_net_yi", "PBOC_MLF_NET_YI"),
-                    ("total_net_yi", "PBOC_TOTAL_NET_YI"),
-                ):
-                    frames.append(
-                        pd.DataFrame(
-                            {
-                                "series_id": sid,
-                                "calendar": "SSE",
-                                "trade_date": net_df.index.strftime("%Y-%m-%d"),
-                                "value": net_df[col].to_numpy(),
-                            }
-                        )
-                    )
+                net_df = compute_pboc_daily_net_flows(all_ops, full_sse_dates[full_sse_dates >= op_min_ts])
+                for col, sid in (("omo_net_yi", "PBOC_OMO_NET_YI"), ("outright_net_yi", "PBOC_OUTRIGHT_NET_YI"), ("mlf_net_yi", "PBOC_MLF_NET_YI"), ("total_net_yi", "PBOC_TOTAL_NET_YI")):
+                    frames.append(pd.DataFrame({"series_id": sid, "calendar": "SSE", "trade_date": net_df.index.strftime("%Y-%m-%d"), "value": net_df[col].to_numpy()}))
         if frames:
             store.upsert_macro_series(pd.concat(frames, ignore_index=True))

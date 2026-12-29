@@ -39,6 +39,7 @@ from stock_monitor.data.sources.live_breadth_backfill import (
     _BREADTH_SAMPLE_TICKERS,
     _HEADERS,
     _parse_qq_kline_payload,
+    _recompute_corporate_factors,
 )
 from stock_monitor.data.sources.live_calendar_policy import (
     _active_cffex_contracts,
@@ -266,6 +267,7 @@ class LiveMarketSource(
                 market=market,
                 fqt=fqt,
                 bars_n=int(bars_n),
+                recompute_factors=_recompute_corporate_factors if fqt == "" else None,
             )
         except Exception as exc:
             logger.debug("QQ kline fetch failed (%s): %s", qq_code, exc)

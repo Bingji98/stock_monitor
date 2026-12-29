@@ -2,7 +2,7 @@
 
 Synthesizes:
   1. Top Hero All-A & Hard Tech (TMT + STAR 50) turnover pulse metrics (`turnover_summary`).
-  2. Synchronized `1:1` 3-year (`750`-session) time-series history (`turnover_summary["history"]`)
+  2. Synchronized `1:1` 5-year (`1250`-session) time-series history (`turnover_summary["history"]`)
      powering all 4 Top Liquidity Observatory charts:
        - `#all-a-turnover-chart` (All-A Turnover + 5D / 20D / 60D MAs + Tech Slice)
        - `#tech-turnover-chart` (TMT Share + Broad-Tech Share + 20D / 60D MAs)

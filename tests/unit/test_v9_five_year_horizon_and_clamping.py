@@ -370,6 +370,128 @@ def test_v9_live_source_multichunk_qq_kline_and_pboc_5y_schedule() -> None:
     assert len(calls) <= 2
 
 
+def test_v9_review_chunked_qq_preserves_adj_and_split_factors_across_seams() -> None:
+    """HIGH-1: Corporate actions across chunk seams must produce continuous adj_factor/split_factor without resets."""
+    from stock_monitor.data.sources.live_calendar_policy import fetch_qq_kline_chunked
+    from stock_monitor.data.sources.live_breadth_backfill import _parse_qq_kline_payload, _recompute_corporate_factors
+
+    dts = _make_bdays(950, end_str="2026-12-29")
+    # Place a 10-for-10 split (fh_zc: "10送10") on day 200 (old chunk) and a 10-yuan cash div on day 600 (recent chunk)
+    all_rows = []
+    for i, d in enumerate(dts):
+        px = 100.0
+        if i >= 200:
+            px = 50.0
+        corp: dict[str, Any] = {}
+        if i == 200:
+            corp = {"fh_content": "10送10"}
+        elif i == 600:
+            corp = {"fh_content": "10派10.0元"}
+        all_rows.append([d.strftime("%Y-%m-%d"), str(px), str(px), str(px + 1), str(px - 1), "100000", corp, "0", "100000"])
+
+    def _fake_fetch(url: str) -> dict[str, Any]:
+        param = url.split("param=", 1)[1]
+        parts = param.split(",")
+        end_s = parts[3] if len(parts) > 3 else ""
+        if end_s:
+            # Overlap 5 bars intentionally to also verify dedup keeps newest
+            sub = [r for r in all_rows if r[0] <= end_s][-500:]
+        else:
+            sub = all_rows[-500:]
+        return {"code": 0, "data": {"sz002648": {"day": sub}}}
+
+    df = fetch_qq_kline_chunked(
+        _fake_fetch,
+        _parse_qq_kline_payload,
+        "sz002648",
+        bars_n=950,
+        recompute_factors=_recompute_corporate_factors,
+    )
+    assert len(df) == 950
+    assert df["adj_factor"].is_monotonic_increasing
+    assert df["split_factor"].is_monotonic_increasing
+    # No fake seam drop > 1% anywhere across the full 950-bar frame!
+    af_ratio = df["adj_factor"].to_numpy()[1:] / df["adj_factor"].to_numpy()[:-1]
+    assert float(af_ratio.min()) >= 0.999
+    assert float(df["split_factor"].iloc[-1]) == 2.0
+
+
+def test_v9_review_margin_cold_chunk_never_truncates_5y_history(tmp_path: Path) -> None:
+    """HIGH-3: Cold 5Y equity margin sync must size chunks/pages so zero rows are dropped at a 20,000-row ceiling."""
+    from stock_monitor.data.sources.live_margin_sync import LiveMarginSyncMixin
+
+    store = SQLiteStore(tmp_path / "mrg_cap.db")
+    store.init_schema()
+    src = LiveMarketSource(lookback_bars=1350)
+    # 16 cold symbols, each pretending to have 1,450 rows -> total 23,200 rows per 16-symbol query if un-split
+    syms = [f"6000{i:02d}.SH" for i in range(16)]
+    max_syms_in_query = 0
+    seen_pages: list[int] = []
+
+    class _FakeResp:
+        def __init__(self, payload: dict[str, Any]) -> None:
+            self._payload = payload
+
+        def json(self) -> dict[str, Any]:
+            return self._payload
+
+    def _fake_get(_client: Any, url: str, retries: int = 2) -> _FakeResp:
+        nonlocal max_syms_in_query
+        import re
+        m = re.search(r"SCODE%20in%20\(([^)]+)\)", url)
+        n_syms = len(m.group(1).split(",")) if m else 0
+        max_syms_in_query = max(max_syms_in_query, n_syms)
+        pm = re.search(r"pageNumber=(\d+)", url)
+        pg = int(pm.group(1)) if pm else 1
+        seen_pages.append(pg)
+        # Return 1 row on page 1 so total_pages check is exercised cleanly with 55 pages
+        return _FakeResp({"result": {"pages": 55, "data": []}})
+
+    src._get_with_retry = _fake_get  # type: ignore[method-assign]
+    src._ingest_equity_margin(None, store, syms, lmt=1350)  # type: ignore[arg-type]
+    # Either chunk_sz <= 12 OR dynamic page cap >= 55 covers all 23,200 rows without silent truncation
+    assert max_syms_in_query <= 12 or max(seen_pages) >= 55
+
+
+def test_v9_review_monetary_cooldown_prevents_perpetual_5y_backfill(tmp_path: Path) -> None:
+    """MEDIUM-2: Once a 5Y monetary cold backfill is attempted, incremental sync must not perpetually re-download."""
+    store = SQLiteStore(tmp_path / "mon_cd.db")
+    store.init_schema()
+    dts = _make_bdays(300)
+    store.upsert_index_bars(
+        pd.DataFrame(
+            [{"symbol": "000300.SH", "trade_date": d.strftime("%Y-%m-%d"), "open": 4000.0, "high": 4010.0, "low": 3990.0, "close": 4000.0, "amount": 1e11} for d in dts]
+        )
+    )
+    # Seed DR007 starting after 2022-01-15 with <1150 rows (simulating partial upstream archive)
+    store.upsert_macro_series(
+        pd.DataFrame(
+            [{"series_id": "DR007", "calendar": "SSE", "trade_date": d.strftime("%Y-%m-%d"), "value": 1.8} for d in dts]
+        )
+    )
+    src = LiveMarketSource(lookback_bars=1350)
+    dr_full_calls: list[Any] = []
+    ncd_full_calls: list[bool] = []
+    hib_pages_calls: list[int] = []
+
+    src._fetch_dr007_series = lambda _c, full_3y_until=None: (dr_full_calls.append(full_3y_until), pd.DataFrame())[1]  # type: ignore[method-assign]
+    src._fetch_ncd_1y_aaa = lambda _c, _ld, lookback_days=50, full_3y_backfill=False: (ncd_full_calls.append(full_3y_backfill), pd.DataFrame())[1]  # type: ignore[method-assign]
+    src._fetch_cnh_hibor = lambda _c, pages=6: (hib_pages_calls.append(pages), pd.DataFrame())[1]  # type: ignore[method-assign]
+    src._fetch_pboc_omo_operations = lambda *_a, **_k: ([], {})  # type: ignore[method-assign]
+
+    # First run triggers 5Y backfill
+    src._ingest_monetary_and_hibor(None, store, dts[-1].strftime("%Y-%m-%d"), dts, 1350)  # type: ignore[arg-type]
+    assert dr_full_calls[-1] is not None
+    assert ncd_full_calls[-1] is True
+    assert hib_pages_calls[-1] == 10
+
+    # Immediate incremental retry MUST be suppressed by persisted cooldown metadata
+    src._ingest_monetary_and_hibor(None, store, dts[-1].strftime("%Y-%m-%d"), dts, 2)  # type: ignore[arg-type]
+    assert dr_full_calls[-1] is None
+    assert ncd_full_calls[-1] is False
+    assert hib_pages_calls[-1] == 1
+
+
 def test_v9_early_asof_replay_handles_missing_newer_instruments_gracefully(tmp_path: Path) -> None:
     """Selecting an early as_of date where options/ETF-shares/IM do not exist yet must not crash and must return valid JSON."""
     cfg = load_app_config(REPO_ROOT / "config")
@@ -463,6 +585,7 @@ class FakeNode {
   setAttribute(k, v) { this.attrs[k] = String(v); if (k === "class") this.className = String(v); }
   getAttribute(k) { return this.attrs[k] ?? null; }
   addEventListener(ev, fn) { (this.listeners[ev] ||= []).push(fn); }
+  getBoundingClientRect() { return { left: 0, top: 0, width: 640, height: 268 }; }
   querySelectorAll(sel) {
     const out = [];
     const walk = (node) => {
@@ -478,6 +601,8 @@ globalThis.document = {
   createElementNS: (_ns, tag) => new FakeNode(tag),
 };
 globalThis.window = {};
+globalThis.requestAnimationFrame = (cb) => { cb(); return 1; };
+globalThis.cancelAnimationFrame = () => {};
 
 function assertNoNaN(host, label) {
   const walk = (node) => {
@@ -545,26 +670,32 @@ const ts = {
     top5_conc_pct: top5,
     top10_conc_pct: top10,
     bottom50_conc_pct: bot50,
-    pairwise_corr_40d: corr40,
     top5_red_line_pct: 48.0,
+    pairwise_corr: corr40,
+    sse50_share_pct: tier300.map((v) => (v === null ? null : 10.0)),
     csi300_share_pct: tier300,
     csi500_share_pct: tier500,
     csi1000_share_pct: tier1000,
     micro_cap_share_pct: tierMicro,
-    csi50_share_pct: tier300.map((v) => (v === null ? null : 10.0)),
-    star_chinext_bse_share_pct: tier300.map((v) => (v === null ? null : 38.0)),
-    micro_cap_red_line_pct: 48.0,
+    chinext_share_pct: tier300.map((v) => (v === null ? null : 24.0)),
+    star50_share_pct: tier300.map((v) => (v === null ? null : 5.0)),
+    bse50_share_pct: tier300.map((v) => (v === null ? null : 1.5)),
+    micro_red_line_pct: 48.0,
   },
 };
 
 const ctx = { L: I18N.zh, lang: "zh", lookbackWin: 1250, availableDates: dates, selectedAsOf: dates[dates.length - 1], getWinRet: () => 15.2 };
 
-// Hero 1: All-A Turnover (full 1250d) -> must batch bars into O(1) paths (< 20 rects!)
+// Hero 1: All-A Turnover (full 1250d even when Tech starts at idx 700!) -> must keep earliestPrefix & batch bars
 const hAllA = new FakeNode("div");
 renderAllATurnoverChart(hAllA, ts, ctx);
 assertNoNaN(hAllA, "All-A Turnover 5Y");
 const allARects = hAllA.querySelectorAll("rect").length;
 if (allARects > 30) throw new Error(`All-A 5Y should batch >400 bars into path, got ${allARects} rects`);
+const allATexts = getAllText(hAllA).join(" | ");
+if (!allATexts.includes(earliestPrefix)) {
+  throw new Error(`All-A Turnover must NOT clamp to Tech TMT start; expected ${earliestPrefix}, got ${allATexts.slice(0, 200)}`);
+}
 
 // Hero 2: Tech Turnover (partial 550d starting at idx 700) -> clamped to earliest valid date & batched!
 const hTech = new FakeNode("div");
@@ -577,13 +708,23 @@ if (techTexts.includes(earliestPrefix) || !techTexts.includes(partialStartPrefix
 const techRects = hTech.querySelectorAll("rect").length;
 if (techRects > 30) throw new Error(`Tech Turnover 5Y should batch >400 bars into path, got ${techRects} rects`);
 
-// Hero 3: Pareto Concentration (partial) -> clamped to partialStartPrefix
+// Hero 3: Pareto Concentration (partial with REAL pairwise_corr key) -> clamped & all polyline X within [52, 620]
 const hPareto = new FakeNode("div");
 renderParetoConcentrationChart(hPareto, ts, ctx);
 assertNoNaN(hPareto, "Pareto 5Y partial");
 const paretoTexts = getAllText(hPareto).join(" | ");
 if (paretoTexts.includes(earliestPrefix) || !paretoTexts.includes(partialStartPrefix)) {
   throw new Error(`Pareto not clamped to ${partialStartPrefix}; texts=${paretoTexts.slice(0, 200)}`);
+}
+const pPolys = hPareto.querySelectorAll("polyline");
+for (const pl of pPolys) {
+  const pts = (pl.getAttribute("points") || "").trim().split(/\s+/).filter(Boolean);
+  for (const pt of pts) {
+    const x = Number(pt.split(",")[0]);
+    if (x < 51.0 || x > 621.0) {
+      throw new Error(`Pareto polyline point x=${x} rendered out of plot bounds [52..620]`);
+    }
+  }
 }
 
 // Hero 4: Index Tier Share (partial) -> clamped to partialStartPrefix
@@ -663,6 +804,77 @@ renderIndicatorStage(hNetBar, {
 assertNoNaN(hNetBar, "Indicator net_bar 5Y");
 const netBarRects = hNetBar.querySelectorAll("rect").length;
 if (netBarRects > 30) throw new Error(`net_bar 5Y should batch >400 bars into paths, got ${netBarRects} rects`);
+
+// MEDIUM-1: Tech area polygon MUST NOT anchor at sx(0) when tmtSharePct starts later than techYi
+const tsTechOffset = JSON.parse(JSON.stringify(ts));
+tsTechOffset.history.tech_turnover_yi = dates.map((_, i) => (i < 500 ? null : 3200));
+tsTechOffset.history.tmt_share_pct = dates.map((_, i) => (i < 800 ? null : 28.0));
+const hTechArea = new FakeNode("div");
+renderTechTurnoverChart(hTechArea, tsTechOffset, ctx);
+const areaPoly = hTechArea.querySelectorAll("polygon")[0];
+if (areaPoly) {
+  const firstPtX = Number((areaPoly.getAttribute("points") || "").trim().split(/\s+/)[0].split(",")[0]);
+  if (firstPtX < 120) {
+    throw new Error(`Tech area polygon started at x=${firstPtX} across leading null tmtSharePct slots`);
+  }
+}
+
+// MEDIUM-3: window_slice.js strict isFiniteVal & batched bar overlay
+const ws = await import("./src/stock_monitor/web/static/js/charts/window_slice.js");
+for (const bad of ["", "   ", false, true, [], {}, null, undefined, NaN, Infinity]) {
+  if (ws.isFiniteVal(bad)) throw new Error(`isFiniteVal should reject ${JSON.stringify(bad)}`);
+}
+const tmpLayer = new FakeNode("g");
+ws.appendBars(tmpLayer, (tag, attrs) => { const n = new FakeNode(tag); Object.entries(attrs).forEach(([k, v]) => n.setAttribute(k, v)); return n; }, [
+  { cx: 10, y0: 100, y1: 50, color: "#38bdf8" },
+  { cx: 12, y0: 100, y1: 40, color: "#38bdf8", stroke: "#38bdf8", dash: "2,2" },
+], 1.2, true);
+if (tmpLayer.querySelectorAll("rect").length !== 1) {
+  throw new Error("appendBars in batched mode must preserve stroke/dash overlay <rect> for projected bar");
+}
+const gappedStr = ws.buildFinitePathStr
+  ? ws.buildFinitePathStr([10, 10, null, null, 20, 20], (i) => i * 10, (v) => v)
+  : "";
+if (!gappedStr.includes("M40.0,20.0")) {
+  throw new Error("window_slice.js must export buildFinitePathStr breaking subpaths across interior nulls");
+}
+
+// HIGH-5: Hovering across interior nulls / boundary in turnover_chart must never produce "N/A%" or fake ±3000 jumps
+const tsGap = JSON.parse(JSON.stringify(ts));
+tsGap.is_intraday_projected = false;
+const gapDates = dates.slice(-30);
+tsGap.history = {
+  dates: gapDates,
+  all_a_turnover_tn: gapDates.map((_, i) => (i === 10 ? null : 1.2)),
+  all_a_ma5_tn: gapDates.map(() => 1.2),
+  all_a_ma20_tn: gapDates.map(() => 1.2),
+  all_a_ma60_tn: gapDates.map(() => 1.2),
+  tech_turnover_yi: gapDates.map((_, i) => (i === 10 ? null : 3000)),
+  tech_ma20_yi: gapDates.map(() => 3000),
+  tech_ma60_yi: gapDates.map(() => 3000),
+  tmt_share_pct: gapDates.map((_, i) => (i === 10 || i === 11 ? null : 25.0)),
+  tmt_share_ma20_pct: gapDates.map(() => 25.0),
+  tmt_share_ma60_pct: gapDates.map(() => 25.0),
+  star50_turnover_yi: gapDates.map(() => 600),
+  tmt_red_line_pct: 38.5,
+  tmt_ice_line_pct: 17.5,
+};
+const gapCtx = { L: I18N.zh, lang: "zh", lookbackWin: 30, availableDates: gapDates, selectedAsOf: gapDates[29] };
+const hGap = new FakeNode("div");
+renderTechTurnoverChart(hGap, tsGap, gapCtx);
+const gapSvg = hGap.querySelectorAll("svg")[0];
+if (gapSvg) {
+  // Dispatch mousemove over index 11 (boundary after null) at top pane (tmt_sh=null) and bottom pane (techYi=3000 after null)
+  const x11 = 56 + (11 / 29) * (640 - 76);
+  gapSvg.getBoundingClientRect = () => ({ left: 0, top: 0, width: 640, height: 268 });
+  for (const yPos of [60, 210]) {
+    (gapSvg.listeners.mousemove || []).forEach((fn) => fn({ clientX: x11, clientY: yPos, stopPropagation() {}, preventDefault() {} }));
+  }
+  const tipText = hGap.textContent || "";
+  if (tipText.includes("N/A%") || tipText.includes("+3000") || tipText.includes("0.00x")) {
+    throw new Error(`turnover_chart tooltip leaked invalid null math: ${tipText.slice(0, 250)}`);
+  }
+}
 
 console.log("ALL_V9_NODE_CHECKS_PASSED");
 """

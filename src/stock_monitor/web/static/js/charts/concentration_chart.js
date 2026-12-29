@@ -214,7 +214,7 @@ export function renderParetoConcentrationChart(host, turnoverSummary, ctx, opts 
     { key: "mid10_50", label: L.concLegMid10_50 || (isEn ? "10%–50% Mid (~2080)" : "10%-50%中坚(~2080只)"), color: "#fb7185", dash: "4,3", width: "1.95", values: midValues },
     { key: "bot50", label: L.concLegBot50 || (isEn ? "Bottom 50% (~2600)" : "后50%长尾(~2600只)"), color: "#10b981", dash: "none", width: "1.9", values: rawBot50 },
   ];
-  const corrValues = sliceNullable(hist.pairwise_corr, cut, n);
+  let corrValues = sliceNullable(hist.pairwise_corr, cut, n);
   const corrTrace = {
     key: "corr",
     label: L.concLegCorr || (isEn ? "40D Corr ρ" : "40D个股相关性ρ"),
@@ -235,7 +235,8 @@ export function renderParetoConcentrationChart(host, turnoverSummary, ctx, opts 
     dates = dates.slice(pLead);
     allATn = allATn.slice(pLead);
     topTraces.forEach((t) => { t.values = t.values.slice(pLead); });
-    corrTrace.values = corrValues.slice(pLead);
+    corrValues = corrValues.slice(pLead);
+    corrTrace.values = corrValues;
     n = dates.length;
   }
 

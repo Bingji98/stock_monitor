@@ -15,7 +15,7 @@ import { renderHeroPanel } from "./hero_panel.js";
 import { I18N, WINDOW_VALUES } from "./i18n.js";
 import { applyDocumentLang, bindLangSwitcher, getLang } from "./lang.js";
 
-const DEFAULT_EXPECTED_SCHEMA_VERSION = 18;
+const DEFAULT_EXPECTED_SCHEMA_VERSION = 19;
 
 let currentPayload = null;
 let availableDates = [];

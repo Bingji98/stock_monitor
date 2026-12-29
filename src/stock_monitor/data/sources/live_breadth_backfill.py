@@ -202,7 +202,7 @@ def _parse_qq_kline_payload(
 
 
 class LiveBreadthBackfillMixin:
-    """Mixin providing live 5,200-stock cross-section and 850-day full-market hfq breadth backfill."""
+    """Mixin providing live 5,200-stock cross-section and 1350-day full-market hfq breadth backfill."""
 
     def _fetch_all_a_realtime_snapshot(self, client: httpx.Client) -> pd.DataFrame:
         """Fetch live real-time snapshot across all ~5,400+ active SH/SZ/BJ A-shares via batch quote requests."""
@@ -353,7 +353,7 @@ class LiveBreadthBackfillMixin:
         max_workers: int = 24,
         _fetch_fn: Any = None,
     ) -> dict[str, Any]:
-        """Fetch 2-chunk `hfq` daily bars across all ~5,200 active A-shares and compute exact daily Top-5% concentration & breadth."""
+        """Fetch multi-chunk `hfq` daily bars across all ~5,200 active A-shares and compute exact daily Top-5% concentration & breadth."""
         existing_mb = store.read_market_breadth()
         if not existing_mb.empty:
             target_dates = existing_mb.index.strftime("%Y-%m-%d").tolist()

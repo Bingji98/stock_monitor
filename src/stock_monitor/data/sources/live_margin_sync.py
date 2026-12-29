@@ -5,6 +5,7 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 import logging
+import math
 from typing import Any, Sequence
 
 import httpx
@@ -460,7 +461,7 @@ class LiveMarginSyncMixin:
         store: SQLiteStore,
         symbols: Sequence[str],
         *,
-        lmt: int = 850,
+        lmt: int = 1350,
     ) -> None:
         """Batch-sync EastMoney official per-stock margin records (`RPTA_WEB_RZRQ_GGMX`, excluding short-selling noise)."""
         code_to_sym: dict[str, str] = {}
@@ -485,16 +486,18 @@ class LiveMarginSyncMixin:
 
         today_d = datetime.now(_CST).date()
         cold_days = max(1350, int(self.lookback_bars * 1.55))
-        work_jobs: list[tuple[list[str], str]] = []
-        for grp, c_days, chunk_sz in ((warm_codes, inc_days, 24), (cold_codes, cold_days, 16)):
+        work_jobs: list[tuple[list[str], str, int]] = []
+        for grp, c_days, chunk_sz in ((warm_codes, inc_days, 24), (cold_codes, cold_days, 10)):
             if grp:
                 cut_s = (today_d - timedelta(days=c_days)).isoformat()
                 for i in range(0, len(grp), chunk_sz):
-                    work_jobs.append((grp[i : i + chunk_sz], cut_s))
+                    sub_grp = grp[i : i + chunk_sz]
+                    est_pages = max(40, math.ceil(len(sub_grp) * c_days * 0.72 / 500) + 2)
+                    work_jobs.append((sub_grp, cut_s, est_pages))
         out_rows: list[dict[str, Any]] = []
 
-        def _fetch_chunk(job: tuple[list[str], str]) -> list[dict[str, Any]]:
-            code_chunk, cutoff_dt = job
+        def _fetch_chunk(job: tuple[list[str], str, int]) -> list[dict[str, Any]]:
+            code_chunk, cutoff_dt, max_pages = job
             in_str = ",".join(f'"{c}"' for c in code_chunk)
             base_url = (
                 "https://datacenter-web.eastmoney.com/api/data/v1/get?"
@@ -508,7 +511,7 @@ class LiveMarginSyncMixin:
                 res1 = r1.get("result") or {}
                 b1 = res1.get("data") or []
                 chunk_data.extend(b1)
-                total_pages = min(int(res1.get("pages") or 1), 40)
+                total_pages = min(int(res1.get("pages") or 1), max_pages)
                 if total_pages > 1:
                     for pn in range(2, total_pages + 1):
                         rp = self._get_with_retry(client, f"{base_url}&pageNumber={pn}", retries=2).json()
