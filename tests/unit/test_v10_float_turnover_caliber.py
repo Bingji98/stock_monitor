@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from stock_monitor.catalog import INDICATORS_BY_ID, build_template_params
@@ -29,14 +30,25 @@ def test_v12_thresholds_calibrated_to_ltsz_and_api_field_preserved() -> None:
 
     # Dynamic chart_spec reference lines MUST follow config/indicators.yaml single source of truth
     ax_default = get_indicator_axis_spec("M1.06", cfg)
-    ref_vals = sorted(r.value for r in ax_default.ref_lines)
-    assert ref_vals == [1.0, 2.8]
+    assert [(r.value, r.label_zh, r.label_en) for r in ax_default.ref_lines] == [
+        (1.0, "1%地量", "1% Dry"),
+        (2.8, "2.8%高换手", "2.8% Hot"),
+    ]
 
     class _CustomCfg:
         thresholds = {"broad": {"turnover_ice": 1.15, "turnover_overheat": 2.65}}
 
     ax_custom = get_indicator_axis_spec("M1.06", _CustomCfg())
-    assert sorted(r.value for r in ax_custom.ref_lines) == [1.15, 2.65]
+    assert [(r.value, r.label_zh, r.label_en) for r in ax_custom.ref_lines] == [
+        (1.15, "1.15%地量", "1.15% Dry"),
+        (2.65, "2.65%高换手", "2.65% Hot"),
+    ]
+
+    class _BadBroadCfg:
+        thresholds = {"broad": None}
+
+    assert [r.value for r in get_indicator_axis_spec("M1.06", _BadBroadCfg()).ref_lines] == [1.0, 2.8]
+    assert [r.value for r in get_indicator_axis_spec("M1.06").ref_lines] == [1.0, 2.8]
 
     schema_src = (REPO_ROOT / "src/stock_monitor/data/sqlite_store.py").read_text(encoding="utf-8")
     assert "free_float_turnover_pct" in schema_src
@@ -49,6 +61,9 @@ def test_v12_catalog_m106_m109_m112_use_total_float_turnover_without_overlap() -
     assert m06_zh["name"] == "全A总流通市值换手率 & Amihud非流动性冲击"
     assert m06_en["name"] == "All-A Total Float Turnover Rate & Amihud Illiquidity"
     assert "LTSZ" in m06_zh["data_source"] and "p[44]" in m06_zh["data_source"]
+    assert "LTSZ" in m06_en["data_source"] and "p[44]" in m06_en["data_source"]
+    assert "券商狭义自由流通换手率" in m06_zh["meaning"] and "大股东长期锁仓" in m06_zh["meaning"] and "0.5" in m06_zh["meaning"]
+    assert "broker narrow free-float turnover" in m06_en["meaning"].lower() and ">5%" in m06_en["meaning"] and "0.5" in m06_en["meaning"]
     assert "≤ 1.0%" in m06_zh["signals"]["bullish"] and "1.4%~2.3%" in m06_zh["signals"]["bullish"]
     assert "≥ 2.8%" in m06_zh["signals"]["bearish"]
     assert "≤ 1.0%" in m06_en["signals"]["bullish"] and "1.4%–2.3%" in m06_en["signals"]["bullish"]
@@ -60,8 +75,11 @@ def test_v12_catalog_m106_m109_m112_use_total_float_turnover_without_overlap() -
         zh_blob = str(zh_item).replace("券商狭义自由流通换手率", "")
         en_blob = str(en_item).lower().replace("broker narrow free-float turnover", "")
         assert "自由流通换手" not in zh_blob, f"{iid} ZH still contains 自由流通换手"
+        assert "自由流通市值换手" not in zh_blob, f"{iid} ZH still contains 自由流通市值换手"
         assert "free-float turnover" not in en_blob, f"{iid} EN still contains free-float turnover"
         assert "FreeFloat_Turnover" not in str(en_item)
+        assert re.search(r"(?<!总)流通市值换手", zh_blob) is None, f"{iid} ZH has unprefixed 流通市值换手"
+        assert re.search(r"(?<!total )float turnover", en_blob) is None, f"{iid} EN has unprefixed float turnover"
         assert "总流通市值换手率" in zh_blob
         assert "total float turnover" in en_blob
 
@@ -89,7 +107,7 @@ def test_v12_broad_market_m106_name_and_interpretations_use_total_float_turnover
         card = evaluate_broad_market_module(MarketDataProvider(store=store, universe=uni), cfg)
         return next(r for r in card.readings if r.indicator_id == "M1.06")
 
-    r_ice = _eval_at_turnover(0.95)
+    r_ice = _eval_at_turnover(1.0)
     assert r_ice.signal == SignalState.BULLISH_ENTRY
     assert "total float turnover" in r_ice.interpretation.lower()
 
@@ -98,7 +116,7 @@ def test_v12_broad_market_m106_name_and_interpretations_use_total_float_turnover
     assert r_mid.signal == SignalState.NEUTRAL_HOLD
     assert "total float turnover" in r_mid.interpretation.lower()
 
-    r_hot = _eval_at_turnover(2.85)
+    r_hot = _eval_at_turnover(2.8)
     assert r_hot.signal == SignalState.WARNING
     assert "total float turnover" in r_hot.interpretation.lower()
 

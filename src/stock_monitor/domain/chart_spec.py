@@ -188,8 +188,9 @@ def get_indicator_axis_spec(indicator_id: str, cfg_or_unit: Any = "", *, cfg: An
             RefLineSpec(hot, f"{hot:g}%过热", f"{hot:g}% Overheat", "bear"),
         ))
     if indicator_id == "M1.06":
-        ice = float(th.get("broad", {}).get("turnover_ice", 1.0))
-        hot = float(th.get("broad", {}).get("turnover_overheat", 2.8))
+        broad = th.get("broad") if isinstance(th.get("broad"), dict) else {}
+        ice = float(broad.get("turnover_ice", 1.0))
+        hot = float(broad.get("turnover_overheat", 2.8))
         return AxisSpec(base.mode, base.unit, base.min_span, base.pivot, base.hard_min, base.hard_max, (
             RefLineSpec(ice, f"{ice:g}%地量", f"{ice:g}% Dry", "bull"),
             RefLineSpec(hot, f"{hot:g}%高换手", f"{hot:g}% Hot", "warn"),
