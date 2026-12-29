@@ -240,7 +240,7 @@ def evaluate_broad_market_module(
         cfg=cfg,
     )
 
-    # M1.06: Free-Float Turnover % (with U-curve intraday full-day projection) & Amihud Illiquidity Fragility
+    # M1.06: Float Turnover % (with U-curve intraday full-day projection) & Amihud Illiquidity Fragility
     turn_s = mb["free_float_turnover_pct"].astype(float).copy() if not mb.empty else pd.Series(dtype=float)
     if now_cst is not None and not turn_s.dropna().empty and pd.notna(turn_s.iloc[-1]):
         last_dt_iso = pd.Timestamp(turn_s.index[-1]).strftime("%Y-%m-%d")
@@ -256,16 +256,16 @@ def evaluate_broad_market_module(
         liq_txt = f"Amihud illiquidity spiked to {illiq_pct:.0f}th pct; thin order-book flash-crash fragility!"
     elif cur_turn <= th["turnover_ice"]:
         liq_sig = SignalState.BULLISH_ENTRY
-        liq_txt = f"Free-float turnover at dry-volume floor ({cur_turn:.2f}%); seller exhaustion zone."
+        liq_txt = f"Float turnover at dry-volume floor ({cur_turn:.2f}%); seller exhaustion zone."
     elif cur_turn >= th["turnover_overheat"]:
         liq_sig = SignalState.WARNING
-        liq_txt = f"Free-float turnover elevated at {cur_turn:.2f}%; high churn distribution risk."
+        liq_txt = f"Float turnover elevated at {cur_turn:.2f}%; high churn distribution risk."
     else:
         liq_sig = SignalState.NEUTRAL_HOLD
-        liq_txt = f"Free-float turnover {cur_turn:.2f}% with normal order-book depth (ILLIQ {illiq_pct:.0f}th pct)."
+        liq_txt = f"Float turnover {cur_turn:.2f}% with normal order-book depth (ILLIQ {illiq_pct:.0f}th pct)."
     r_liq = build_indicator_reading(
         indicator_id="M1.06",
-        name="All-A Free-Float Turnover & Amihud Illiquidity",
+        name="All-A Float Turnover & Amihud Illiquidity",
         module="broad_market",
         series=turn_s,
         unit="%",
@@ -390,7 +390,7 @@ def evaluate_broad_market_module(
         cfg=cfg,
     )
 
-    # M1.09: Huatai Kernel Bull-Bear Ratio (20D Realized Vol / 20D Mean Free-Float Turnover)
+    # M1.09: Huatai Kernel Bull-Bear Ratio (20D Realized Vol / 20D Mean Float Turnover)
     rvol_win = int(cfg.windows.get("realized_vol_window", 20))
     if not all_a.empty and not turn_s.empty:
         bb_ratio_s = compute_bull_bear_vol_turnover_ratio(

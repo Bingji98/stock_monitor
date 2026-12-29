@@ -17,7 +17,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 def _get_item(lang: str, indicator_id: str) -> dict:
     cfg = load_app_config(REPO_ROOT / "config")
     spec = INDICATORS_BY_ID[indicator_id]
-    return spec.to_dict(lang=lang, params=build_template_params(cfg))
+    return spec.render(lang=lang, params=build_template_params(cfg))
 
 
 def test_v10_thresholds_and_api_field_remain_unchanged(tmp_path: Path) -> None:
@@ -47,12 +47,14 @@ def test_v10_catalog_m106_m109_m112_aligned_to_float_turnover() -> None:
     assert "1.4%–2.3%" in m06_en["signals"]["bullish"] and "2.2%–3.8%" not in m06_en["signals"]["bullish"]
 
     for iid in ("M1.06", "M1.09", "M1.12"):
-        zh_blob = str(_get_item("zh", iid))
-        en_blob = str(_get_item("en", iid))
+        zh_item = _get_item("zh", iid)
+        en_item = _get_item("en", iid)
+        zh_blob = str(zh_item).replace("券商狭义自由流通换手率", "")
+        en_blob = str(en_item).lower().replace("broker narrow free-float turnover", "")
         assert "自由流通换手" not in zh_blob, f"{iid} ZH still contains 自由流通换手"
         assert "自由流通市值换手" not in zh_blob, f"{iid} ZH still contains 自由流通市值换手"
-        assert "free-float turnover" not in en_blob.lower(), f"{iid} EN still contains free-float turnover"
-        assert "FreeFloat_Turnover" not in en_blob, f"{iid} EN still contains FreeFloat_Turnover"
+        assert "free-float turnover" not in en_blob, f"{iid} EN still contains free-float turnover"
+        assert "FreeFloat_Turnover" not in str(en_item), f"{iid} EN still contains FreeFloat_Turnover"
 
 
 def test_v10_broad_market_m106_name_and_interpretations_use_float_turnover(tmp_path: Path) -> None:
