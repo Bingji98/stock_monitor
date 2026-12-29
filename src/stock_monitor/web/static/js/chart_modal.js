@@ -159,6 +159,7 @@ export function openChartModal(opts) {
     docHref = "",
     initialWin = 30,
     showWindowSelector = true,
+    supportsBrushZoom = true,
     L = {},
     onClose = null,
     renderBody,
@@ -175,7 +176,7 @@ export function openChartModal(opts) {
     const baseSub = typeof getSubtitle === "function" ? getSubtitle(modalWin) : (subtitle || "");
     if (zoomRange && zoomRange.startDate && zoomRange.endDate) {
       refs.subEl.textContent = `${zoomRange.startDate} ~ ${zoomRange.endDate}${baseSub ? ` · ${baseSub}` : ""}`;
-    } else if (L.zoomBrushHint) {
+    } else if (supportsBrushZoom && L.zoomBrushHint) {
       refs.subEl.textContent = baseSub ? `${baseSub} · ${L.zoomBrushHint}` : L.zoomBrushHint;
     } else {
       refs.subEl.textContent = baseSub;

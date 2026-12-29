@@ -485,6 +485,7 @@ function bindTopChartZoomHandlers() {
       btnId: "zoom-rrg-btn",
       hostId: "rrg-chart",
       docHref: "/guide#M6.A",
+      supportsBrushZoom: false,
       getTitle: (L) => L.hdrRrg,
       getSub: (L, w) => L.subRrgFmt(w),
       render: (stage, snap, ctx, modalDims, modalState) => renderRRGChart(stage, snap.sector_rankings || [], ctx, { expanded: true, modalDims, modalState }),
@@ -510,6 +511,7 @@ function bindTopChartZoomHandlers() {
         docHref: sp.docHref,
         initialWin: lookbackWin,
         showWindowSelector: true,
+        supportsBrushZoom: sp.supportsBrushZoom !== false,
         L,
         onClose() {
           if (currentPayload) renderAll();

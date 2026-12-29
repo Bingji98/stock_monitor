@@ -308,11 +308,14 @@ export function renderIndicatorStage(stageHost, reading, ctx, opts = {}) {
   const readoutItems = buildCurveReadoutItems(reading, traces, effWin, L);
   const readoutByKey = new Map(readoutItems.map((it) => [it.key, it]));
 
-  const traceCoords = visibleTraces.map((tr) => {
+  const legacyNetBar = !hasMultiBarGroup(traces) && (reading.extra || {}).chart_style === "net_bar";
+  const traceCoords = visibleTraces.map((tr, tIdx) => {
     const gu = normAxisUnit(tr.unit);
     const axisRole = gu === primaryGroupUnit ? "left" : (gu === rightGroupUnit ? "right" : "extra");
     const mapY = syForGroup(gu);
     const renderedColor = visibleTraces.length === 1 && !activeSet ? signalColor(reading.signal) : tr.color;
+    const explicitRender = tr.rawSource && tr.rawSource.render_as;
+    const drawAsBar = explicitRender === "net_bar" || (!explicitRender && legacyNetBar && tIdx === 0 && axisRole === "left");
     const pts = [];
     const yAtIdx = new Array(count).fill(null);
     tr.values.forEach((v, idx) => {
@@ -328,6 +331,7 @@ export function renderIndicatorStage(stageHost, reading, ctx, opts = {}) {
       renderedColor,
       useRight: axisRole === "right",
       useExtra: axisRole === "extra",
+      drawAsBar,
       pts,
       ptsStr,
       yAtIdx,
@@ -425,16 +429,13 @@ export function renderIndicatorStage(stageHost, reading, ctx, opts = {}) {
         });
       }
 
-      const legacyNetBar = !hasMultiBarGroup(traces) && (reading.extra || {}).chart_style === "net_bar";
       const zeroLineY = leftAxis.pivot !== null && leftAxis.pivot >= leftAxis.min && leftAxis.pivot <= leftAxis.max
         ? syLeft(leftAxis.pivot)
         : syLeft(0);
 
       traceCoords.forEach((tc, tIdx) => {
-        const { renderedColor: col, useRight, useExtra, pts, ptsStr } = tc;
+        const { renderedColor: col, useRight, useExtra, drawAsBar, pts, ptsStr } = tc;
         if (pts.length < 2) return;
-        const explicitRender = tc.tr.rawSource && tc.tr.rawSource.render_as;
-        const drawAsBar = explicitRender === "net_bar" || (!explicitRender && legacyNetBar && tIdx === 0 && !useRight && !useExtra);
         if (drawAsBar) {
           const axMap = axisByGroup.get(normAxisUnit(tc.tr.unit)) || leftAxis;
           const mapY = syForGroup(normAxisUnit(tc.tr.unit));
@@ -543,7 +544,7 @@ export function renderIndicatorStage(stageHost, reading, ctx, opts = {}) {
         }
       });
       const focusTc = traceCoords[focusIdx];
-      if (focusTc && focusTc.pts.length >= 2) {
+      if (focusTc && focusTc.polyEl && !focusTc.drawAsBar && focusTc.pts.length >= 2) {
         activePath.setAttribute("points", focusTc.ptsStr);
         activePath.setAttribute("stroke", focusTc.renderedColor);
         activePath.setAttribute("stroke-width", expanded ? "3.0" : "2.3");

@@ -54,7 +54,17 @@ def compute_broad_etf_net_flow_series(
         return out
     d_sh = sh_piv.diff()
     rel_chg = d_sh.abs() / sh_piv.shift(1).replace(0.0, np.nan)
-    valid_delta = d_sh.notna() & px_piv.notna() & (px_piv > 0.0) & (rel_chg < split_guard_ratio)
+    px_prev = px_piv.shift(1).replace(0.0, np.nan)
+    px_next = px_piv.shift(-1)
+    px_ret_curr = (px_piv / px_prev) - 1.0
+    px_ret_next = (px_next / px_piv.replace(0.0, np.nan)) - 1.0
+    # True ETF unit splits/consolidations combine >=25% share jumps with an inverse raw-price jump
+    # (>=22%, beyond normal A-share daily limits) on session t or t+1; genuine creation surges do not.
+    is_split = (rel_chg >= split_guard_ratio) & (
+        ((d_sh < 0) & ((px_ret_curr >= 0.22) | (px_ret_next >= 0.22)))
+        | ((d_sh > 0) & ((px_ret_curr <= -0.22) | (px_ret_next <= -0.22)))
+    )
+    valid_delta = d_sh.notna() & px_piv.notna() & (px_piv > 0.0) & (~is_split)
     flow_yi = ((d_sh.where(valid_delta, 0.0) * px_piv).sum(axis=1)) / 1e8
     flow_clean = flow_yi[valid_delta.any(axis=1)]
     ov = idx_dates.intersection(flow_clean.index)

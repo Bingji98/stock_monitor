@@ -215,7 +215,10 @@ class LiveMarketSource(
         last_exc: Exception | None = None
         for attempt in range(retries):
             try:
-                resp = client.get(url)
+                if "query.sse.com.cn" in url:
+                    resp = client.get(url, headers={"Referer": "https://www.sse.com.cn/"})
+                else:
+                    resp = client.get(url)
                 status = getattr(resp, "status_code", 200)
                 if isinstance(status, int) and (status >= 500 or status == 429):
                     raise RuntimeError(f"HTTP {status} from {url}")

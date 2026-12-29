@@ -99,6 +99,30 @@ def test_v13_sse_etf_backfill_replaces_dead_eastmoney_report(
     assert "pageSize=72" in macro_src
 
 
+def test_v13_etf_flow_split_guard_preserves_rescue_surges_and_masks_consolidations() -> None:
+    """Inverse-price split guard must preserve genuine >=25% creation surges while masking 2-for-1 unit consolidations."""
+    from stock_monitor.data.sources.live_etf_backfill import compute_broad_etf_net_flow_series
+
+    df = pd.DataFrame(
+        [
+            # Genuine Feb 2024 rescue creation surge (+132.8% shares, -6.1% normal close move) -> MUST be preserved!
+            {"symbol": "512100.SH", "trade_date": "2024-02-02", "shares": 3_000_000_000.0, "close": 1.849},
+            {"symbol": "512100.SH", "trade_date": "2024-02-05", "shares": 6_984_000_000.0, "close": 1.737},
+            {"symbol": "512100.SH", "trade_date": "2024-02-06", "shares": 7_100_000_000.0, "close": 1.855},
+            # True 2-for-1 unit consolidation (-48.8% shares on t, +100.9% close jump on t+1) -> MUST be masked!
+            {"symbol": "510310.SH", "trade_date": "2024-09-19", "shares": 120_000_000_000.0, "close": 1.597},
+            {"symbol": "510310.SH", "trade_date": "2024-09-20", "shares": 61_440_000_000.0, "close": 1.599},
+            {"symbol": "510310.SH", "trade_date": "2024-09-23", "shares": 61_440_000_000.0, "close": 3.213},
+        ]
+    )
+    idx = pd.Index(["2024-02-02", "2024-02-05", "2024-02-06", "2024-09-19", "2024-09-20", "2024-09-23"])
+    flow = compute_broad_etf_net_flow_series(df, idx)
+    # 2024-02-05 rescue surge preserved (~ +69.2 yi)
+    assert pd.notna(flow.loc["2024-02-05"]) and float(flow.loc["2024-02-05"]) > 60.0
+    # 2024-09-20 2-for-1 consolidation masked (NaN, NOT -936 yi!)
+    assert pd.isna(flow.loc["2024-09-20"])
+
+
 def test_v13_incremental_margin_sync_backfills_null_etf_flow() -> None:
     """live_margin_sync must not overwrite freshly computed broad_etf_net_flow_yi with stale NULLs on incremental sync."""
     src = (REPO_ROOT / "src/stock_monitor/data/sources/live_margin_sync.py").read_text(encoding="utf-8")
@@ -255,12 +279,12 @@ FakeEl.prototype.appendChild = function (c) {{
   return origAppend.call(this, c);
 }};
 globalThis.window = {{ innerWidth: 1440, innerHeight: 900, addEventListener: () => {{}} }};
-globalThis.requestAnimationFrame = (fn) => {{ fn(); return 1; }};
+globalThis.requestAnimationFrame = (fn) => {{ fn(); return 0; }};
 globalThis.cancelAnimationFrame = () => {{}};
 
 const {{ renderIndicatorStage, openIndicatorZoomModal }} = await import("{js_dir.as_uri()}/charts/indicator_chart.js");
 const dates = Array.from({{ length: 40 }}, (_, i) => `2026-10-${{String(i + 1).padStart(2, "0")}}`);
-const mkArr = (base) => dates.map((_, i) => base + (i % 5 - 2) * 100);
+const mkArr = (base) => dates.map((_, i) => (i === 25 ? 1400 : base + (i % 5 - 2) * 100));
 const reading = {{
   indicator_id: "M1.15",
   name: "PBOC Open Market Net Liquidity",
@@ -275,7 +299,7 @@ const reading = {{
     axis_spec: {{ mode: "zero_centered", unit: "100M", min_span: 1500, pivot: 0, ref_lines: [] }},
     series_list: [
       {{ key: "total_net", label: "Total Net", unit: "100M", color: "#38bdf8", values: mkArr(100), render_as: "net_bar" }},
-      {{ key: "roll20_net", label: "20D Cum", unit: "Tn", color: "#f59e0b", values: dates.map((_, i) => 0.1 + i * 0.01), render_as: "line" }},
+      {{ key: "roll20_net", label: "20D Cum", unit: "Tn", color: "#f59e0b", values: dates.map((_, i) => (i === 25 ? -0.35 : 0.1 + i * 0.01)), render_as: "line", axis_spec: {{ mode: "zero_centered", unit: "Tn", min_span: 0.35, pivot: 0, ref_lines: [] }} }},
       {{ key: "omo_net", label: "OMO Net", unit: "100M", color: "#10b981", values: mkArr(50), render_as: "net_bar" }},
       {{ key: "outright_net", label: "Outright", unit: "100M", color: "#a78bfa", values: mkArr(20), render_as: "net_bar" }},
       {{ key: "mlf_net", label: "MLF Net", unit: "100M", color: "#fb7185", values: mkArr(10), render_as: "net_bar" }},
@@ -288,6 +312,19 @@ const host = new FakeEl("div");
 renderIndicatorStage(host, reading, ctx, {{ expanded: false }});
 assert.equal(host.findAll((e) => e.attrs && e.attrs.class === "net-flow-bar").length, 30);
 assert.equal(host.findAll((e) => e.attrs && e.attrs.class === "series-curve").length, 1);
+
+// Hovering right over the positive bar at sliced idx 15 (orig idx 25: total_net=+1400 top, roll20_net=-0.35 bottom)
+// MUST keep activePath hidden; hovering bottom MUST highlight the line!
+const compactSvg = host.findAll((e) => e.tagName === "SVG")[0];
+const activePolys = compactSvg.findAll((e) => e.tagName === "POLYLINE" && e.attrs && e.attrs["stroke-width"] === "3.8");
+assert.equal(activePolys.length, 1);
+const hiBar = host.findAll((e) => e.attrs && e.attrs.class === "net-flow-bar")[15];
+const barXClient = ((Number(hiBar.attrs.x) + Number(hiBar.attrs.width) / 2) / 380) * 1200;
+const barYClient = (Number(hiBar.attrs.y) / 96) * 600;
+(compactSvg.listeners.mousemove || []).forEach((fn) => fn({{ clientX: barXClient, clientY: barYClient }}));
+assert.equal(activePolys[0].style.display, "none", "Hovering net_bar must NEVER reveal activePath polyline!");
+(compactSvg.listeners.mousemove || []).forEach((fn) => fn({{ clientX: barXClient, clientY: 560 }}));
+assert.equal(activePolys[0].style.display, "", "Hovering roll20_net line SHOULD reveal activePath highlight!");
 
 const omoPill = host.findAll((e) => e.tagName === "BUTTON" && e.findAll((c) => c.textContent === "OMO Net").length > 0)[0];
 omoPill.click();

@@ -95,11 +95,11 @@ export function attachDragZoomBrush(svg, opts) {
 
   svg.addEventListener("pointerdown", (ev) => {
     if (ev.button !== 0 && ev.pointerType === "mouse") return;
-    const x = toSvgX(ev.clientX);
     if (ev.clientX === undefined) return;
     const rect = svg.getBoundingClientRect();
     const rawX = ((ev.clientX - rect.left) / Math.max(1, rect.width)) * W;
     if (rawX < padL - 2 || rawX > W - padR + 2) return;
+    const x = Math.max(padL, Math.min(W - padR, rawX));
     dragStartX = x;
     dragCurX = x;
     activePointerId = ev.pointerId;

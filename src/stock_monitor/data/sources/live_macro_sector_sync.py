@@ -74,14 +74,12 @@ class LiveMacroSectorSyncMixin:
         if all(counts.get(sym, 0) >= min_rows for sym, _ in SSE_BROAD_ETF_CODES):
             return
         try:
-            use_retry = client is None or not hasattr(client, "get") or "_get_with_retry" in getattr(self, "__dict__", {})
-            http_get = (lambda u: self._get_with_retry(client, u, retries=1)) if use_retry else None
             backfill_sse_etf_shares(
                 client,
                 store,
                 max_dates=10,
                 latest_date=latest_date,
-                http_get=http_get,
+                http_get=lambda u: self._get_with_retry(client, u, retries=1),
             )
         except Exception as exc:
             logger.warning("SSE broad-ETF backfill failed: %s", exc)

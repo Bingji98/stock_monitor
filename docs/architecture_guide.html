@@ -285,7 +285,7 @@
         <div class="kpi">
           <div class="lbl">Source Footprint</div>
           <div class="val">87 files</div>
-          <div class="note">27,347 LOC across 11 packages</div>
+          <div class="note">27,390+ LOC across 11 packages</div>
         </div>
         <div class="kpi">
           <div class="lbl">Inward DAG Violations</div>
@@ -399,7 +399,7 @@
           <tr>
             <td><code>LiveMarketSource</code> 6-way Mixins</td>
             <td><span class="layer-tag tag-risk">REFACTOR</span></td>
-            <td>Implicit <code>self.*</code> coupling across 6 mixin files (5,442L total) obscures call dependencies and hides 44 silent <code>except</code> blocks.</td>
+            <td>Implicit <code>self.*</code> coupling across 6 sync mixins (+ 5 collaborators/adapters, 5,480+L total in <code>data/sources/</code>) obscures call dependencies and hides 44 silent <code>except</code> blocks.</td>
             <td>Extract explicit fetcher collaborators taking <code>(http_client, store, calendar)</code> (already started with <code>live_etf_backfill.py</code>) and log every failure.</td>
           </tr>
           <tr>
@@ -486,7 +486,7 @@
           files: "8 files / 3,620L",
           allowed: "domain, config",
           forbidden: "MUST NOT import data, modules, engine, web, or run runtime calculations",
-          desc: "Declarative bilingual encyclopedia (ZH/EN) for all 49 indicators, formulas, data sources, thresholds, and signal playbooks."
+          desc: "Declarative bilingual encyclopedia (ZH/EN) for all 56 indicators (51 core + 5 learning), formulas, data sources, thresholds, and signal playbooks."
         },
         {
           id: "data",
@@ -617,7 +617,7 @@
         {
           pkg: "data/sources/",
           layer: "L3 Ingestion",
-          files: 11, lines: 5442, maxFile: "live_derivatives_sync.py (702L)", status: "risk",
+          files: 11, lines: 5485, maxFile: "live_derivatives_sync.py (702L)", status: "risk",
           owns: [
             "All external HTTP acquisition: Tencent K-line/snapshot, EastMoney margin/macro, SSE official 5Y ETF archive, PBOC ops, CFETS DR007/NCD, CFFEX/options",
             "Full All-A 5Y breadth backfill (5,570 stocks) & corporate-action factor stitching",
@@ -697,7 +697,7 @@
           title: "6-Way Mixin Inheritance in LiveMarketSource",
           sev: "MEDIUM",
           tagCls: "tag-warn",
-          desc: "LiveMarketSource inherits from 6 sync mixins (5,442L total) relying on implicit self._get_with_retry and shared state. Hard to unit-test in isolation without monkeypatching private methods.",
+          desc: "LiveMarketSource inherits from 6 sync mixins (within 11 files / ~5,485L in data/sources/) relying on implicit self._get_with_retry and shared state. Hard to unit-test in isolation without monkeypatching private methods.",
           fix: "Action: Migrate mixins incrementally into stateless collaborator modules accepting (client, store, config) - matching live_etf_backfill.py."
         },
         {
