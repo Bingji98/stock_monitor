@@ -2,18 +2,24 @@
  * Bilingual (ZH primary / EN switchable) dictionary for the Quant Cockpit UI & Charts.
  */
 
-export const WINDOW_VALUES = [7, 30, 90, 180, 250, 750];
+export const WINDOW_VALUES = [7, 30, 90, 180, 250, 750, 1250];
 
 function zhWinSpan(n) {
   if (n === 250) return "一年";
   if (n === 750) return "三年";
+  if (n === 1250) return "五年";
   return `${n}天`;
 }
 
 function enWinSpan(n) {
   if (n === 250) return "1Y";
   if (n === 750) return "3Y";
+  if (n === 1250) return "5Y";
   return `${n}D`;
+}
+
+export function winLabel(lang, n) {
+  return lang === "en" ? enWinSpan(Number(n)) : zhWinSpan(Number(n));
 }
 
 export const I18N = {
@@ -36,6 +42,7 @@ export const I18N = {
       180: "180天",
       250: "一年",
       750: "三年",
+      1250: "五年",
     },
     scoreBroad: "大盘内部宽度与赔率",
     scoreSmart: "期权与期货聪明钱",
@@ -259,6 +266,7 @@ export const I18N = {
       180: "180 Days",
       250: "1 Year",
       750: "3 Years",
+      1250: "5 Years",
     },
     scoreBroad: "Broad Market Odds",
     scoreSmart: "Options & Futures Smart Money",

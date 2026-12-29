@@ -95,7 +95,7 @@ def build_liquidity_summary(
     now_cst: datetime | None = None,
 ) -> dict[str, Any]:
     """Build top-level `turnover_summary` including Hero metrics, `tech`, `concentration`, and `history` arrays."""
-    max_pts = int(cfg.windows.get("percentile_lookback", 750))
+    max_pts = int(cfg.windows.get("chart_history_days", 1250))
     m12_r = next((r for r in broad_card.readings if r.indicator_id == "M1.12"), None)
     ex12 = (m12_r.extra or {}) if m12_r is not None else {}
 
@@ -133,13 +133,13 @@ def build_liquidity_summary(
         all_ma5_s = all_tn_s.rolling(5, min_periods=1).mean()
         all_ma20_s = all_tn_s.rolling(20, min_periods=1).mean()
         all_ma60_s = all_tn_s.rolling(60, min_periods=1).mean()
-        tech_yi_s = eff_tech_yi.reindex(idx).ffill().fillna(0.0)
+        tech_yi_s = eff_tech_yi.reindex(idx).ffill()
         tech_ma20_s = tech_yi_s.rolling(20, min_periods=1).mean()
         tech_ma60_s = tech_yi_s.rolling(60, min_periods=1).mean()
-        sh_s = tmt_share_s.reindex(idx).ffill().fillna(0.0)
+        sh_s = tmt_share_s.reindex(idx).ffill()
         sh_ma20_s = sh_s.rolling(20, min_periods=1).mean()
         sh_ma60_s = sh_s.rolling(60, min_periods=1).mean()
-        star_s = eff_star_yi.reindex(idx).ffill().fillna(0.0)
+        star_s = eff_star_yi.reindex(idx).ffill()
 
         # 1. Pareto Cross-Sectional 100%-Partition Concentration (Top 10% + [10%..50%] + Bottom 50% == 100%, Top 5% nested)
         top5_list = _nullable_list(mb["top5_conc_pct"], idx, 2) if (not mb.empty and "top5_conc_pct" in mb.columns) else [None] * len(idx)
@@ -180,13 +180,13 @@ def build_liquidity_summary(
             "all_a_ma5_tn": [round(float(v), 4) for v in all_ma5_s],
             "all_a_ma20_tn": [round(float(v), 4) for v in all_ma20_s],
             "all_a_ma60_tn": [round(float(v), 4) for v in all_ma60_s],
-            "tech_turnover_yi": [round(float(v), 1) for v in tech_yi_s],
-            "tech_ma20_yi": [round(float(v), 1) for v in tech_ma20_s],
-            "tech_ma60_yi": [round(float(v), 1) for v in tech_ma60_s],
-            "tmt_share_pct": [round(float(v), 2) for v in sh_s],
-            "tmt_share_ma20_pct": [round(float(v), 2) for v in sh_ma20_s],
-            "tmt_share_ma60_pct": [round(float(v), 2) for v in sh_ma60_s],
-            "star50_turnover_yi": [round(float(v), 1) for v in star_s],
+            "tech_turnover_yi": _nullable_list(tech_yi_s, idx, 1),
+            "tech_ma20_yi": _nullable_list(tech_ma20_s, idx, 1),
+            "tech_ma60_yi": _nullable_list(tech_ma60_s, idx, 1),
+            "tmt_share_pct": _nullable_list(sh_s, idx, 2),
+            "tmt_share_ma20_pct": _nullable_list(sh_ma20_s, idx, 2),
+            "tmt_share_ma60_pct": _nullable_list(sh_ma60_s, idx, 2),
+            "star50_turnover_yi": _nullable_list(star_s, idx, 1),
             "top5_conc_pct": top5_list,
             "top10_conc_pct": top10_list,
             "mid10_50_conc_pct": mid10_50_list,

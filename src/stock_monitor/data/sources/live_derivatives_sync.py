@@ -594,7 +594,7 @@ class LiveDerivativesSyncMixin:
         if fut_frames:
             store.upsert_futures_daily(pd.concat(fut_frames, ignore_index=True))
 
-    def _ingest_options(self, client: httpx.Client, store: SQLiteStore, lmt: int = 850) -> None:
+    def _ingest_options(self, client: httpx.Client, store: SQLiteStore, lmt: int = 1350) -> None:
         """Ingest real CFFEX IO/MO & Sina 588000 option history plus live SSE ETF Greeks (never fake 0.95 history)."""
         live_opt = self._fetch_sse_options_live(client)
         idx_map = {"510300.SH": "000300.SH", "000852.SH": "000852.SH", "588000.SH": "000688.SH"}

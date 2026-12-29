@@ -146,7 +146,7 @@ def test_v9_liquidity_pipeline_emits_1250d_and_never_zero_fills_missing_early_tm
     for i in range(600, 1300):
         sw_rows.append(
             {
-                "sector_name": "电子",
+                "sector_name": "Electronics",
                 "trade_date": dt_strs[i],
                 "amount": 3.5e11,
                 "total_market_amount": 1.2e12,
@@ -602,7 +602,7 @@ renderIndicatorStage(hIndPart, {
     ],
     curve_summaries: [{ key: "mo_vrp", label: "MO VRP", unit: "pt", raw_value: 2.5, pct3y: 55, delta_1250d: null, signal: "neutral_hold" }],
   },
-}, ctx);
+}, ctx, { expanded: true });
 assertNoNaN(hIndPart, "Indicator partial 5Y");
 const indPartTexts = getAllText(hIndPart).join(" | ");
 if (indPartTexts.includes(earliestPrefix) || !indPartTexts.includes(partialStartPrefix)) {

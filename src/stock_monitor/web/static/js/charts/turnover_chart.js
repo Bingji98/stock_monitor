@@ -7,16 +7,31 @@
 
 import { mountInteractiveChart, nearestIndexOnX } from "../chart_engine.js";
 import { el, fmtNum, fmtSigned, resolveSessionDate, svgEl } from "../dom.js";
+import {
+  appendBars,
+  BATCH_BAR_THRESHOLD,
+  buildFinitePointsStr,
+  findFirstValidIndex,
+  findLastValidIndex,
+  isFiniteVal,
+} from "./window_slice.js";
 
 const allALegendHidden = new Set();
 const techLegendHidden = new Set();
 
-function sliceLiquidityWindow(turnoverSummary, lookbackWin) {
+function sliceLiquidityWindow(turnoverSummary, lookbackWin, requireTech = false) {
   const hist = (turnoverSummary && turnoverSummary.history) || {};
   const dates = hist.dates || [];
   if (dates.length < 2) return null;
-  const n = Math.min(dates.length, Math.max(2, Number(lookbackWin) || 30));
-  const cut = dates.length - n;
+  const rawN = Math.min(dates.length, Math.max(2, Number(lookbackWin) || 30));
+  const rawCut = dates.length - rawN;
+  const checkArrs = requireTech
+    ? [(hist.tmt_share_pct || []).slice(rawCut), (hist.tech_turnover_yi || []).slice(rawCut)]
+    : [(hist.all_a_turnover_tn || []).slice(rawCut)];
+  const leadSkip = findFirstValidIndex(checkArrs, rawN);
+  if (leadSkip < 0 || rawN - leadSkip < 2) return null;
+  const cut = rawCut + leadSkip;
+  const n = rawN - leadSkip;
 
   return {
     n,
@@ -102,7 +117,7 @@ export function renderAllATurnoverChart(host, turnoverSummary, ctx, opts = {}) {
   const expanded = !!opts.expanded;
   const { L, lookbackWin, availableDates, selectedAsOf, lang } = ctx;
   const isEn = lang === "en";
-  const win = sliceLiquidityWindow(turnoverSummary, lookbackWin);
+  const win = sliceLiquidityWindow(turnoverSummary, lookbackWin, true);
   if (!win) {
     host.appendChild(el("p", "muted-meta", L.signals.warmup));
     return;
@@ -120,11 +135,14 @@ export function renderAllATurnoverChart(host, turnoverSummary, ctx, opts = {}) {
   const n = win.n;
   const unitTn = isEn ? "T" : "万亿";
 
-  const maxVal = Math.max(1.2, ...win.allATn, ...win.allAMa5Tn, ...win.allAMa20Tn, ...win.allAMa60Tn) * 1.1;
+  const maxVal = Math.max(
+    1.2,
+    ...[...win.allATn, ...win.allAMa5Tn, ...win.allAMa20Tn, ...win.allAMa60Tn].filter(isFiniteVal).map(Number)
+  ) * 1.1;
   const sx = (i) => (n === 1 ? padL + plotW / 2 : padL + (i / (n - 1)) * plotW);
   const sy = (v) => padT + (1 - Math.max(0, v) / maxVal) * plotH;
   const stepX = n > 1 ? plotW / (n - 1) : plotW;
-  const barW = Math.max(1.15, Math.min(18, stepX * 0.68));
+  const barW = Math.max(n > BATCH_BAR_THRESHOLD ? 0.9 : 1.15, Math.min(18, stepX * 0.68));
 
   const maSpecs = [
     { key: "ma5", label: L.liqLegMa5 || (isEn ? "All-A 5D MA" : "全A 5日均量线"), color: "#10b981", width: "1.65", dash: "3,2", values: win.allAMa5Tn },
@@ -135,8 +153,8 @@ export function renderAllATurnoverChart(host, turnoverSummary, ctx, opts = {}) {
     .filter((sp) => !allALegendHidden.has(sp.key) && sp.values.length === n)
     .map((sp) => ({
       ...sp,
-      yAtIdx: sp.values.map((v) => (Number.isFinite(Number(v)) ? sy(Number(v)) : null)),
-      ptsStr: sp.values.map((v, i) => `${sx(i).toFixed(1)},${sy(v).toFixed(1)}`).join(" "),
+      yAtIdx: sp.values.map((v) => (isFiniteVal(v) ? sy(Number(v)) : null)),
+      ptsStr: buildFinitePointsStr(sp.values, sx, sy),
       polyEl: null,
     }));
 
@@ -194,40 +212,31 @@ export function renderAllATurnoverChart(host, turnoverSummary, ctx, opts = {}) {
       });
 
       const baseY = sy(0);
+      const useBatch = n > BATCH_BAR_THRESHOLD;
+      const allABars = [];
+      const tmtBars = [];
       for (let i = 0; i < n; i += 1) {
+        if (!isFiniteVal(win.allATn[i])) continue;
         const cx = sx(i);
-        const x0 = cx - barW / 2;
-        const vAll = win.allATn[i];
-        const vMa = win.allAMa20Tn[i] || vAll;
-        const vTechTn = (win.techYi[i] || 0) / 10000.0;
+        const vAll = Number(win.allATn[i]);
+        const vMa = isFiniteVal(win.allAMa20Tn[i]) ? Number(win.allAMa20Tn[i]) : vAll;
         const yAll = sy(vAll);
-        const yTech = sy(Math.min(vAll, vTechTn));
-        const aboveMa = vAll >= vMa;
         const isProjLast = i === n - 1 && win.isIntradayProjected;
-
-        dataLayer.appendChild(
-          svgEl("rect", {
-            x: x0.toFixed(2),
-            y: yAll.toFixed(2),
-            width: barW.toFixed(2),
-            height: Math.max(1, baseY - yAll).toFixed(2),
-            fill: aboveMa ? "rgba(56, 189, 248, 0.42)" : "rgba(100, 116, 139, 0.36)",
-            stroke: isProjLast ? "#38bdf8" : "none",
-            "stroke-dasharray": isProjLast ? "2,2" : "none",
-          })
-        );
-        if (vTechTn > 0) {
-          dataLayer.appendChild(
-            svgEl("rect", {
-              x: x0.toFixed(2),
-              y: yTech.toFixed(2),
-              width: barW.toFixed(2),
-              height: Math.max(1, baseY - yTech).toFixed(2),
-              fill: "rgba(167, 139, 250, 0.78)",
-            })
-          );
+        allABars.push({
+          cx,
+          y0: baseY,
+          y1: yAll,
+          color: vAll >= vMa ? "rgba(56, 189, 248, 0.42)" : "rgba(100, 116, 139, 0.36)",
+          stroke: isProjLast ? "#38bdf8" : null,
+          dash: isProjLast ? "2,2" : null,
+        });
+        if (isFiniteVal(win.techYi[i]) && Number(win.techYi[i]) > 0) {
+          const yTech = sy(Math.min(vAll, Number(win.techYi[i]) / 10000.0));
+          tmtBars.push({ cx, y0: baseY, y1: yTech, color: "rgba(167, 139, 250, 0.78)" });
         }
       }
+      appendBars(dataLayer, svgEl, allABars, barW, useBatch);
+      appendBars(dataLayer, svgEl, tmtBars, barW, useBatch);
 
       // Draw 60D -> 20D -> 5D so shorter MAs sit crisply above slower MAs
       [...visibleMaLines].reverse().forEach((ln) => {
@@ -366,7 +375,7 @@ export function renderTechTurnoverChart(host, turnoverSummary, ctx, opts = {}) {
   const expanded = !!opts.expanded;
   const { L, lookbackWin, availableDates, selectedAsOf, lang } = ctx;
   const isEn = lang === "en";
-  const win = sliceLiquidityWindow(turnoverSummary, lookbackWin);
+  const win = sliceLiquidityWindow(turnoverSummary, lookbackWin, true);
   if (!win) {
     host.appendChild(el("p", "muted-meta", L.signals.warmup));
     return;
@@ -392,17 +401,20 @@ export function renderTechTurnoverChart(host, turnoverSummary, ctx, opts = {}) {
     ...(techLegendHidden.has("sh_ma60") ? [] : win.tmtShareMa60Pct),
     win.iceLinePct - 2.0,
     win.redLinePct + 2.5,
-  ];
+  ].filter(isFiniteVal).map(Number);
   const shMin = Math.min(14.0, ...shPool);
   const shMax = Math.max(42.0, ...shPool);
   const shSpan = Math.max(5.0, shMax - shMin);
-  const maxTechYi = Math.max(1500.0, ...win.techYi, ...win.techMa20Yi, ...win.techMa60Yi) * 1.12;
+  const maxTechYi = Math.max(
+    1500.0,
+    ...[...win.techYi, ...win.techMa20Yi, ...win.techMa60Yi].filter(isFiniteVal).map(Number)
+  ) * 1.12;
 
   const sx = (i) => (n === 1 ? padL + plotW / 2 : padL + (i / (n - 1)) * plotW);
   const syShare = (v) => topY0 + (1 - (v - shMin) / shSpan) * (topY1 - topY0);
   const syAmt = (v) => botY0 + (1 - Math.max(0, v) / maxTechYi) * (botY1 - botY0);
   const stepX = n > 1 ? plotW / (n - 1) : plotW;
-  const barW = Math.max(1.15, Math.min(18, stepX * 0.68));
+  const barW = Math.max(n > BATCH_BAR_THRESHOLD ? 0.9 : 1.15, Math.min(18, stepX * 0.68));
 
   const topLineSpecs = [
     { key: "tmt_sh", label: L.liqLegTmtShare, color: "#a78bfa", width: "2.2", dash: "none", values: win.tmtSharePct },
@@ -413,8 +425,8 @@ export function renderTechTurnoverChart(host, turnoverSummary, ctx, opts = {}) {
     .filter((sp) => !techLegendHidden.has(sp.key) && sp.values.length === n)
     .map((sp) => ({
       ...sp,
-      yAtIdx: sp.values.map((v) => (Number.isFinite(Number(v)) ? syShare(Number(v)) : null)),
-      ptsStr: sp.values.map((v, i) => `${sx(i).toFixed(1)},${syShare(v).toFixed(1)}`).join(" "),
+      yAtIdx: sp.values.map((v) => (isFiniteVal(v) ? syShare(Number(v)) : null)),
+      ptsStr: buildFinitePointsStr(sp.values, sx, syShare),
       polyEl: null,
     }));
 
@@ -426,8 +438,8 @@ export function renderTechTurnoverChart(host, turnoverSummary, ctx, opts = {}) {
     .filter((sp) => sp.values.length === n)
     .map((sp) => ({
       ...sp,
-      yAtIdx: sp.values.map((v) => (Number.isFinite(Number(v)) ? syAmt(Number(v)) : null)),
-      ptsStr: sp.values.map((v, i) => `${sx(i).toFixed(1)},${syAmt(v).toFixed(1)}`).join(" "),
+      yAtIdx: sp.values.map((v) => (isFiniteVal(v) ? syAmt(Number(v)) : null)),
+      ptsStr: buildFinitePointsStr(sp.values, sx, syAmt),
       polyEl: null,
     }));
   const allPolylines = [...visibleTopLines, ...visibleBotLines];
@@ -509,27 +521,25 @@ export function renderTechTurnoverChart(host, turnoverSummary, ctx, opts = {}) {
         ln.polyEl = polyEl;
         dataLayer.appendChild(polyEl);
       });
-      if (tmtShLine) {
+      const lastShIdx = findLastValidIndex(win.tmtSharePct);
+      if (tmtShLine && lastShIdx >= 0) {
         dataLayer.appendChild(
-          svgEl("circle", { cx: sx(n - 1).toFixed(1), cy: syShare(win.tmtSharePct[n - 1]).toFixed(1), r: "4.6", fill: "#a78bfa", stroke: "#0b1120", "stroke-width": "1.6" })
+          svgEl("circle", { cx: sx(lastShIdx).toFixed(1), cy: syShare(Number(win.tmtSharePct[lastShIdx])).toFixed(1), r: "4.6", fill: "#a78bfa", stroke: "#0b1120", "stroke-width": "1.6" })
         );
       }
 
+      const techBars = [];
       for (let i = 0; i < n; i += 1) {
-        const cx = sx(i);
-        const vYi = win.techYi[i];
-        const yTop = syAmt(vYi);
-        const hot = win.tmtSharePct[i] >= win.redLinePct;
-        dataLayer.appendChild(
-          svgEl("rect", {
-            x: (cx - barW / 2).toFixed(2),
-            y: yTop.toFixed(2),
-            width: barW.toFixed(2),
-            height: Math.max(1, botY1 - yTop).toFixed(2),
-            fill: hot ? "rgba(239, 68, 68, 0.58)" : "rgba(167, 139, 250, 0.48)",
-          })
-        );
+        if (!isFiniteVal(win.techYi[i])) continue;
+        const hot = isFiniteVal(win.tmtSharePct[i]) && Number(win.tmtSharePct[i]) >= win.redLinePct;
+        techBars.push({
+          cx: sx(i),
+          y0: botY1,
+          y1: syAmt(Number(win.techYi[i])),
+          color: hot ? "rgba(239, 68, 68, 0.58)" : "rgba(167, 139, 250, 0.48)",
+        });
       }
+      appendBars(dataLayer, svgEl, techBars, barW, n > BATCH_BAR_THRESHOLD);
 
       [...visibleBotLines].reverse().forEach((ln) => {
         const polyEl = svgEl("polyline", {

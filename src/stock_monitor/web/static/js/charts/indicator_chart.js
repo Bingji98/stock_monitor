@@ -19,6 +19,7 @@ import {
   fmtSignedCurveMetric,
   renderCurveBreakdownPanel,
 } from "./curve_readout.js";
+import { appendBars, BATCH_BAR_THRESHOLD, findFirstValidIndex } from "./window_slice.js";
 
 // Persist user-selected subset of curve keys per indicator (`Set<string>` when filtered; absent = ALL)
 const selectedTracesByIndicator = new Map();
@@ -73,7 +74,7 @@ function sliceTraces(reading, win) {
 
   const totalLen = allPrimary.length;
   const startIdx = Math.max(0, totalLen - win);
-  const dates = allDates.length === totalLen ? allDates.slice(startIdx) : allDates.slice(-win);
+  let dates = allDates.length === totalLen ? allDates.slice(startIdx) : allDates.slice(-win);
   const traces = rawTraces.map((t, idx) => ({
     key: t.key || `s${idx}`,
     label: t.label || t.key || `S${idx + 1}`,
@@ -83,6 +84,12 @@ function sliceTraces(reading, win) {
     rawSource: t,
     axisSpec: t.axis_spec || ex.axis_spec || { mode: "level_band", unit: t.unit || "", min_span: 1.0 },
   }));
+  const sliceLen = traces[0] ? traces[0].values.length : 0;
+  const leadSkip = findFirstValidIndex(traces.map((t) => t.values), sliceLen);
+  if (leadSkip > 0 && sliceLen - leadSkip >= 2) {
+    if (dates.length === sliceLen) dates = dates.slice(leadSkip);
+    traces.forEach((t) => { t.values = t.values.slice(leadSkip); });
+  }
   return { dates, traces };
 }
 
@@ -349,7 +356,9 @@ export function renderIndicatorStage(stageHost, reading, ctx, opts = {}) {
         });
       }
 
-      const isNetBar = (reading.extra || {}).chart_style === "net_bar";
+      const isNetBar =
+        (reading.extra || {}).chart_style === "net_bar" ||
+        Boolean(traces[0] && traces[0].rawSource && traces[0].rawSource.render_as === "net_bar");
       const zeroLineY = leftAxis.pivot !== null && leftAxis.pivot >= leftAxis.min && leftAxis.pivot <= leftAxis.max
         ? syLeft(leftAxis.pivot)
         : syLeft(0);
@@ -358,22 +367,15 @@ export function renderIndicatorStage(stageHost, reading, ctx, opts = {}) {
         const { renderedColor: col, useRight, useExtra, pts, ptsStr } = tc;
         if (pts.length < 2) return;
         if (isNetBar && tIdx === 0 && !useRight && !useExtra) {
-          const barW = Math.max(1.8, Math.min(9.0, (plotW / Math.max(count, 1)) * 0.68));
-          pts.forEach((p) => {
-            const topY = Math.min(p.y, zeroLineY);
-            const hBar = Math.max(1.0, Math.abs(p.y - zeroLineY));
-            const barColor = p.val >= 0 ? "#10b981" : "#f43f5e";
-            dataLayer.appendChild(svgEl("rect", {
-              x: (p.x - barW * 0.5).toFixed(1),
-              y: topY.toFixed(1),
-              width: barW.toFixed(1),
-              height: hBar.toFixed(1),
-              fill: barColor,
-              opacity: "0.82",
-              rx: "1",
-              class: "net-flow-bar",
-            }));
-          });
+          const useBatch = count > BATCH_BAR_THRESHOLD;
+          const barW = Math.max(useBatch ? 0.95 : 1.8, Math.min(9.0, (plotW / Math.max(count, 1)) * 0.68));
+          const items = pts.map((p) => ({
+            cx: p.x,
+            y0: zeroLineY,
+            y1: p.y,
+            color: p.val >= 0 ? "#10b981" : "#f43f5e",
+          }));
+          appendBars(dataLayer, svgEl, items, barW, useBatch, { opacity: 0.82, rx: 1, cls: "net-flow-bar" });
           return;
         }
         if (visibleTraces.length === 1) {

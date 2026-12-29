@@ -1,5 +1,6 @@
 windows:
   percentile_lookback: 750        # ~3 trading years causal window
+  chart_history_days: 1250        # ~5 trading years selectable chart & replay horizon
   min_percentile_periods: 60      # Warmup floor before emitting percentiles
   ma_short: 20
   ma_mid: 60

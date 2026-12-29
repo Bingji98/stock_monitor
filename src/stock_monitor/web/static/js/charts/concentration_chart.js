@@ -14,6 +14,7 @@
 
 import { mountInteractiveChart, nearestIndexOnX } from "../chart_engine.js";
 import { el, fmtNum, fmtSigned, resolveSessionDate, svgEl } from "../dom.js";
+import { findFirstValidIndex } from "./window_slice.js";
 
 let paretoSelectedKeys = null; // null === [ALL]
 let tierSelectedKeys = null;   // null === [ALL]
@@ -176,10 +177,10 @@ export function renderParetoConcentrationChart(host, turnoverSummary, ctx, opts 
     return;
   }
 
-  const n = Math.min(allDates.length, Math.max(2, Number(lookbackWin) || 30));
+  let n = Math.min(allDates.length, Math.max(2, Number(lookbackWin) || 30));
   const cut = allDates.length - n;
-  const dates = allDates.slice(cut);
-  const allATn = sliceNullable(hist.all_a_turnover_tn, cut, n);
+  let dates = allDates.slice(cut);
+  let allATn = sliceNullable(hist.all_a_turnover_tn, cut, n);
   const top5Red = Number(hist.top5_red_line_pct || 48.0);
 
   const expanded = !!opts.expanded;
@@ -228,6 +229,14 @@ export function renderParetoConcentrationChart(host, turnoverSummary, ctx, opts 
   if (!anyData) {
     host.appendChild(el("p", "muted-meta", L.signals.warmup));
     return;
+  }
+  const pLead = findFirstValidIndex([...topTraces.map((t) => t.values), corrValues], n);
+  if (pLead > 0 && n - pLead >= 2) {
+    dates = dates.slice(pLead);
+    allATn = allATn.slice(pLead);
+    topTraces.forEach((t) => { t.values = t.values.slice(pLead); });
+    corrTrace.values = corrValues.slice(pLead);
+    n = dates.length;
   }
 
   const activeTop = paretoSelectedKeys ? topTraces.filter((t) => paretoSelectedKeys.has(t.key)) : topTraces;
@@ -437,10 +446,10 @@ export function renderIndexTierShareChart(host, turnoverSummary, ctx, opts = {})
     return;
   }
 
-  const n = Math.min(allDates.length, Math.max(2, Number(lookbackWin) || 30));
+  let n = Math.min(allDates.length, Math.max(2, Number(lookbackWin) || 30));
   const cut = allDates.length - n;
-  const dates = allDates.slice(cut);
-  const allATn = sliceNullable(hist.all_a_turnover_tn, cut, n);
+  let dates = allDates.slice(cut);
+  let allATn = sliceNullable(hist.all_a_turnover_tn, cut, n);
   const microRed = Number(hist.micro_red_line_pct || 48.0);
 
   const expanded = !!opts.expanded;
@@ -470,6 +479,13 @@ export function renderIndexTierShareChart(host, turnoverSummary, ctx, opts = {})
   if (!hasAnyTier) {
     host.appendChild(el("p", "muted-meta", L.signals.warmup));
     return;
+  }
+  const tLead = findFirstValidIndex(traces.map((t) => t.values), n);
+  if (tLead > 0 && n - tLead >= 2) {
+    dates = dates.slice(tLead);
+    allATn = allATn.slice(tLead);
+    traces.forEach((t) => { t.values = t.values.slice(tLead); });
+    n = dates.length;
   }
 
   const activeTraces = tierSelectedKeys ? traces.filter((t) => tierSelectedKeys.has(t.key)) : traces;

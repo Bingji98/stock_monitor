@@ -127,6 +127,7 @@ def evaluate_sector_basket(
     ret_180d = _pct_ret(180)
     ret_250d = _pct_ret(250)
     ret_750d = _pct_ret(750)
+    ret_1250d = _pct_ret(1250)
     ret_since_start = round(100.0 * (float(close.iloc[-1]) / float(close.iloc[0]) - 1.0), 2) if len(close) >= 2 else 0.0
 
     # Composite trend-minus-crowding-penalty score (0..100)
@@ -151,8 +152,9 @@ def evaluate_sector_basket(
         sig = SignalState.NEUTRAL_HOLD
         verdict = f"Neutral rotation state ({quad} quadrant, score {score:.1f}/100)."
 
-    rrg_clean = rrg_df[["rs_ratio", "rs_momentum"]].dropna().iloc[-750:]
-    rs_clean = rs_s.dropna().iloc[-750:]
+    chart_days = int(cfg.windows.get("chart_history_days", 1250))
+    rrg_clean = rrg_df[["rs_ratio", "rs_momentum"]].dropna().iloc[-chart_days:]
+    rs_clean = rs_s.dropna().iloc[-chart_days:]
 
     # Constituent Margin Crowding (T+1 causal implied-float-cap ratio & 5D net buy) for equity-backed baskets
     sec_mrg_ratio: float | None = None
@@ -194,6 +196,7 @@ def evaluate_sector_basket(
         "ret_180d_pct": ret_180d,
         "ret_250d_pct": ret_250d,
         "ret_750d_pct": ret_750d,
+        "ret_1250d_pct": ret_1250d,
         "ret_since_start_pct": ret_since_start,
         "turnover_share_pct": round(float(crowding_s.iloc[-1]), 3),
         "crowding_percentile_3y": round(crowd_pct, 1),

@@ -121,6 +121,7 @@ def evaluate_stock_diagnostics(
     ret_180d = _stk_ret(180)
     ret_250d = _stk_ret(250)
     ret_750d = _stk_ret(750)
+    ret_1250d = _stk_ret(1250)
     rmb_atr_s = compute_atr(qfq_high, qfq_low, qfq_close, window=atr_w)
     cur_atr = float(rmb_atr_s.dropna().iloc[-1]) if not rmb_atr_s.dropna().empty else cur_raw_close * 0.025
     stop_2atr = round(max(0.01, cur_raw_close - 2.0 * cur_atr), 3)
@@ -211,6 +212,7 @@ def evaluate_stock_diagnostics(
         "ret_180d_pct": ret_180d,
         "ret_250d_pct": ret_250d,
         "ret_750d_pct": ret_750d,
+        "ret_1250d_pct": ret_1250d,
         "stop_loss_2atr": stop_2atr,
         "chandelier_20d_ref": chandelier_20d,
         "atr_14": round(cur_atr, 3),
@@ -232,7 +234,16 @@ def evaluate_stock_diagnostics(
         "resonance_state": res_state,
         "signal": sig.value,
         "verdict": verdict,
-        "history_dates": [d.strftime("%Y-%m-%d") for d in pd.to_datetime(qfq_close.iloc[-750:].index)],
-        "history_close": [round(float(v), 3) for v in qfq_close.iloc[-750:].to_numpy()],
-        "history_llt": [round(float(v), 3) for v in qfq_llt.iloc[-750:].to_numpy()],
+        "history_dates": [
+            d.strftime("%Y-%m-%d")
+            for d in pd.to_datetime(qfq_close.iloc[-int(cfg.windows.get("chart_history_days", 1250)) :].index)
+        ],
+        "history_close": [
+            round(float(v), 3)
+            for v in qfq_close.iloc[-int(cfg.windows.get("chart_history_days", 1250)) :].to_numpy()
+        ],
+        "history_llt": [
+            round(float(v), 3)
+            for v in qfq_llt.iloc[-int(cfg.windows.get("chart_history_days", 1250)) :].to_numpy()
+        ],
     }

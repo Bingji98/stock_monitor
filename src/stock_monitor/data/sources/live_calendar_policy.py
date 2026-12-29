@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import calendar
 from datetime import date, datetime, timedelta
+from typing import Any
 
 import numpy as np
+import pandas as pd
 
 from stock_monitor.data.calendar import (
     CST_TZ as _CST,
@@ -23,6 +25,8 @@ __all__ = [
     "_active_cffex_contracts",
     "_active_commodity_contracts",
     "_active_option_yymm",
+    "build_qq_kline_url",
+    "fetch_qq_kline_chunked",
     "_cffex_expiry_date",
     "_fourth_wednesday",
     "_listed_cffex_yymms",
@@ -182,7 +186,7 @@ def compute_incremental_lmt(
     row_count: int,
     max_trade_date: str | None,
     *,
-    lookback_bars: int = 850,
+    lookback_bars: int = 1350,
     today: date | None = None,
 ) -> int:
     """Compute exact K-line bar count needed to resume from SQLite MAX(trade_date)."""
@@ -198,3 +202,68 @@ def compute_incremental_lmt(
         return 2
     missing_bdays = int(np.busday_count(last_dt.isoformat(), ref_day.isoformat()))
     return min(lookback_bars, max(3, missing_bdays + 2))
+
+
+def build_qq_kline_url(
+    qq_code: str,
+    *,
+    market: str = "cn",
+    fqt: str = "",
+    bars_n: int = 850,
+    start_s: str = "",
+    end_s: str = "",
+) -> str:
+    """Build Tencent K-line URL supporting optional `(start_s, end_s)` backward chunk pagination."""
+    span = f"{start_s},{end_s},{bars_n}"
+    if market == "hk":
+        return (
+            f"https://web.ifzq.gtimg.cn/appstock/app/hkfqkline/get?param={qq_code},day,{span},{fqt}"
+            if fqt
+            else f"https://web.ifzq.gtimg.cn/appstock/app/kline/kline?param={qq_code},day,{span}"
+        )
+    if market == "us":
+        return f"https://web.ifzq.gtimg.cn/appstock/app/usfqkline/get?param={qq_code},day,{span},{fqt or 'qfq'}"
+    return f"https://proxy.finance.qq.com/ifzqgtimg/appstock/app/newfqkline/get?param={qq_code},day,{span},{fqt}"
+
+
+def fetch_qq_kline_chunked(
+    fetch_json: Any,
+    parse_payload: Any,
+    qq_code: str,
+    *,
+    market: str = "cn",
+    fqt: str = "",
+    bars_n: int = 1350,
+) -> pd.DataFrame:
+    """Fetch up to `bars_n` daily bars from Tencent K-line using backward chunking when `bars_n > 640`."""
+    frames: list[pd.DataFrame] = []
+    first_url = build_qq_kline_url(qq_code, market=market, fqt=fqt, bars_n=min(int(bars_n), 850))
+    df_first = parse_payload(fetch_json(first_url), qq_code, fqt=fqt)
+    if not df_first.empty:
+        frames.append(df_first)
+        cur_first = str(df_first["trade_date"].iloc[0])[:10]
+        cur_count = len(df_first)
+        for _ in range(3):
+            if int(bars_n) <= 640 or cur_count >= int(bars_n):
+                break
+            first_d = date.fromisoformat(cur_first)
+            rem = int(bars_n) - cur_count
+            chunk_n = min(max(rem + 20, 64), 640)
+            end_prev = (first_d - timedelta(days=1)).isoformat()
+            start_prev = (first_d - timedelta(days=int(chunk_n * 1.65) + 45)).isoformat()
+            c_url = build_qq_kline_url(
+                qq_code, market=market, fqt=fqt, bars_n=chunk_n, start_s=start_prev, end_s=end_prev
+            )
+            df_old = parse_payload(fetch_json(c_url), qq_code, fqt=fqt)
+            if df_old.empty:
+                break
+            new_first = str(df_old["trade_date"].iloc[0])[:10]
+            if new_first >= cur_first:
+                break
+            frames.append(df_old)
+            cur_first = new_first
+            cur_count = sum(len(f) for f in frames)
+    if not frames:
+        return pd.DataFrame()
+    merged = pd.concat(frames, ignore_index=True).drop_duplicates(subset=["trade_date"], keep="last")
+    return merged.sort_values("trade_date").iloc[-int(bars_n) :].reset_index(drop=True)

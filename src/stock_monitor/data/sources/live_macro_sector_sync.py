@@ -232,7 +232,8 @@ class LiveMacroSectorSyncMixin:
     def _ingest_macro_and_offshore(self, client: httpx.Client, store: SQLiteStore, lmt: int) -> None:
         frames: list[pd.DataFrame] = []
         pg_size = 50 if lmt <= 40 else 500
-        pages = 1 if lmt <= 40 else (2 if lmt < self.lookback_bars else 3)
+        full_pages = 4 if self.lookback_bars >= 1200 else 3
+        pages = 1 if lmt <= 40 else (2 if lmt < self.lookback_bars else full_pages)
 
         def _pull_treasury() -> list[dict[str, Any]]:
             rows: list[dict[str, Any]] = []

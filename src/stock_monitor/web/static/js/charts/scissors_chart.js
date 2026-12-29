@@ -8,6 +8,7 @@
 
 import { mountInteractiveChart, nearestIndexOnX } from "../chart_engine.js";
 import { el, fmtNum, fmtSigned, resolveSessionDate, svgEl } from "../dom.js";
+import { findFirstValidIndex } from "./window_slice.js";
 
 let scissorsSelectedKeys = null; // null === [ALL]
 
@@ -39,8 +40,8 @@ export function renderScissorsChart(host, barbellMod, ctx, opts = {}) {
   const plotW = W - PAD_L - PAD_R;
   const plotH = H - PAD_T - PAD_B;
 
-  const effN = Math.min(totalLen, Math.max(2, Number(lookbackWin) || 30));
-  const sDates = allDates.length >= effN ? allDates.slice(-effN) : [];
+  let effN = Math.min(totalLen, Math.max(2, Number(lookbackWin) || 30));
+  let sDates = allDates.length >= effN ? allDates.slice(-effN) : [];
 
   const traces = rawSeriesList.map((s, idx) => {
     const rawV = s.values || [];
@@ -54,6 +55,12 @@ export function renderScissorsChart(host, barbellMod, ctx, opts = {}) {
       pct3y: s.percentile_3y !== undefined ? s.percentile_3y : (idx === 0 ? m31.percentile_3y : null),
     };
   });
+  const scLead = findFirstValidIndex(traces.map((t) => t.values), effN);
+  if (scLead > 0 && effN - scLead >= 2) {
+    if (sDates.length === effN) sDates = sDates.slice(scLead);
+    traces.forEach((t) => { t.values = t.values.slice(scLead); });
+    effN -= scLead;
+  }
 
   const validKeys = new Set(traces.map((t) => t.key));
   if (scissorsSelectedKeys) {

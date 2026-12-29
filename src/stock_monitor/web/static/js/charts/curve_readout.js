@@ -44,6 +44,7 @@ export function pickWindowDelta(summaryItem, slicedValues, effWin) {
       180: "delta_180d",
       250: "delta_250d",
       750: "delta_750d",
+      1250: "delta_1250d",
     };
     const dk = keyMap[effWin] || "delta_30d";
     if (summaryItem[dk] !== undefined && summaryItem[dk] !== null) {

@@ -159,7 +159,7 @@ class LiveMarginSyncMixin:
         m_rows: list[dict[str, Any]] = []
         need_full_m_mkt = lmt > 40 or not store.has_margin_warmup_rows(250)
         m_pg_size = 500 if need_full_m_mkt else 50
-        m_pages = 3 if need_full_m_mkt else 1
+        m_pages = (4 if self.lookback_bars >= 1200 else 3) if need_full_m_mkt else 1
         for pn in range(1, m_pages + 1):
             try:
                 url = (
@@ -484,8 +484,9 @@ class LiveMarginSyncMixin:
                 cold_codes.append(c_part)
 
         today_d = datetime.now(_CST).date()
+        cold_days = max(1350, int(self.lookback_bars * 1.55))
         work_jobs: list[tuple[list[str], str]] = []
-        for grp, c_days, chunk_sz in ((warm_codes, inc_days, 24), (cold_codes, 1350, 16)):
+        for grp, c_days, chunk_sz in ((warm_codes, inc_days, 24), (cold_codes, cold_days, 16)):
             if grp:
                 cut_s = (today_d - timedelta(days=c_days)).isoformat()
                 for i in range(0, len(grp), chunk_sz):

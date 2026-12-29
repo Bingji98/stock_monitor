@@ -83,6 +83,7 @@ def _compute_trace_telemetry(
             "delta_180d": None,
             "delta_250d": None,
             "delta_750d": None,
+            "delta_1250d": None,
         }
     clean = s.astype(float).dropna()
     if clean.empty:
@@ -95,6 +96,7 @@ def _compute_trace_telemetry(
             "delta_180d": None,
             "delta_250d": None,
             "delta_750d": None,
+            "delta_1250d": None,
         }
     eff_min = min(min_periods, max(20, len(clean) // 3)) if len(clean) >= 20 else min_periods
     pct_last = latest_percentile_causal(clean, window=pct_window, min_periods=eff_min)
@@ -107,6 +109,7 @@ def _compute_trace_telemetry(
         "delta_180d": _clean_float(clean.iloc[-1] - clean.iloc[-181]) if len(clean) >= 181 else None,
         "delta_250d": _clean_float(clean.iloc[-1] - clean.iloc[-251]) if len(clean) >= 251 else None,
         "delta_750d": _clean_float(clean.iloc[-1] - clean.iloc[-751]) if len(clean) >= 751 else None,
+        "delta_1250d": _clean_float(clean.iloc[-1] - clean.iloc[-1251]) if len(clean) >= 1251 else None,
     }
 
 
@@ -165,6 +168,7 @@ def build_indicator_reading(
                 "delta_180d": None,
                 "delta_250d": None,
                 "delta_750d": None,
+                "delta_1250d": None,
                 "signal": SignalState.WARMUP.value,
                 "signal_text": SIGNAL_TEXT_EN["warmup"],
                 "signal_short": SIGNAL_SHORT_EN["warmup"],
@@ -194,6 +198,7 @@ def build_indicator_reading(
     d180 = _clean_float(s.iloc[-1] - s.iloc[-181]) if len(s) >= 181 else None
     d250 = _clean_float(s.iloc[-1] - s.iloc[-251]) if len(s) >= 251 else None
     d750 = _clean_float(s.iloc[-1] - s.iloc[-751]) if len(s) >= 751 else None
+    d1250 = _clean_float(s.iloc[-1] - s.iloc[-1251]) if len(s) >= 1251 else None
 
     if raw is None or (pct_val is None and not allow_static_signal):
         effective_signal = SignalState.WARMUP
@@ -202,9 +207,14 @@ def build_indicator_reading(
         effective_signal = signal
         effective_interp = interpretation
 
-    # Embed 1:1 paired dates and values up to 750 sessions (~3 trading years)
+    # Embed 1:1 paired dates and values up to chart_history_days (default 1250 sessions ~= 5 trading years)
+    chart_days = (
+        int(cfg.windows.get("chart_history_days", 1250))
+        if cfg is not None and hasattr(cfg, "windows")
+        else 1250
+    )
     clean_s = s.dropna()
-    tail_s = clean_s.iloc[-750:]
+    tail_s = clean_s.iloc[-chart_days:]
     tail_dt_idx = tail_s.index if isinstance(tail_s.index, pd.DatetimeIndex) else pd.to_datetime(tail_s.index)
     hist_dates = tail_dt_idx.strftime("%Y-%m-%d").tolist()
     hist_vals = [round(v, 4) for v in tail_s.to_numpy(dtype=float, copy=False).tolist()]
@@ -220,6 +230,7 @@ def build_indicator_reading(
     extra_payload["delta_180d"] = d180
     extra_payload["delta_250d"] = d250
     extra_payload["delta_750d"] = d750
+    extra_payload["delta_1250d"] = d1250
     extra_payload["history_dates"] = hist_dates
     extra_payload["history_values"] = hist_vals
     extra_payload["axis_spec"] = primary_axis_dict
@@ -267,6 +278,7 @@ def build_indicator_reading(
                     "delta_180d": d180,
                     "delta_250d": d250,
                     "delta_750d": d750,
+                    "delta_1250d": d1250,
                 }
             else:
                 telem = _compute_trace_telemetry(
@@ -333,6 +345,7 @@ def build_indicator_reading(
                 "delta_180d": d180,
                 "delta_250d": d250,
                 "delta_750d": d750,
+                "delta_1250d": d1250,
                 "signal": sig_v0,
                 "signal_text": SIGNAL_TEXT_EN.get(sig_v0, sig_v0),
                 "signal_short": SIGNAL_SHORT_EN.get(sig_v0, sig_v0.upper()),

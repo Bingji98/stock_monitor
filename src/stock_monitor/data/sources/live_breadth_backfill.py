@@ -406,17 +406,24 @@ class LiveBreadthBackfillMixin:
                     df_rec = _parse_qq_kline_payload(r_rec, qq, fqt="", keep_corp_cols=True)
                     if not df_rec.empty:
                         frames_q.append(df_rec)
-                        first_rec_dt = str(df_rec["trade_date"].iloc[0])[:10]
-                        if first_rec_dt > warmup_start_dt:
-                            end_old_dt = (date.fromisoformat(first_rec_dt) + timedelta(days=5)).isoformat()
+                        cur_first_dt = str(df_rec["trade_date"].iloc[0])[:10]
+                        for _ in range(3):
+                            if cur_first_dt <= warmup_start_dt:
+                                break
+                            end_old_dt = (date.fromisoformat(cur_first_dt) + timedelta(days=5)).isoformat()
                             r_old = self._get_with_retry(
                                 pool_client,
                                 f"https://proxy.finance.qq.com/ifzqgtimg/appstock/app/newfqkline/get?param={qq},day,{warmup_start_dt},{end_old_dt},640,",
                                 retries=2,
                             ).json()
                             df_old = _parse_qq_kline_payload(r_old, qq, fqt="", keep_corp_cols=True)
-                            if not df_old.empty:
-                                frames_q.append(df_old)
+                            if df_old.empty:
+                                break
+                            new_first_dt = str(df_old["trade_date"].iloc[0])[:10]
+                            if new_first_dt >= cur_first_dt:
+                                break
+                            frames_q.append(df_old)
+                            cur_first_dt = new_first_dt
                 except Exception as exc:
                     logger.debug("Two-chunk kline fetch failed for %s: %s", qq, exc)
                 if not frames_q:

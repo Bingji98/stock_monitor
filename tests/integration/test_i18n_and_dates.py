@@ -44,15 +44,15 @@ def test_cockpit_api_supports_en_and_zh_and_returns_available_dates(tmp_path: Pa
         r_root = client.get("/")
         assert 'id="date-quick-bar"' not in r_root.text
         assert 'id="window-select"' in r_root.text
-        for win_v in ("7", "30", "90", "180", "250", "750"):
+        for win_v in ("7", "30", "90", "180", "250", "750", "1250"):
             assert f'value="{win_v}"' in r_root.text
 
         sec0 = snap_zh["sector_rankings"][0]
-        assert {"ret_7d_pct", "ret_30d_pct", "ret_90d_pct", "ret_180d_pct", "ret_250d_pct", "ret_750d_pct"} <= set(
+        assert {"ret_7d_pct", "ret_30d_pct", "ret_90d_pct", "ret_180d_pct", "ret_250d_pct", "ret_750d_pct", "ret_1250d_pct"} <= set(
             sec0.keys()
         )
         assert len(sec0["rrg_trail_ratio"]) >= 200
-        assert {"delta_7d", "delta_30d", "delta_90d", "delta_180d", "delta_250d", "delta_750d"} <= set(
+        assert {"delta_7d", "delta_30d", "delta_90d", "delta_180d", "delta_250d", "delta_750d", "delta_1250d"} <= set(
             m01_zh["extra"].keys()
         )
 

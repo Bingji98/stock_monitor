@@ -8,7 +8,7 @@
 
 import { el } from "./dom.js";
 
-const WINDOW_CHOICES = [7, 30, 90, 180, 250, 750];
+const WINDOW_CHOICES = [7, 30, 90, 180, 250, 750, 1250];
 
 let modalRefs = null;
 let keyBound = false;
@@ -207,7 +207,7 @@ export function openChartModal(opts) {
       return;
     }
     refs.winBar.hidden = false;
-    const winMap = L.winOptions || { 7: "7D", 30: "30D", 90: "90D", 180: "180D", 250: "1Y", 750: "3Y" };
+    const winMap = L.winOptions || { 7: "7D", 30: "30D", 90: "90D", 180: "180D", 250: "1Y", 750: "3Y", 1250: "5Y" };
     WINDOW_CHOICES.forEach((w) => {
       const btn = el("button", w === modalWin ? "series-pill active" : "series-pill", winMap[w] || `${w}D`);
       btn.type = "button";

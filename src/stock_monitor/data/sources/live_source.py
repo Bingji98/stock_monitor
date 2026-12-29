@@ -46,6 +46,7 @@ from stock_monitor.data.sources.live_calendar_policy import (
     _seasonal_expected_div_pts,
     _ticker_to_qq_code,
     compute_incremental_lmt,
+    fetch_qq_kline_chunked,
 )
 
 logger = logging.getLogger(__name__)
@@ -99,7 +100,7 @@ class LiveMarketSource(
 ):
     """High-concurrency live China A-share, futures, options & macro ingestion adapter."""
 
-    def __init__(self, lookback_bars: int = 850, timeout: float = 8.0) -> None:
+    def __init__(self, lookback_bars: int = 1350, timeout: float = 8.0) -> None:
         self.lookback_bars = lookback_bars
         self.timeout = timeout
         self._kline_cache: dict[tuple[str, str, int, str], pd.DataFrame] | None = None
@@ -256,20 +257,16 @@ class LiveMarketSource(
                     hit = cache.get(key)
                 return hit.copy() if hit is not None else pd.DataFrame()
 
-        if market == "hk":
-            url = (
-                f"https://web.ifzq.gtimg.cn/appstock/app/hkfqkline/get?param={qq_code},day,,,{bars_n},{fqt}"
-                if fqt
-                else f"https://web.ifzq.gtimg.cn/appstock/app/kline/kline?param={qq_code},day,,,{bars_n}"
-            )
-        elif market == "us":
-            url = f"https://web.ifzq.gtimg.cn/appstock/app/usfqkline/get?param={qq_code},day,,,{bars_n},{fqt or 'qfq'}"
-        else:
-            url = f"https://proxy.finance.qq.com/ifzqgtimg/appstock/app/newfqkline/get?param={qq_code},day,,,{bars_n},{fqt}"
         res = pd.DataFrame()
         try:
-            rj = self._get_with_retry(client, url).json()
-            res = _parse_qq_kline_payload(rj, qq_code, fqt=fqt)
+            res = fetch_qq_kline_chunked(
+                lambda u: self._get_with_retry(client, u).json(),
+                _parse_qq_kline_payload,
+                qq_code,
+                market=market,
+                fqt=fqt,
+                bars_n=int(bars_n),
+            )
         except Exception as exc:
             logger.debug("QQ kline fetch failed (%s): %s", qq_code, exc)
         finally:

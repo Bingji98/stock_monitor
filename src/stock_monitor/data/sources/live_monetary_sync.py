@@ -24,6 +24,8 @@ logger = logging.getLogger(__name__)
 # - Prior to 2026-11-02: 7-day OMO reverse repo rate (elevated to sole primary anchor on 2024-07-22).
 # - Effective 2026-11-02: PBOC switched primary short-term policy rate to Overnight Reverse Repo (1.25%).
 PBOC_POLICY_RATE_SCHEDULE: tuple[tuple[str, float, str], ...] = (
+    ("2020-03-30", 2.20, "OMO_7D"),
+    ("2022-01-17", 2.10, "OMO_7D"),
     ("2022-08-15", 2.00, "OMO_7D"),
     ("2023-06-13", 1.90, "OMO_7D"),
     ("2023-08-15", 1.80, "OMO_7D"),
@@ -320,7 +322,8 @@ class LiveMonetarySyncMixin:
             end_dt = date.fromisoformat(full_3y_until[:10])
             windows: list[tuple[str, str]] = []
             cur_end = end_dt
-            floor_dt = end_dt - timedelta(days=1330)
+            cal_span = 1900 if getattr(self, "lookback_bars", 1350) >= 1200 else 1330
+            floor_dt = end_dt - timedelta(days=cal_span)
             while cur_end >= floor_dt:
                 cur_start = max(floor_dt, cur_end - timedelta(days=29))
                 windows.append((cur_start.strftime("%Y-%m-%d"), cur_end.strftime("%Y-%m-%d")))
@@ -397,7 +400,8 @@ class LiveMonetarySyncMixin:
         if full_3y_backfill and client is not None and hasattr(client, "post") and not is_mocked_get:
             spans: list[tuple[str, str]] = []
             c_end = end_dt
-            for _ in range(4):
+            n_yr = 6 if getattr(self, "lookback_bars", 1350) >= 1200 else 4
+            for _ in range(n_yr):
                 c_start = c_end - timedelta(days=355)
                 spans.append((c_start.strftime("%Y-%m-%d"), c_end.strftime("%Y-%m-%d")))
                 c_end = c_start - timedelta(days=1)
@@ -584,9 +588,12 @@ class LiveMonetarySyncMixin:
             else {}
         )
 
-        need_dr_3y = cnt_by_sid.get("DR007", 0) < 750 or min_dt_by_sid.get("DR007", "9999") > "2023-06-15"
-        need_ncd_3y = cnt_by_sid.get("NCD_1Y_AAA", 0) < 750 or min_dt_by_sid.get("NCD_1Y_AAA", "9999") > "2023-06-15"
-        need_hib_3y = cnt_by_sid.get("CNH_HIBOR_1W", 0) < 750 or min_dt_by_sid.get("CNH_HIBOR_1W", "9999") > "2023-06-15"
+        is_5y = getattr(self, "lookback_bars", 1350) >= 1200
+        min_cnt = 1150 if is_5y else 750
+        min_cut = "2022-01-15" if is_5y else "2023-06-15"
+        need_dr_3y = cnt_by_sid.get("DR007", 0) < min_cnt or min_dt_by_sid.get("DR007", "9999") > min_cut
+        need_ncd_3y = cnt_by_sid.get("NCD_1Y_AAA", 0) < min_cnt or min_dt_by_sid.get("NCD_1Y_AAA", "9999") > min_cut
+        need_hib_3y = cnt_by_sid.get("CNH_HIBOR_1W", 0) < min_cnt or min_dt_by_sid.get("CNH_HIBOR_1W", "9999") > min_cut
 
         ledger_path = Path(store.db_path).parent / "pboc_ops_ledger.json"
         cached_ops: list[dict[str, Any]] = []
@@ -620,7 +627,7 @@ class LiveMonetarySyncMixin:
         )
 
         ncd_lookback = 50 if (need_ncd_3y or lmt > 20) else max(8, int(lmt * 2) + 4)
-        hib_pages = 6 if need_hib_3y else (1 if lmt <= 40 else 2)
+        hib_pages = (10 if is_5y else 6) if need_hib_3y else (1 if lmt <= 40 else 2)
         new_fetched_urls: set[str] = set()
         with ThreadPoolExecutor(max_workers=4) as pool:
             f_dr = pool.submit(self._fetch_dr007_series, client, full_3y_until=latest_date if need_dr_3y else None)

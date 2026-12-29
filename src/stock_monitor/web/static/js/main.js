@@ -42,6 +42,7 @@ function getWinRet(item) {
   if (lookbackWin === 180) return item.ret_180d_pct !== undefined ? item.ret_180d_pct : null;
   if (lookbackWin === 250) return item.ret_250d_pct !== undefined ? item.ret_250d_pct : null;
   if (lookbackWin === 750) return item.ret_750d_pct !== undefined ? item.ret_750d_pct : null;
+  if (lookbackWin === 1250) return item.ret_1250d_pct !== undefined ? item.ret_1250d_pct : null;
   return item.ret_30d_pct !== undefined ? item.ret_30d_pct : item.ret_20d_pct;
 }
 
