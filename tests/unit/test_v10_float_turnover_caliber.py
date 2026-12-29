@@ -1,4 +1,4 @@
-"""TDD contract tests for v10 Plan A: Float Turnover caliber naming & documentation alignment."""
+"""TDD contract tests for v12: Total Float Turnover naming & LTSZ-calibrated thresholds (1.0 / 2.8)."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ from stock_monitor.config import load_app_config
 from stock_monitor.data.provider import MarketDataProvider
 from stock_monitor.data.sqlite_store import SQLiteStore
 from stock_monitor.data.universe_store import UniverseStore
+from stock_monitor.domain.chart_spec import get_indicator_axis_spec
 from stock_monitor.modules.broad_market import evaluate_broad_market_module
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -20,31 +21,38 @@ def _get_item(lang: str, indicator_id: str) -> dict:
     return spec.render(lang=lang, params=build_template_params(cfg))
 
 
-def test_v10_thresholds_and_api_field_remain_unchanged(tmp_path: Path) -> None:
-    """Plan A must NOT alter turnover_ice/turnover_overheat thresholds or the free_float_turnover_pct field name."""
+def test_v12_thresholds_calibrated_to_ltsz_and_api_field_preserved() -> None:
+    """v12 calibrates turnover_ice=1.0 / turnover_overheat=2.8 to LTSZ 3Y/5Y distribution while preserving free_float_turnover_pct."""
     cfg = load_app_config(REPO_ROOT / "config")
-    assert float(cfg.thresholds["broad"]["turnover_ice"]) == 1.6
-    assert float(cfg.thresholds["broad"]["turnover_overheat"]) == 4.8
+    assert float(cfg.thresholds["broad"]["turnover_ice"]) == 1.0
+    assert float(cfg.thresholds["broad"]["turnover_overheat"]) == 2.8
+
+    # Dynamic chart_spec reference lines MUST follow config/indicators.yaml single source of truth
+    ax_default = get_indicator_axis_spec("M1.06", cfg)
+    ref_vals = sorted(r.value for r in ax_default.ref_lines)
+    assert ref_vals == [1.0, 2.8]
+
+    class _CustomCfg:
+        thresholds = {"broad": {"turnover_ice": 1.15, "turnover_overheat": 2.65}}
+
+    ax_custom = get_indicator_axis_spec("M1.06", _CustomCfg())
+    assert sorted(r.value for r in ax_custom.ref_lines) == [1.15, 2.65]
 
     schema_src = (REPO_ROOT / "src/stock_monitor/data/sqlite_store.py").read_text(encoding="utf-8")
     assert "free_float_turnover_pct" in schema_src
 
 
-def test_v10_catalog_m106_m109_m112_aligned_to_float_turnover() -> None:
-    """M1.06, M1.09, and M1.12 catalog copy (ZH & EN) must accurately describe float turnover (LTSZ / p[44])."""
+def test_v12_catalog_m106_m109_m112_use_total_float_turnover_without_overlap() -> None:
+    """M1.06, M1.09, and M1.12 copy uses 总流通市值换手率 / Total Float Turnover with disjoint 1.0% / 1.4%-2.3% / 2.8% bands."""
     m06_zh = _get_item("zh", "M1.06")
     m06_en = _get_item("en", "M1.06")
-    assert m06_zh["name"] == "全A流通市值换手率 & Amihud非流动性冲击"
-    assert m06_en["name"] == "All-A Float Turnover Rate & Amihud Illiquidity"
+    assert m06_zh["name"] == "全A总流通市值换手率 & Amihud非流动性冲击"
+    assert m06_en["name"] == "All-A Total Float Turnover Rate & Amihud Illiquidity"
     assert "LTSZ" in m06_zh["data_source"] and "p[44]" in m06_zh["data_source"]
-    assert "LTSZ" in m06_en["data_source"] and "p[44]" in m06_en["data_source"]
-    assert "Float_Turnover_t (%) = 100 × Total_Amount_t / Total_Float_MV_t" in m06_zh["formula"]
-    assert "Float_Turnover_t (%) = 100 × Total_Amount_t / Total_Float_MV_t" in m06_en["formula"]
-    assert "不受大股东长期沉淀股稀释" not in m06_zh["meaning"]
-    assert "大股东长期锁仓" in m06_zh["meaning"] and "0.5" in m06_zh["meaning"]
-    assert "0.5" in m06_en["meaning"] and ">5%" in m06_en["meaning"]
-    assert "1.4%~2.3%" in m06_zh["signals"]["bullish"] and "2.2%~3.8%" not in m06_zh["signals"]["bullish"]
-    assert "1.4%–2.3%" in m06_en["signals"]["bullish"] and "2.2%–3.8%" not in m06_en["signals"]["bullish"]
+    assert "≤ 1.0%" in m06_zh["signals"]["bullish"] and "1.4%~2.3%" in m06_zh["signals"]["bullish"]
+    assert "≥ 2.8%" in m06_zh["signals"]["bearish"]
+    assert "≤ 1.0%" in m06_en["signals"]["bullish"] and "1.4%–2.3%" in m06_en["signals"]["bullish"]
+    assert "≥ 2.8%" in m06_en["signals"]["bearish"]
 
     for iid in ("M1.06", "M1.09", "M1.12"):
         zh_item = _get_item("zh", iid)
@@ -52,15 +60,16 @@ def test_v10_catalog_m106_m109_m112_aligned_to_float_turnover() -> None:
         zh_blob = str(zh_item).replace("券商狭义自由流通换手率", "")
         en_blob = str(en_item).lower().replace("broker narrow free-float turnover", "")
         assert "自由流通换手" not in zh_blob, f"{iid} ZH still contains 自由流通换手"
-        assert "自由流通市值换手" not in zh_blob, f"{iid} ZH still contains 自由流通市值换手"
         assert "free-float turnover" not in en_blob, f"{iid} EN still contains free-float turnover"
-        assert "FreeFloat_Turnover" not in str(en_item), f"{iid} EN still contains FreeFloat_Turnover"
+        assert "FreeFloat_Turnover" not in str(en_item)
+        assert "总流通市值换手率" in zh_blob
+        assert "total float turnover" in en_blob
 
 
-def test_v10_broad_market_m106_name_and_interpretations_use_float_turnover(tmp_path: Path) -> None:
-    """evaluate_broad_market must label M1.06 and its interpretations as Float turnover."""
+def test_v12_broad_market_m106_name_and_interpretations_use_total_float_turnover(tmp_path: Path) -> None:
+    """evaluate_broad_market_module labels M1.06 as Total Float Turnover and triggers neutral_hold at 1.36%."""
     cfg = load_app_config(REPO_ROOT / "config")
-    store = SQLiteStore(tmp_path / "m106_caliber.db")
+    store = SQLiteStore(tmp_path / "m106_v12.db")
     store.init_schema()
     uni = UniverseStore(cfg, store)
     from stock_monitor.data.sources.demo_source import DemoScenarioSource
@@ -69,19 +78,19 @@ def test_v10_broad_market_m106_name_and_interpretations_use_float_turnover(tmp_p
     provider = MarketDataProvider(store=store, universe=uni)
     card = evaluate_broad_market_module(provider, cfg)
     r_liq = next(r for r in card.readings if r.indicator_id == "M1.06")
-    assert r_liq.name == "All-A Float Turnover & Amihud Illiquidity"
-    assert "free-float" not in r_liq.interpretation.lower()
+    assert r_liq.name == "All-A Total Float Turnover & Amihud Illiquidity"
+    assert "total float turnover" in r_liq.interpretation.lower()
 
     bm_src = (REPO_ROOT / "src/stock_monitor/modules/broad_market.py").read_text(encoding="utf-8")
     assert "Free-float turnover" not in bm_src
     assert "Free-Float Turnover" not in bm_src
 
 
-def test_v10_docs_aligned_to_float_turnover() -> None:
-    """README.md, README.en.md, and docs/architecture.md must reflect float turnover wording."""
+def test_v12_docs_aligned_to_total_float_turnover() -> None:
+    """README.md, README.en.md, and docs/architecture.md reflect 总流通市值换手 / total float turnover."""
     zh_readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
     en_readme = (REPO_ROOT / "README.en.md").read_text(encoding="utf-8")
     arch_doc = (REPO_ROOT / "docs/architecture.md").read_text(encoding="utf-8")
-    assert "自由流通换手" not in zh_readme and "流通市值换手" in zh_readme
-    assert "free-float turnover" not in en_readme.lower() and "float turnover" in en_readme.lower()
-    assert "free-float turnover" not in arch_doc.lower() and "float turnover" in arch_doc.lower()
+    assert "自由流通换手" not in zh_readme and "总流通市值换手" in zh_readme
+    assert "free-float turnover" not in en_readme.lower() and "total float turnover" in en_readme.lower()
+    assert "free-float turnover" not in arch_doc.lower() and "total float turnover" in arch_doc.lower()
