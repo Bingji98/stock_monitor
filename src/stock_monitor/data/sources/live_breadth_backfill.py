@@ -117,6 +117,7 @@ def _recompute_corporate_factors(df: pd.DataFrame) -> pd.DataFrame:
     if n == 0:
         df["adj_factor"] = pd.Series(dtype=float)
         df["split_factor"] = pd.Series(dtype=float)
+        df["p_ref"] = pd.Series(dtype=float)
         return df
     closes = df["close"].to_numpy(dtype=np.float64)
     divs = df["_div_ps"].to_numpy(dtype=np.float64)
@@ -133,7 +134,7 @@ def _recompute_corporate_factors(df: pd.DataFrame) -> pd.DataFrame:
             p_ref_arr[i] = p_ref
             af[i] = af[i - 1] * (closes[i - 1] / p_ref)
         else:
-            p_ref_arr[i] = closes[i - 1]
+            p_ref_arr[i] = closes[i - 1] if (s_i == 1.0 and d_i <= 0.0) else np.nan
             af[i] = af[i - 1] * s_i
     df["adj_factor"] = af
     df["split_factor"] = sf
@@ -429,7 +430,7 @@ class LiveBreadthBackfillMixin:
                             frames_q.append(df_old)
                             cur_first_dt = new_first_dt
                 except Exception as exc:
-                    logger.debug("Two-chunk kline fetch failed for %s: %s", qq, exc)
+                    logger.warning("Multi-chunk kline fetch truncated for %s: %s", qq, exc)
                 if not frames_q:
                     return qq, pd.DataFrame()
                 merged_q = (
@@ -526,7 +527,6 @@ class LiveBreadthBackfillMixin:
 
         valid_ret = active & np.isfinite(prev_close) & (prev_close > 0.0)
         ret_mat = np.where(valid_ret, close_mat / np.maximum(prev_close, 1e-8) - 1.0, np.nan)
-        high_ret = np.where(valid_ret, high_mat / np.maximum(prev_close, 1e-8) - 1.0, np.nan)
 
         tot_cnt = active.sum(axis=1).astype(int)
         adv_cnt = (active & (ret_mat > 1e-6)).sum(axis=1).astype(int)

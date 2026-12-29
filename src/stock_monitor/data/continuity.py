@@ -282,7 +282,9 @@ def compute_exact_limit_masks(
         & np.isfinite(ref_price)
         & (ref_price > 0.0)
         & np.isfinite(raw_close)
+        & (raw_close > 0.0)
         & np.isfinite(raw_high)
+        & (raw_high > 0.0)
     )
     # Vectorized Decimal ROUND_HALF_UP to 0.01 RMB
     zt_raw = ref_price * (1.0 + limit_pct_vec[None, :])

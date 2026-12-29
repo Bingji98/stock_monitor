@@ -199,3 +199,38 @@ def test_v11_backfill_routes_920_to_bj_and_uses_ex_div_p_ref_for_limits(
     # Day 6 (exact +10% touch & broken on MainExDiv): 0 ZT / 1 touch -> 100.0% broken!
     assert int(mb.loc[dates[6], "limit_up_count"]) == 0
     assert float(mb.loc[dates[6], "broken_limit_rate_pct"]) == pytest.approx(100.0)
+
+
+def test_v11_recompute_corporate_factors_p_ref_and_zero_price_guard() -> None:
+    """Direct test for _recompute_corporate_factors p_ref (ex-div/split, anomalous div, empty df) and raw_close>0 guard."""
+    from stock_monitor.data.continuity import compute_exact_limit_masks
+    from stock_monitor.data.sources.live_breadth_backfill import _recompute_corporate_factors
+
+    empty = _recompute_corporate_factors(pd.DataFrame({"close": [], "_div_ps": [], "_split_step": []}))
+    assert "p_ref" in empty.columns and empty.empty
+
+    df = pd.DataFrame(
+        {
+            "close": [20.0, 10.0, 1.0, 0.8],
+            "_div_ps": [0.0, 0.0, 0.0, 1.2],
+            "_split_step": [1.0, 2.0, 1.0, 2.0],
+        }
+    )
+    out = _recompute_corporate_factors(df)
+    assert pd.isna(out["p_ref"].iloc[0])
+    assert float(out["p_ref"].iloc[1]) == pytest.approx(10.0)
+    assert float(out["p_ref"].iloc[2]) == pytest.approx(10.0)
+    assert pd.isna(out["p_ref"].iloc[3])
+
+    # Defensive public-helper guard: raw_close == 0.0 must never trigger limit-down
+    zt, dt, touch = compute_exact_limit_masks(
+        raw_close=np.array([[10.0], [0.0]]),
+        raw_high=np.array([[10.0], [0.0]]),
+        ref_price=np.array([[np.nan], [10.0]]),
+        active=np.array([[True], [True]]),
+        limit_pct_vec=np.array([0.10]),
+        is_st_vec=np.array([False]),
+        first_valid_rows=np.array([0]),
+    )
+    assert not zt.any() and not dt.any() and not touch.any()
+
