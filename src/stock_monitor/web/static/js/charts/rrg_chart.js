@@ -178,12 +178,13 @@ export function renderRRGChart(host, sectors, ctx, opts = {}) {
 
         const g = svgEl("g", { class: "rrg-sector-trail" });
         const isLongTrail = pxPts.length > 90;
+        const isUltraLong = pxPts.length > 500;
         g.appendChild(svgEl("polyline", {
           points: ptsStr,
           fill: "none",
           stroke: col,
-          "stroke-width": isLongTrail ? "1.35" : "2.4",
-          "stroke-opacity": isLongTrail ? "0.32" : "0.92",
+          "stroke-width": isUltraLong ? "1.0" : (isLongTrail ? "1.35" : "2.4"),
+          "stroke-opacity": isUltraLong ? "0.18" : (isLongTrail ? "0.32" : "0.92"),
           "stroke-linecap": "round",
           "stroke-linejoin": "round",
         }));

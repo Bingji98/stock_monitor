@@ -287,6 +287,42 @@ def test_v9_live_source_multichunk_qq_kline_and_pboc_5y_schedule() -> None:
     assert abs(float(rates.loc["2022-03-15"]) - 2.10) < 1e-6
     assert abs(float(rates.loc["2022-09-15"]) - 2.00) < 1e-6
 
+    # 1b. PBOC daily net flows MUST NOT write fake 0.0 rows before earliest ledger announcement date
+    import tempfile
+    with tempfile.TemporaryDirectory() as td:
+        tmp_db = Path(td) / "pboc_clamp.db"
+        st = SQLiteStore(tmp_db)
+        st.init_schema()
+        dts_5y = _make_bdays(1300)
+        st.upsert_index_bars(
+            pd.DataFrame(
+                [
+                    {"symbol": "000300.SH", "trade_date": d.strftime("%Y-%m-%d"), "open": 4000.0, "high": 4010.0, "low": 3990.0, "close": 4000.0, "amount": 1e11}
+                    for d in dts_5y
+                ]
+            )
+        )
+        ledger = Path(td) / "pboc_ops_ledger.json"
+        ledger.write_text(
+            json.dumps(
+                {
+                    "ops": [{"trade_date": "2023-06-05", "tool": "omo", "tenor_days": 7, "amount_yi": 200.0}],
+                    "policy_rates": {},
+                    "fetched_urls": ["https://www.pbc.gov.cn/dummy/1/index.html"],
+                }
+            ),
+            encoding="utf-8",
+        )
+        src_m = LiveMarketSource(lookback_bars=1350)
+        src_m._fetch_dr007_series = lambda *_a, **_k: pd.DataFrame()  # type: ignore[method-assign]
+        src_m._fetch_ncd_1y_aaa = lambda *_a, **_k: pd.DataFrame()  # type: ignore[method-assign]
+        src_m._fetch_cnh_hibor = lambda *_a, **_k: pd.DataFrame()  # type: ignore[method-assign]
+        src_m._fetch_pboc_omo_operations = lambda *_a, **_k: ([], {})  # type: ignore[method-assign]
+        src_m._ingest_monetary_and_hibor(None, st, "2026-12-29", dts_5y, 1350)  # type: ignore[arg-type]
+        pboc_df = st.read_macro_series(["PBOC_TOTAL_NET_YI"])
+        assert not pboc_df.empty
+        assert pboc_df["trade_date"].min().strftime("%Y-%m-%d") >= "2023-06-05"
+
     # 2. Multi-chunk QQ K-line pagination when upstream caps each response at 600 bars
     all_1500_dts = _make_bdays(1500, end_str="2026-12-29")
     all_rows = [

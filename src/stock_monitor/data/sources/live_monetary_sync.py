@@ -675,7 +675,9 @@ class LiveMonetarySyncMixin:
                 )
             )
             if all_ops:
-                net_df = compute_pboc_daily_net_flows(all_ops, full_sse_dates)
+                op_min_ts = pd.Timestamp(min(str(op["trade_date"])[:10] for op in all_ops))
+                pboc_dates = full_sse_dates[full_sse_dates >= op_min_ts]
+                net_df = compute_pboc_daily_net_flows(all_ops, pboc_dates)
                 for col, sid in (
                     ("omo_net_yi", "PBOC_OMO_NET_YI"),
                     ("outright_net_yi", "PBOC_OUTRIGHT_NET_YI"),
