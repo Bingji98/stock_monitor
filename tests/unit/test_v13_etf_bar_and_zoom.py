@@ -141,6 +141,33 @@ def test_v13_m115_explicit_per_series_render_as_contract() -> None:
     m_line = re.search(r'"key": "roll20_net".*?"render_as": "(\w+)"', src)
     assert m_line is not None and m_line.group(1) == "line", "roll20_net must declare render_as='line'"
 
+    # End-to-end propagation check through build_indicator_reading()
+    from stock_monitor.config import load_app_config
+    from stock_monitor.domain.enums import SignalState
+    from stock_monitor.factors.scoring import build_indicator_reading
+
+    cfg = load_app_config(REPO_ROOT / "config")
+    idx = pd.bdate_range("2026-10-01", periods=30)
+    s = pd.Series(np.linspace(-100.0, 100.0, 30), index=idx)
+    r = build_indicator_reading(
+        indicator_id="M1.15",
+        name="PBOC Net",
+        module="broad_market",
+        series=s,
+        unit="100M",
+        pct_window=20,
+        min_periods=5,
+        signal=SignalState.NEUTRAL_HOLD,
+        interpretation="test",
+        sub_series=[
+            {"key": "total_net", "label_en": "Total", "unit": "100M", "color": "#38bdf8", "series": s, "render_as": "net_bar"},
+            {"key": "roll20_net", "label_en": "20D", "unit": "Tn", "color": "#f59e0b", "series": s / 1000.0, "render_as": "line"},
+        ],
+        cfg=cfg,
+    )
+    by_k = {item["key"]: item.get("render_as") for item in r.extra["series_list"]}
+    assert by_k == {"total_net": "net_bar", "roll20_net": "line"}
+
 
 def test_v13_js_bar_mutual_exclusion_and_drag_zoom_slice() -> None:
     """Verify mutual-exclusion bar selection rules and date-range zoom slicing directly via Node ESM."""

@@ -315,13 +315,14 @@ def build_indicator_reading(
                 "signal_short": SIGNAL_SHORT_EN.get(sig_v, sig_v.upper()),
             }
             curve_summaries.append(summary_entry)
-            built_traces.append(
-                {
-                    **summary_entry,
-                    "values": aligned_vals,
-                    "axis_spec": tr_axis,
-                }
-            )
+            trace_item: dict[str, Any] = {
+                **summary_entry,
+                "values": aligned_vals,
+                "axis_spec": tr_axis,
+            }
+            if tr.get("render_as"):
+                trace_item["render_as"] = str(tr["render_as"])
+            built_traces.append(trace_item)
         if len(built_traces) >= 2:
             extra_payload["series_list"] = built_traces
 
