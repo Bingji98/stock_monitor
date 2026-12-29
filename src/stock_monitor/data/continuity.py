@@ -240,3 +240,56 @@ def compute_prev_limit_up_premium_from_roster(
     if matched.empty:
         return None
     return round(float(matched.mean()), 4)
+
+
+def resolve_all_a_qq_prefix(raw_code: str) -> str:
+    """Map a 6-digit A-share / BSE ticker to its Tencent prefix (`bj` before `sh` so `920xxx` never maps to `sh`)."""
+    c = str(raw_code).strip().split(".")[0]
+    if c.startswith(("4", "8", "92")):
+        return "bj"
+    if c.startswith("6"):
+        return "sh"
+    return "sz"
+
+
+def compute_exact_limit_masks(
+    *,
+    raw_close: np.ndarray,
+    raw_high: np.ndarray,
+    ref_price: np.ndarray,
+    active: np.ndarray,
+    limit_pct_vec: np.ndarray,
+    is_st_vec: np.ndarray,
+    first_valid_rows: np.ndarray,
+    ipo_exempt_days: int = 5,
+    eps: float = 0.004,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Compute exact A-share ROUND_HALF_UP limit-up / limit-down / touch-limit-up masks matching live quotes."""
+    n_t, n_s = raw_close.shape
+    row_idx = np.arange(n_t, dtype=np.int64)[:, None]
+    # Exclude row 0, first valid bar of each stock, and first `ipo_exempt_days` bars of stocks listing after row 0
+    is_late_ipo = (first_valid_rows > 0)[None, :]
+    in_ipo_exempt = is_late_ipo & (row_idx >= first_valid_rows[None, :]) & (
+        row_idx < (first_valid_rows + int(ipo_exempt_days))[None, :]
+    )
+    not_first_bar = (row_idx > 0) & (row_idx > first_valid_rows[None, :])
+    non_st = (~is_st_vec)[None, :]
+    valid_lim = (
+        active
+        & not_first_bar
+        & (~in_ipo_exempt)
+        & non_st
+        & np.isfinite(ref_price)
+        & (ref_price > 0.0)
+        & np.isfinite(raw_close)
+        & np.isfinite(raw_high)
+    )
+    # Vectorized Decimal ROUND_HALF_UP to 0.01 RMB
+    zt_raw = ref_price * (1.0 + limit_pct_vec[None, :])
+    dt_raw = ref_price * (1.0 - limit_pct_vec[None, :])
+    zt_px = np.floor(zt_raw * 100.0 + 0.5 + 1e-9) / 100.0
+    dt_px = np.floor(dt_raw * 100.0 + 0.5 + 1e-9) / 100.0
+    zt_mask = valid_lim & (raw_close >= zt_px - eps)
+    dt_mask = valid_lim & (raw_close <= dt_px + eps)
+    touch_zt = valid_lim & (raw_high >= zt_px - eps)
+    return zt_mask, dt_mask, touch_zt

@@ -15,8 +15,10 @@ import pandas as pd
 
 from stock_monitor.data.calendar import CST_TZ as _CST
 from stock_monitor.data.continuity import (
+    compute_exact_limit_masks,
     compute_mid10_50_conc_pct,
     deduplicate_active_all_a_snapshot,
+    resolve_all_a_qq_prefix,
 )
 from stock_monitor.data.sqlite_store import SQLiteStore
 from stock_monitor.domain.constituent_panels import (
@@ -121,17 +123,21 @@ def _recompute_corporate_factors(df: pd.DataFrame) -> pd.DataFrame:
     s_steps = df["_split_step"].to_numpy(dtype=np.float64)
     af = np.ones(n, dtype=np.float64)
     sf = np.ones(n, dtype=np.float64)
+    p_ref_arr = np.full(n, np.nan, dtype=np.float64)
     for i in range(1, n):
         s_i = s_steps[i] if s_steps[i] > 0.0 else 1.0
         d_i = divs[i] if divs[i] > 0.0 else 0.0
         sf[i] = sf[i - 1] * s_i
         if (s_i != 1.0 or d_i > 0.0) and closes[i - 1] > d_i + 1e-6:
             p_ref = (closes[i - 1] - d_i) / s_i
+            p_ref_arr[i] = p_ref
             af[i] = af[i - 1] * (closes[i - 1] / p_ref)
         else:
+            p_ref_arr[i] = closes[i - 1]
             af[i] = af[i - 1] * s_i
     df["adj_factor"] = af
     df["split_factor"] = sf
+    df["p_ref"] = p_ref_arr
     return df
 
 
@@ -382,18 +388,16 @@ class LiveBreadthBackfillMixin:
                 st_mask = snap_a["name"].astype(str).str.upper().str.contains("ST", na=False)
                 st_codes = {str(c) for c in snap_a.loc[st_mask, "code"]}
 
-            qq_items: list[tuple[str, float]] = []
+            qq_items: list[tuple[str, float, bool]] = []
             for raw_c in snap_a["code"].astype(str):
-                pfx = "sh" if raw_c.startswith(("6", "9")) else ("bj" if raw_c.startswith(("4", "8")) else "sz")
-                if raw_c in st_codes:
-                    lim_r = 0.048
-                elif raw_c.startswith(("4", "8", "92")):
-                    lim_r = 0.294
+                pfx = resolve_all_a_qq_prefix(raw_c)
+                if raw_c.startswith(("4", "8", "92")):
+                    lim_r = 0.30
                 elif raw_c.startswith(("688", "689", "300", "301")):
-                    lim_r = 0.195
+                    lim_r = 0.20
                 else:
-                    lim_r = 0.096
-                qq_items.append((f"{pfx}{raw_c}", lim_r))
+                    lim_r = 0.10
+                qq_items.append((f"{pfx}{raw_c}", lim_r, raw_c in st_codes))
 
             def _pull_two_chunk(qq: str) -> tuple[str, pd.DataFrame]:
                 frames_q: list[pd.DataFrame] = []
@@ -429,7 +433,7 @@ class LiveBreadthBackfillMixin:
                 if not frames_q:
                     return qq, pd.DataFrame()
                 merged_q = (
-                    pd.concat(frames_q, ignore_index=True)
+                    pd.concat(list(reversed(frames_q)), ignore_index=True)
                     .drop_duplicates(subset=["trade_date"], keep="last")
                     .sort_values("trade_date")
                     .reset_index(drop=True)
@@ -438,31 +442,47 @@ class LiveBreadthBackfillMixin:
                 return qq, merged_q
 
             worker_fn = _fetch_fn if _fetch_fn is not None else _pull_two_chunk
-            qq_list = [q for q, _ in qq_items]
-            lim_lookup = dict(qq_items)
-            pulled: list[tuple[str, float, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]] = []
+            qq_list = [q for q, _, _ in qq_items]
+            meta_lookup = {q: (lim_r, is_st_f) for q, lim_r, is_st_f in qq_items}
+            pulled: list[tuple[str, float, bool, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]] = []
+            missing_qq: list[str] = []
             all_dt_set: set[str] = set(target_dates)
 
             with ThreadPoolExecutor(max_workers=max_workers) as ex:
                 for qq_code, kdf in ex.map(worker_fn, qq_list):
                     if kdf.empty:
+                        missing_qq.append(qq_code)
                         continue
                     d_arr = kdf["trade_date"].astype(str).to_numpy()
                     all_dt_set.update(d_arr.tolist())
+                    raw_c = kdf["close"].to_numpy(dtype=float)
+                    raw_h = kdf["high"].to_numpy(dtype=float)
                     af_arr = kdf["adj_factor"].to_numpy(dtype=float) if "adj_factor" in kdf.columns else np.ones(len(kdf), dtype=float)
+                    if "p_ref" in kdf.columns:
+                        pref_a = kdf["p_ref"].to_numpy(dtype=float)
+                    else:
+                        pref_a = np.full(len(raw_c), np.nan, dtype=float)
+                        if len(raw_c) > 1:
+                            pref_a[1:] = raw_c[:-1]
+                    lim_r, is_st_f = meta_lookup.get(qq_code, (0.10, False))
                     pulled.append(
                         (
-                            qq_code,
-                            lim_lookup.get(qq_code, 0.096),
-                            d_arr,
+                            qq_code, lim_r, is_st_f, d_arr,
                             kdf["open"].to_numpy(dtype=float) * af_arr,
-                            kdf["close"].to_numpy(dtype=float) * af_arr,
-                            kdf["high"].to_numpy(dtype=float) * af_arr,
+                            raw_c * af_arr,
+                            raw_h * af_arr,
                             kdf["low"].to_numpy(dtype=float) * af_arr,
                             kdf["amount"].to_numpy(dtype=float),
+                            raw_c, raw_h, pref_a,
                         )
                     )
 
+        if missing_qq:
+            n_sh = sum(1 for q in missing_qq if q.startswith("sh"))
+            n_sz = sum(1 for q in missing_qq if q.startswith("sz"))
+            n_bj = sum(1 for q in missing_qq if q.startswith("bj"))
+            n_920 = sum(1 for q in missing_qq if q.startswith("bj920"))
+            logger.info("Breadth backfill %d/%d pulled (missing=%d: sh=%d sz=%d bj=%d [920=%d])", len(pulled), len(snap_a), len(missing_qq), n_sh, n_sz, n_bj, n_920)
         if not pulled:
             return {"backfilled_days": 0, "active_stocks_scanned": 0}
 
@@ -475,17 +495,28 @@ class LiveBreadthBackfillMixin:
         close_mat = np.full((n_t, n_s), np.nan, dtype=np.float64)
         high_mat = np.full((n_t, n_s), np.nan, dtype=np.float64)
         low_mat = np.full((n_t, n_s), np.nan, dtype=np.float64)
+        raw_close_mat = np.full((n_t, n_s), np.nan, dtype=np.float64)
+        raw_high_mat = np.full((n_t, n_s), np.nan, dtype=np.float64)
+        ref_px_mat = np.full((n_t, n_s), np.nan, dtype=np.float64)
         amt_mat = np.zeros((n_t, n_s), dtype=np.float64)
         lim_vec = np.empty(n_s, dtype=np.float64)
+        st_vec = np.zeros(n_s, dtype=bool)
+        first_valid_rows = np.full(n_s, n_t, dtype=np.int64)
 
-        for j, (_qq, lim_v, d_arr, o_a, c_a, h_a, l_a, am_a) in enumerate(pulled):
+        for j, (_qq, lim_v, is_st_f, d_arr, o_a, c_a, h_a, l_a, am_a, rc_a, rh_a, pr_a) in enumerate(pulled):
             r_idx = np.fromiter((dt_to_idx[d] for d in d_arr), dtype=np.int64, count=len(d_arr))
             open_mat[r_idx, j] = o_a
             close_mat[r_idx, j] = c_a
             high_mat[r_idx, j] = h_a
             low_mat[r_idx, j] = l_a
+            raw_close_mat[r_idx, j] = rc_a
+            raw_high_mat[r_idx, j] = rh_a
+            ref_px_mat[r_idx, j] = pr_a
             amt_mat[r_idx, j] = am_a
             lim_vec[j] = lim_v
+            st_vec[j] = is_st_f
+            if len(r_idx) > 0:
+                first_valid_rows[j] = int(r_idx.min())
 
         active = (amt_mat > 0.0) & np.isfinite(close_mat) & (close_mat > 0.0)
         close_df = pd.DataFrame(close_mat)
@@ -551,9 +582,16 @@ class LiveBreadthBackfillMixin:
         mid10_50_arr = np.full(n_t, np.nan, dtype=np.float64)
         bot50_arr = np.full(n_t, np.nan, dtype=np.float64)
         illiq_arr = np.full(n_t, np.nan, dtype=np.float64)
-        zt_mask = active & (ret_mat >= lim_vec[None, :])
-        dt_mask = active & (ret_mat <= -lim_vec[None, :])
-        touch_zt = active & (high_ret >= lim_vec[None, :])
+        # Note: Tencent K-lines omit historical daily ST flags, so current `st_codes` is applied across history
+        zt_mask, dt_mask, touch_zt = compute_exact_limit_masks(
+            raw_close=raw_close_mat,
+            raw_high=raw_high_mat,
+            ref_price=ref_px_mat,
+            active=active,
+            limit_pct_vec=lim_vec,
+            is_st_vec=st_vec,
+            first_valid_rows=first_valid_rows,
+        )
         zt_cnt = zt_mask.sum(axis=1).astype(int)
         dt_cnt = dt_mask.sum(axis=1).astype(int)
         touch_cnt = touch_zt.sum(axis=1).astype(int)
