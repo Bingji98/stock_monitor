@@ -117,7 +117,7 @@ INDICATOR_AXIS_SPECS: dict[str, AxisSpec] = {
     "M1.03": AxisSpec("bounded_pct", "%", 30.0, pivot=50.0, hard_min=0.0, hard_max=100.0, ref_lines=(RefLineSpec(15.0, "15%冰点", "15% Ice", "bull"), RefLineSpec(50.0, "50%中轴", "50% Mid", "neutral"), RefLineSpec(82.0, "82%过热", "82% Overheat", "bear"))),
     "M1.04": AxisSpec("zero_centered", "pts", 60.0, pivot=0.0, ref_lines=(RefLineSpec(0.0, "0轴", "Zero", "neutral"), RefLineSpec(20.0, "+20扩散", "+20 Thrust", "bull"))),
     "M1.05": AxisSpec("zero_centered", "%", 16.0, pivot=0.0, hard_min=-100.0, hard_max=100.0, ref_lines=(RefLineSpec(0.0, "0%净平衡", "0% Net", "neutral"),)),
-    "M1.06": AxisSpec("level_band", "%", 1.2, hard_min=0.0, ref_lines=(RefLineSpec(1.6, "1.6%地量", "1.6% Dry", "bull"), RefLineSpec(4.8, "4.8%高换手", "4.8% Hot", "warn"))),
+    "M1.06": AxisSpec("level_band", "%", 1.2, hard_min=0.0, ref_lines=(RefLineSpec(1.0, "1%地量", "1% Dry", "bull"), RefLineSpec(2.8, "2.8%高换手", "2.8% Hot", "warn"))),
     "M1.07": AxisSpec("bounded_pct", "%", 15.0, hard_min=0.0, hard_max=100.0, ref_lines=(RefLineSpec(48.0, "48%拥挤线", "48% Crowded", "warn"),)),
     "M1.08": AxisSpec("level_band", "%", 2.5, hard_min=0.0, ref_lines=(RefLineSpec(6.8, "6.8%冰点", "6.8% Cold", "bull"), RefLineSpec(10.8, "10.8%过热", "10.8% Hot", "warn"))),
     "M1.09": AxisSpec("level_band", "x", 5.0, hard_min=0.0),
@@ -186,6 +186,13 @@ def get_indicator_axis_spec(indicator_id: str, cfg_or_unit: Any = "", *, cfg: An
             RefLineSpec(ice, f"{ice:g}%冰点", f"{ice:g}% Ice", "bull"),
             RefLineSpec(50.0, "50%中轴", "50% Mid", "neutral"),
             RefLineSpec(hot, f"{hot:g}%过热", f"{hot:g}% Overheat", "bear"),
+        ))
+    if indicator_id == "M1.06":
+        ice = float(th.get("broad", {}).get("turnover_ice", 1.0))
+        hot = float(th.get("broad", {}).get("turnover_overheat", 2.8))
+        return AxisSpec(base.mode, base.unit, base.min_span, base.pivot, base.hard_min, base.hard_max, (
+            RefLineSpec(ice, f"{ice:g}%地量", f"{ice:g}% Dry", "bull"),
+            RefLineSpec(hot, f"{hot:g}%高换手", f"{hot:g}% Hot", "warn"),
         ))
     if indicator_id == "M1.08":
         cold = float(th.get("broad", {}).get("margin_buy_cold", 6.8))

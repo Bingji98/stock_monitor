@@ -295,12 +295,12 @@ ENTRIES_M1: tuple[IndicatorDocSpec, ...] = (
         polarity="sweet_spot",
         unit="%",
         name=BiText(
-            zh="全A流通市值换手率 & Amihud非流动性冲击",
-            en="All-A Float Turnover Rate & Amihud Illiquidity",
+            zh="全A总流通市值换手率 & Amihud非流动性冲击",
+            en="All-A Total Float Turnover Rate & Amihud Illiquidity",
         ),
         tagline=BiText(
             zh="一手看全市场交投冷暖（地量见地价/天量见天价），一手看单位资金砸盘的价格冲击成本（微观流动性枯竭度）。",
-            en="Pairs macro trading velocity (float turnover %) with micro price-impact fragility (Amihud ILLIQ).",
+            en="Pairs macro trading velocity (total float turnover %) with micro price-impact fragility (Amihud ILLIQ).",
         ),
         data_source=BiText(
             zh="中证全指(000985)全A日成交额 + A股总流通市值（东财 LTSZ / 腾讯 p[44]）+ 个股日收益率/成交额截面",
@@ -313,7 +313,7 @@ ENTRIES_M1: tuple[IndicatorDocSpec, ...] = (
                 "同时搭配诺奖经典的 **Amihud 非流动性指标**（每亿元成交引发的涨跌幅绝对值）：当 Amihud 飙升时，说明盘口买盘深度消失，极少量卖单就能引发暴跌（如微盘股流动性危机）。"
             ),
             en=(
-                "Float turnover tracks broad trading velocity normalized by total float market cap (EastMoney LTSZ / Tencent p[44]): drought levels mark apathy bottoms, "
+                "Total float turnover tracks broad trading velocity normalized by total float market cap (EastMoney LTSZ / Tencent p[44]): drought levels mark apathy bottoms, "
                 "while extreme spikes mark speculative blow-offs. Note: this series does not exclude >5% long-term strategic/major shareholder stakes, so readings are typically ~0.5x broker narrow free-float turnover. "
                 "Paired with Amihud Illiquidity (|Return| per 100M RMB volume), spikes expose order-book fragility."
             ),
@@ -330,12 +330,12 @@ ENTRIES_M1: tuple[IndicatorDocSpec, ...] = (
         ),
         signals=SignalPlaybook(
             bullish=BiText(
-                zh="流通市值换手率萎缩至 ≤ {turnover_ice}%（地量冰点），且 Amihud 未出现失控飙升：卖盘彻底枯竭，左侧布局良机；或温和放量至 1.4%~2.3% 健康推升。",
-                en="Float turnover ≤ {turnover_ice}% (apathy floor) with stable Amihud, or healthy expansion in the 1.4%–2.3% sweet spot.",
+                zh="总流通市值换手率萎缩至 ≤ {turnover_ice}%（地量冰点），且 Amihud 未出现失控飙升：卖盘彻底枯竭，左侧布局良机；或温和放量至 1.4%~2.3% 健康推升。",
+                en="Total float turnover ≤ {turnover_ice}% (apathy floor) with stable Amihud, or healthy expansion in the 1.4%–2.3% sweet spot.",
             ),
             neutral=BiText(
-                zh="流通市值换手率介于 {turnover_ice}% ~ {turnover_overheat}%，Amihud 处于近3年中低分位：市场流动性充裕稳健。",
-                en="Float turnover between {turnover_ice}% and {turnover_overheat}% with normal Amihud depth: Healthy market liquidity.",
+                zh="总流通市值换手率介于 {turnover_ice}% ~ {turnover_overheat}%，Amihud 处于近3年中低分位：市场流动性充裕稳健。",
+                en="Total float turnover between {turnover_ice}% and {turnover_overheat}% with normal Amihud depth: Healthy market liquidity.",
             ),
             bearish=BiText(
                 zh="换手率 ≥ {turnover_overheat}%（天量过热筹码派发），或缩量急跌伴随 Amihud 飙升 ≥ 92% 分位（流动性挤兑风险）。",
@@ -482,8 +482,8 @@ ENTRIES_M1: tuple[IndicatorDocSpec, ...] = (
             en="Classic institutional regime gauge: ratio of 20D return volatility to 20D turnover; low = liquid bull, high = fragile bear.",
         ),
         data_source=BiText(
-            zh="中证全指/沪深300日收益率 20 日标准差 ÷ 全A流通市值换手率 20 日均值",
-            en="20D standard deviation of broad index daily returns divided by 20D mean All-A float turnover",
+            zh="中证全指/沪深300日收益率 20 日标准差 ÷ 全A总流通市值换手率 20 日均值",
+            en="20D standard deviation of broad index daily returns divided by 20D mean All-A total float turnover",
         ),
         meaning=BiText(
             zh=(
@@ -657,12 +657,12 @@ ENTRIES_M1: tuple[IndicatorDocSpec, ...] = (
         ),
         meaning=BiText(
             zh=(
-                "M1.06 流通市值换手率消除了多年扩容漂移，适合跨周期统计分位；但在日常盯盘中，**名义全A总成交额（如 1.0 万亿枯水线、1.5 万亿活跃线、2.0~2.5 万亿沸腾线）与较昨日放缩量（±千亿元）**仍是判断增量资金进出最直接的标尺。\n"
+                "M1.06 总流通市值换手率消除了多年扩容漂移，适合跨周期统计分位；但在日常盯盘中，**名义全A总成交额（如 1.0 万亿枯水线、1.5 万亿活跃线、2.0~2.5 万亿沸腾线）与较昨日放缩量（±千亿元）**仍是判断增量资金进出最直接的标尺。\n"
                 "• **盘中防失真折算**：若在交易时段（09:30–14:59）查看，直接拿半天已成交额对比昨日全天会误判为「暴缩数千亿」；系统内置沪深经验 U 型分时累积权重（如早盘 11:30 午休约占全天 **60%**），实时折算**预计全天成交额**参与均量比计算，15:00 收盘后自动切换为精确终值。\n"
                 "• **不重复计权原则**：模块一综合评分已计入剔除扩容漂移的 M1.06 换手率，故 M1.12 专注提供名义规模与 5D/20D 均量比参考，避免在总分中对同一成交额分子重复加权。"
             ),
             en=(
-                "While M1.06 Float Turnover normalizes multi-year market-cap expansion for statistical scoring, A-share practitioners rely heavily on nominal Trillion-RMB thresholds (e.g., 1.0T dry line, 1.5T active line, >2.0T climax) and 20D Volume Ratios. "
+                "While M1.06 Total Float Turnover normalizes multi-year market-cap expansion for statistical scoring, A-share practitioners rely heavily on nominal Trillion-RMB thresholds (e.g., 1.0T dry line, 1.5T active line, >2.0T climax) and 20D Volume Ratios. "
                 "During live trading hours (09:30–14:59 CST), an empirical 240-minute U-curve schedule (e.g., 11:30 lunch ≈ 60% cumulative volume) projects full-day turnover so midday snapshots never trigger false shrinkage alerts. Post-close (≥15:00 CST), exact final turnover is used."
             ),
         ),

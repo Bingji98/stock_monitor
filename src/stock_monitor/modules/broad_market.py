@@ -240,7 +240,7 @@ def evaluate_broad_market_module(
         cfg=cfg,
     )
 
-    # M1.06: Float Turnover % (with U-curve intraday full-day projection) & Amihud Illiquidity Fragility
+    # M1.06: Total Float Turnover % (with U-curve intraday full-day projection) & Amihud Illiquidity Fragility
     turn_s = mb["free_float_turnover_pct"].astype(float).copy() if not mb.empty else pd.Series(dtype=float)
     if now_cst is not None and not turn_s.dropna().empty and pd.notna(turn_s.iloc[-1]):
         last_dt_iso = pd.Timestamp(turn_s.index[-1]).strftime("%Y-%m-%d")
@@ -249,23 +249,23 @@ def evaluate_broad_market_module(
             turn_s.iloc[-1] = float(turn_s.iloc[-1]) / cum_f
     illiq_s = mb["amihud_illiq"] if not mb.empty else pd.Series(dtype=float)
     _, illiq_pct_raw, _ = compute_series_stats(illiq_s, pct_window=win_pct, min_periods=min_p)
-    cur_turn = float(turn_s.dropna().iloc[-1]) if not turn_s.dropna().empty else 2.5
+    cur_turn = float(turn_s.dropna().iloc[-1]) if not turn_s.dropna().empty else 1.45
     illiq_pct = 50.0 if illiq_pct_raw is None else float(illiq_pct_raw)
     if illiq_pct >= 92.0:
         liq_sig = SignalState.BEARISH_EXIT
         liq_txt = f"Amihud illiquidity spiked to {illiq_pct:.0f}th pct; thin order-book flash-crash fragility!"
     elif cur_turn <= th["turnover_ice"]:
         liq_sig = SignalState.BULLISH_ENTRY
-        liq_txt = f"Float turnover at dry-volume floor ({cur_turn:.2f}%); seller exhaustion zone."
+        liq_txt = f"Total float turnover at dry-volume floor ({cur_turn:.2f}%); seller exhaustion zone."
     elif cur_turn >= th["turnover_overheat"]:
         liq_sig = SignalState.WARNING
-        liq_txt = f"Float turnover elevated at {cur_turn:.2f}%; high churn distribution risk."
+        liq_txt = f"Total float turnover elevated at {cur_turn:.2f}%; high churn distribution risk."
     else:
         liq_sig = SignalState.NEUTRAL_HOLD
-        liq_txt = f"Float turnover {cur_turn:.2f}% with normal order-book depth (ILLIQ {illiq_pct:.0f}th pct)."
+        liq_txt = f"Total float turnover {cur_turn:.2f}% with normal order-book depth (ILLIQ {illiq_pct:.0f}th pct)."
     r_liq = build_indicator_reading(
         indicator_id="M1.06",
-        name="All-A Float Turnover & Amihud Illiquidity",
+        name="All-A Total Float Turnover & Amihud Illiquidity",
         module="broad_market",
         series=turn_s,
         unit="%",
@@ -390,7 +390,7 @@ def evaluate_broad_market_module(
         cfg=cfg,
     )
 
-    # M1.09: Huatai Kernel Bull-Bear Ratio (20D Realized Vol / 20D Mean Float Turnover)
+    # M1.09: Huatai Kernel Bull-Bear Ratio (20D Realized Vol / 20D Mean Total Float Turnover)
     rvol_win = int(cfg.windows.get("realized_vol_window", 20))
     if not all_a.empty and not turn_s.empty:
         bb_ratio_s = compute_bull_bear_vol_turnover_ratio(

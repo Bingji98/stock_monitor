@@ -67,19 +67,40 @@ def test_v12_catalog_m106_m109_m112_use_total_float_turnover_without_overlap() -
 
 
 def test_v12_broad_market_m106_name_and_interpretations_use_total_float_turnover(tmp_path: Path) -> None:
-    """evaluate_broad_market_module labels M1.06 as Total Float Turnover and triggers neutral_hold at 1.36%."""
+    """evaluate_broad_market_module labels M1.06 as Total Float Turnover and classifies 0.95/1.36/2.85 correctly."""
     cfg = load_app_config(REPO_ROOT / "config")
     store = SQLiteStore(tmp_path / "m106_v12.db")
     store.init_schema()
     uni = UniverseStore(cfg, store)
     from stock_monitor.data.sources.demo_source import DemoScenarioSource
+    from stock_monitor.domain.enums import SignalState
 
     DemoScenarioSource(scenario="balanced", lookback_days=260).ingest_all(store, uni.list_assets())
-    provider = MarketDataProvider(store=store, universe=uni)
-    card = evaluate_broad_market_module(provider, cfg)
-    r_liq = next(r for r in card.readings if r.indicator_id == "M1.06")
-    assert r_liq.name == "All-A Total Float Turnover & Amihud Illiquidity"
-    assert "total float turnover" in r_liq.interpretation.lower()
+
+    def _eval_at_turnover(val: float):
+        mb = store.read_market_breadth()
+        last_dt = mb.index[-1].strftime("%Y-%m-%d")
+        med_illiq = float(mb["amihud_illiq"].dropna().median())
+        with store._connect() as conn:
+            conn.execute(
+                "UPDATE market_breadth_daily SET free_float_turnover_pct = ?, amihud_illiq = ? WHERE trade_date = ?",
+                (val, med_illiq, last_dt),
+            )
+        card = evaluate_broad_market_module(MarketDataProvider(store=store, universe=uni), cfg)
+        return next(r for r in card.readings if r.indicator_id == "M1.06")
+
+    r_ice = _eval_at_turnover(0.95)
+    assert r_ice.signal == SignalState.BULLISH_ENTRY
+    assert "total float turnover" in r_ice.interpretation.lower()
+
+    r_mid = _eval_at_turnover(1.36)
+    assert r_mid.name == "All-A Total Float Turnover & Amihud Illiquidity"
+    assert r_mid.signal == SignalState.NEUTRAL_HOLD
+    assert "total float turnover" in r_mid.interpretation.lower()
+
+    r_hot = _eval_at_turnover(2.85)
+    assert r_hot.signal == SignalState.WARNING
+    assert "total float turnover" in r_hot.interpretation.lower()
 
     bm_src = (REPO_ROOT / "src/stock_monitor/modules/broad_market.py").read_text(encoding="utf-8")
     assert "Free-float turnover" not in bm_src

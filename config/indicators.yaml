@@ -24,8 +24,8 @@ thresholds:
     ma20_breadth_overheat: 82.0
     trin_ma10_oversold: 1.35
     trin_ma10_overbought: 0.72
-    turnover_ice: 1.6
-    turnover_overheat: 4.8
+    turnover_ice: 1.0
+    turnover_overheat: 2.8
     top5_conc_crowded: 48.0
     micro_cap_crowded: 48.0
     margin_buy_cold: 6.8

@@ -104,10 +104,10 @@ def test_all_audited_catalog_formulas_thresholds_and_axis_specs_match_code() -> 
     assert "SMA_10" in by_id["M1.02"]["formula"] and "EMA_10" not in by_id["M1.02"]["formula"]
     assert any(abs(r.value - 0.72) < 1e-6 for r in INDICATOR_AXIS_SPECS["M1.02"].ref_lines)
 
-    # M1.06: Cross-sectional median scaled x100 (no SMA_20); ref lines 1.6% / 4.8% matching YAML
+    # M1.06: Cross-sectional median scaled x100 (no SMA_20); ref lines 1.0% / 2.8% matching YAML
     assert "SMA_20" not in by_id["M1.06"]["formula"]
     m106_refs = [r.value for r in INDICATOR_AXIS_SPECS["M1.06"].ref_lines]
-    assert 1.6 in m106_refs and 4.8 in m106_refs
+    assert 1.0 in m106_refs and 2.8 in m106_refs
 
     # M1.09: Annualized realized vol (* sqrt(252) * 100) / 20D mean turnover
     assert "252" in by_id["M1.09"]["formula"]
