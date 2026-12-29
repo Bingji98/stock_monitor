@@ -403,17 +403,24 @@ def test_etf_shares_history_backfill_when_db_rows_sparse(
     def _fake_get(_client, url: str, retries: int = 2):  # type: ignore[no-untyped-def]
         if "qt.gtimg.cn" in url:
             return _Resp(text='v_sh510300="1~CSI300ETF~510300~4.00~' + "~".join(["0"] * 68) + '~90000000000~0";')
-        if "RPT_FUND_SCALELIST" in url:
+        if "newfqkline" in url and "sh510300" in url:
             return _Resp(
                 payload={
-                    "result": {
-                        "data": [
-                            {"TRADE_DATE": "2026-12-01 00:00:00", "TOTAL_SHARE": 88_000_000_000.0, "CLOSE_PRICE": 3.95},
-                            {"TRADE_DATE": "2026-12-02 00:00:00", "TOTAL_SHARE": 89_000_000_000.0, "CLOSE_PRICE": 3.98},
-                        ]
+                    "data": {
+                        "sh510300": {
+                            "day": [
+                                ["2026-12-07", "3.94", "3.95", "3.96", "3.93", "100000"],
+                                ["2026-12-08", "3.96", "3.98", "3.99", "3.95", "100000"],
+                            ]
+                        }
                     }
                 }
             )
+        if "COMMON_SSE_ZQPZ_ETFZL_XXPL_ETFGM_SEARCH_L" in url:
+            if "STAT_DATE=2026-12-07" in url:
+                return _Resp(payload={"result": [{"STAT_DATE": "2026-12-07", "SEC_CODE": "510300", "TOT_VOL": "8800000.0"}]})
+            if "STAT_DATE=2026-12-08" in url:
+                return _Resp(payload={"result": [{"STAT_DATE": "2026-12-08", "SEC_CODE": "510300", "TOT_VOL": "8900000.0"}]})
         return _Resp()
 
     monkeypatch.setattr(src, "_get_with_retry", _fake_get)

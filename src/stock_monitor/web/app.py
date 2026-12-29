@@ -112,6 +112,12 @@ def create_app(
         html = (static_dir / "guide.html").read_text(encoding="utf-8")
         return HTMLResponse(html, headers=_no_cache_headers)
 
+    async def architecture_page(_request: Request) -> HTMLResponse:
+        arch_path = Path(__file__).resolve().parents[3] / "docs" / "architecture_guide.html"
+        if not arch_path.exists():
+            return HTMLResponse("Architecture blueprint not found.", status_code=404)
+        return HTMLResponse(arch_path.read_text(encoding="utf-8"), headers=_no_cache_headers)
+
     async def favicon_ico(_request: Request) -> FileResponse:
         return FileResponse(
             static_dir / "favicon.ico",
@@ -239,6 +245,7 @@ def create_app(
     routes = [
         Route("/", endpoint=index_page, methods=["GET"]),
         Route("/guide", endpoint=guide_page, methods=["GET"]),
+        Route("/architecture", endpoint=architecture_page, methods=["GET"]),
         Route("/favicon.ico", endpoint=favicon_ico, methods=["GET"]),
         Route("/api/v1/health", endpoint=health_api, methods=["GET"]),
         Route("/api/v1/catalog", endpoint=catalog_api, methods=["GET"]),

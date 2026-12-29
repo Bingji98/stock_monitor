@@ -1,5 +1,7 @@
 # System Architecture: China A-Share Quantitative Regime & Barbell Rotation Cockpit (V2)
 
+> **Interactive English Architecture & Module-Boundary Blueprint**: Open [`docs/architecture_guide.html`](architecture_guide.html) directly in a browser (or visit `/architecture` when running `stock_monitor serve`) for the interactive layer dependency diagram, complete module boundary specs, candid over-design audit, and boundary verification checklist.
+
 ## 1. Design Philosophy & Open-Source Inspirations
 
 `stock_monitor` synthesizes four battle-tested open-source quantitative engineering patterns into a lightweight, zero-ops local decision cockpit:

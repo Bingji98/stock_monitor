@@ -1,0 +1,961 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0b1120" />
+  <title>stock_monitor — Architecture &amp; Module Boundary Blueprint</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --panel: #111827;
+      --panel-2: #0f172a;
+      --border: rgba(148, 163, 184, 0.2);
+      --border-hi: rgba(56, 189, 248, 0.55);
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --cyan: #38bdf8;
+      --emerald: #10b981;
+      --amber: #f59e0b;
+      --rose: #fb7185;
+      --violet: #a78bfa;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      line-height: 1.55;
+      font-size: 14px;
+    }
+    a { color: var(--cyan); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    code {
+      font-family: var(--mono);
+      font-size: 12px;
+      background: rgba(15, 23, 42, 0.85);
+      border: 1px solid rgba(148, 163, 184, 0.18);
+      padding: 1px 5px;
+      border-radius: 4px;
+      color: #bae6fd;
+    }
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: rgba(11, 17, 32, 0.92);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .badge {
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      padding: 4px 8px;
+      border-radius: 6px;
+      background: rgba(56, 189, 248, 0.15);
+      color: var(--cyan);
+      border: 1px solid rgba(56, 189, 248, 0.4);
+    }
+    .brand h1 { margin: 0; font-size: 17px; font-weight: 700; }
+    .brand p { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
+    .nav-links { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+    .nav-pill {
+      padding: 5px 10px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+      color: var(--text);
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .nav-pill:hover { border-color: var(--cyan); text-decoration: none; }
+    .container { max-width: 1320px; margin: 0 auto; padding: 22px 24px 64px; display: grid; gap: 22px; }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px 20px;
+    }
+    .card h2 {
+      margin: 0 0 6px;
+      font-size: 16px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .card .sub { margin: 0 0 14px; color: var(--muted); font-size: 13px; }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+      gap: 12px;
+    }
+    .kpi {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+    }
+    .kpi .lbl { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+    .kpi .val { font-size: 22px; font-weight: 700; margin-top: 4px; font-family: var(--mono); }
+    .kpi .note { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+    .dag-wrap {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+      overflow-x: auto;
+    }
+    .dag-info {
+      margin-top: 12px;
+      padding: 10px 14px;
+      border-radius: 8px;
+      background: rgba(56, 189, 248, 0.08);
+      border: 1px solid rgba(56, 189, 248, 0.3);
+      font-size: 13px;
+    }
+    .toolbar {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      align-items: center;
+      margin-bottom: 14px;
+    }
+    .search-box {
+      flex: 1 1 240px;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 7px 12px;
+      border-radius: 8px;
+      font-size: 13px;
+    }
+    .search-box:focus { outline: none; border-color: var(--cyan); }
+    .filter-bar { display: flex; gap: 6px; flex-wrap: wrap; }
+    .filter-btn {
+      padding: 5px 10px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+      color: var(--muted);
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .filter-btn.active {
+      background: rgba(56, 189, 248, 0.18);
+      border-color: var(--cyan);
+      color: #e0f2fe;
+      font-weight: 600;
+    }
+    .mod-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(370px, 1fr));
+      gap: 14px;
+    }
+    .mod-card {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      transition: border-color 0.15s ease;
+    }
+    .mod-card:hover { border-color: var(--border-hi); }
+    .mod-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+    .mod-title { font-weight: 700; font-size: 14.5px; font-family: var(--mono); color: #f8fafc; }
+    .layer-tag {
+      font-size: 10.5px;
+      font-family: var(--mono);
+      padding: 2px 7px;
+      border-radius: 99px;
+      border: 1px solid var(--border);
+      white-space: nowrap;
+    }
+    .tag-ok { background: rgba(16, 185, 129, 0.14); color: #34d399; border-color: rgba(16, 185, 129, 0.4); }
+    .tag-warn { background: rgba(245, 158, 11, 0.15); color: #fbbf24; border-color: rgba(245, 158, 11, 0.45); }
+    .tag-risk { background: rgba(251, 113, 133, 0.15); color: #fda4af; border-color: rgba(251, 113, 133, 0.45); }
+    .tag-info { background: rgba(56, 189, 248, 0.14); color: #7dd3fc; border-color: rgba(56, 189, 248, 0.4); }
+    .mod-meta { font-size: 12px; color: var(--muted); font-family: var(--mono); }
+    .mod-sec-lbl { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); margin-bottom: 2px; }
+    .mod-list { margin: 0; padding-left: 17px; font-size: 12.5px; color: #cbd5e1; }
+    .mod-list li { margin-bottom: 2px; }
+    .boundary-box {
+      padding: 7px 10px;
+      border-radius: 6px;
+      background: rgba(251, 113, 133, 0.07);
+      border: 1px solid rgba(251, 113, 133, 0.25);
+      font-size: 12px;
+      color: #fecdd3;
+    }
+    .audit-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 12px; }
+    .audit-item {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 13px 15px;
+    }
+    .audit-item h3 { margin: 0 0 6px; font-size: 14px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .audit-item p { margin: 0 0 8px; font-size: 12.5px; color: #cbd5e1; }
+    .audit-fix { font-size: 12px; color: #86efac; }
+    table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    th { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; background: var(--panel-2); }
+    .check-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid transparent;
+      cursor: pointer;
+    }
+    .check-row:hover { background: rgba(148, 163, 184, 0.06); border-color: var(--border); }
+    .check-row input { margin-top: 3px; accent-color: var(--emerald); width: 15px; height: 15px; }
+    .check-row.done .check-text { text-decoration: line-through; color: var(--muted); }
+    .progress-bar {
+      height: 8px;
+      background: var(--panel-2);
+      border-radius: 99px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      margin-bottom: 12px;
+    }
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--cyan), var(--emerald));
+      transition: width 0.2s ease;
+    }
+    .btn-primary {
+      padding: 6px 12px;
+      border-radius: 7px;
+      border: 1px solid rgba(56, 189, 248, 0.5);
+      background: rgba(56, 189, 248, 0.16);
+      color: #e0f2fe;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-primary:hover { background: rgba(56, 189, 248, 0.28); }
+    .svg-node { cursor: pointer; transition: opacity 0.15s ease; }
+    .svg-node:hover rect { stroke-width: 2.2; }
+    .muted { color: var(--muted); }
+    footer { text-align: center; color: var(--muted); font-size: 12px; padding-top: 10px; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="badge">ARCH BLUEPRINT</span>
+      <div>
+        <h1>stock_monitor — System Architecture &amp; Module Boundary Guide</h1>
+        <p>Living English blueprint for inward-only layering, module contracts, over-design review, and PR boundary verification</p>
+      </div>
+    </div>
+    <nav class="nav-links" aria-label="Section Navigation">
+      <a class="nav-pill" href="#dag">Dependency DAG</a>
+      <a class="nav-pill" href="#modules">Module Boundaries</a>
+      <a class="nav-pill" href="#flows">Runtime Flows</a>
+      <a class="nav-pill" href="#audit">Over-Design Audit</a>
+      <a class="nav-pill" href="#checklist">Boundary Checklist</a>
+      <a class="nav-pill" href="/">Live Cockpit</a>
+      <a class="nav-pill" href="/guide">Indicator Guide</a>
+    </nav>
+  </header>
+
+  <main class="container">
+    <!-- 1. Executive Metrics -->
+    <section class="card" id="overview">
+      <h2>1. Architecture Snapshot &amp; Core Invariants</h2>
+      <p class="sub">Audited directly against <code>src/stock_monitor/</code> (Python + zero-build ES Modules). Use this document as the single architectural contract for all future changes.</p>
+      <div class="kpi-grid">
+        <div class="kpi">
+          <div class="lbl">Source Footprint</div>
+          <div class="val">87 files</div>
+          <div class="note">27,347 LOC across 11 packages</div>
+        </div>
+        <div class="kpi">
+          <div class="lbl">Inward DAG Violations</div>
+          <div class="val" style="color:var(--emerald)">0</div>
+          <div class="note">Strict upward-free import graph</div>
+        </div>
+        <div class="kpi">
+          <div class="lbl">File Size Ceiling</div>
+          <div class="val">&le; 710L</div>
+          <div class="note">6 files currently within 15L of cap</div>
+        </div>
+        <div class="kpi">
+          <div class="lbl">Silent Excepts (Sources)</div>
+          <div class="val" style="color:var(--amber)">44</div>
+          <div class="note">Top reliability refactoring target</div>
+        </div>
+        <div class="kpi">
+          <div class="lbl">Coverage &amp; Schema</div>
+          <div class="val">92.4% / v19</div>
+          <div class="note">Gate &ge; 85%, zero API keys required</div>
+        </div>
+        <div class="kpi">
+          <div class="lbl">Frontend Stack</div>
+          <div class="val">Zero Build</div>
+          <div class="note">Pure ESM + 2-stage SVG, zero innerHTML</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. Interactive Inward-Only Layer DAG -->
+    <section class="card" id="dag">
+      <h2>2. Inward-Only Dependency Architecture (Click Any Layer)</h2>
+      <p class="sub">Dependencies MUST point strictly downward or horizontally within documented contracts. Outer layers (<code>web</code>, <code>cli</code>, <code>data/sources</code>) may never leak into pure domain, math, or regime modules.</p>
+      <div class="dag-wrap">
+        <svg id="arch-dag" viewBox="0 0 1180 390" width="100%" height="370" role="img" aria-label="Layered Dependency Diagram"></svg>
+        <div id="dag-info" class="dag-info">Click any architectural layer node above to inspect its exact allowed imports, forbidden dependencies, and file footprint.</div>
+      </div>
+    </section>
+
+    <!-- 3. Complete Module & Boundary Directory -->
+    <section class="card" id="modules">
+      <h2>3. Package &amp; Module Boundary Directory</h2>
+      <p class="sub">Every package has one cohesive owner role, explicit allowed inputs, and hard forbidden boundaries. Filter by layer or search by filename, symbol, or responsibility.</p>
+      <div class="toolbar">
+        <input id="mod-search" class="search-box" type="search" placeholder="Search package, file, responsibility, or forbidden boundary..." aria-label="Search modules" />
+        <div id="layer-filters" class="filter-bar"></div>
+      </div>
+      <div id="mod-grid" class="mod-grid"></div>
+    </section>
+
+    <!-- 4. End-to-End Runtime Data & Rendering Flows -->
+    <section class="card" id="flows">
+      <h2>4. Canonical Runtime Data &amp; UI Flows</h2>
+      <p class="sub">Three clean pipelines separate network acquisition, deterministic causal scoring, and interactive rendering.</p>
+      <table>
+        <thead>
+          <tr>
+            <th style="width:20%">Pipeline</th>
+            <th style="width:36%">Exact Execution Path</th>
+            <th style="width:44%">Hard Boundary Guarantees</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>A. Live Data Sync &amp; Backfill</strong></td>
+            <td><code>cli.py</code> / <code>web/app.py</code> &rarr; <code>engine/service.py</code> &rarr; <code>data/sources/live_source.py</code> (parallel DAG) &rarr; <code>data/sqlite_store.py</code> (WAL tables)</td>
+            <td>All HTTP retries, rate limits, exchange calendars, and corporate-action factor recomputation terminate inside <code>data/sources/</code> and <code>data/continuity.py</code>. Downstream layers read SQLite exclusively via <code>MarketDataProvider</code>.</td>
+          </tr>
+          <tr>
+            <td><strong>B. Snapshot &amp; Replay Engine</strong></td>
+            <td><code>engine/runner.py</code> &rarr; <code>data/provider.py</code> (as-of clamped) &rarr; <code>factors/*</code> &amp; <code>modules/*</code> &rarr; <code>domain/signals.py</code> &rarr; <code>cockpit_snapshots</code></td>
+            <td>Strict causal alignment: zero lookahead, UTC session-close guard for US/offshore series, 3Y rolling percentile lookback (750d) decoupled from 5Y selectable chart history (1,250d).</td>
+          </tr>
+          <tr>
+            <td><strong>C. Interactive Cockpit &amp; Modal Zoom</strong></td>
+            <td><code>GET /api/v1/cockpit</code> &rarr; <code>main.js</code> &rarr; <code>charts/*.js</code> + <code>chart_engine.js</code> + <code>axis_scale.js</code> + <code>chart_modal.js</code> + <code>zoom_brush.js</code></td>
+            <td>Zero <code>innerHTML</code> (DOM APIs only). Two-stage SVG rendering separates static geometry from pure-math hover hit-testing. Multi-bar cards enforce mutual exclusion via explicit <code>render_as</code>. Expanded modals support horizontal brush zoom with instant range-button reset.</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <!-- 5. Candid Architecture & Over-Design Audit -->
+    <section class="card" id="audit">
+      <h2>5. Whole-Repository Architecture &amp; Over-Design Audit</h2>
+      <p class="sub">Objective assessment of current technical debt, complexity trade-offs, and highest-ROI simplifications to keep the codebase elegant as it evolves.</p>
+      <div id="audit-grid" class="audit-grid"></div>
+      <h3 style="margin:18px 0 8px; font-size:14px;">Essential Complexity vs. Over-Design Matrix</h3>
+      <table>
+        <thead>
+          <tr>
+            <th style="width:24%">Subsystem</th>
+            <th style="width:14%">Verdict</th>
+            <th style="width:32%">Current State</th>
+            <th style="width:30%">Target Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>operators/</code> &amp; <code>domain/</code></td>
+            <td><span class="layer-tag tag-ok">KEEP AS-IS</span></td>
+            <td>Pure, stateless vectorized kernels and dataclasses with zero I/O or circular imports.</td>
+            <td>Preserve strictly. Never allow HTTP, SQLite, or formatting strings into these layers.</td>
+          </tr>
+          <tr>
+            <td>Zero-build ESM + <code>chart_engine.js</code></td>
+            <td><span class="layer-tag tag-ok">KEEP AS-IS</span></td>
+            <td>Fast local startup, testable directly in Node ESM, zero bundler rot, clean SVG separation.</td>
+            <td>Keep modular; split any chart file crossing 650L into pure geometry vs. legend/tooltip helpers.</td>
+          </tr>
+          <tr>
+            <td><code>LiveMarketSource</code> 6-way Mixins</td>
+            <td><span class="layer-tag tag-risk">REFACTOR</span></td>
+            <td>Implicit <code>self.*</code> coupling across 6 mixin files (5,442L total) obscures call dependencies and hides 44 silent <code>except</code> blocks.</td>
+            <td>Extract explicit fetcher collaborators taking <code>(http_client, store, calendar)</code> (already started with <code>live_etf_backfill.py</code>) and log every failure.</td>
+          </tr>
+          <tr>
+            <td>6 Near-710L God Files</td>
+            <td><span class="layer-tag tag-warn">SPLIT SOON</span></td>
+            <td><code>provider.py</code> (707L), <code>styles_charts.css</code> (705L), <code>smart_money.py</code> (702L), <code>live_derivatives_sync.py</code> (702L), <code>styles.css</code> (702L), <code>entries_m1.py</code> (700L).</td>
+            <td>Split along natural sub-domains before next feature addition (e.g., <code>entries_m1_breadth.py</code> + <code>entries_m1_liquidity.py</code>; <code>smart_money_options.py</code> + <code>smart_money_futures.py</code>).</td>
+          </tr>
+          <tr>
+            <td>4-Surface Localization</td>
+            <td><span class="layer-tag tag-warn">SIMPLIFY</span></td>
+            <td>Bilingual text split across <code>i18n.py</code> (623L), <code>js/i18n.js</code> (478L), <code>guide_i18n.js</code> (78L), and <code>catalog/</code> (3,620L).</td>
+            <td>Treat <code>catalog/</code> as single source of truth for indicator copy; avoid duplicating static metric names inside <code>i18n.py</code> and <code>broad_market.py</code>.</td>
+          </tr>
+          <tr>
+            <td>Duplicated Schema Version Constant</td>
+            <td><span class="layer-tag tag-warn">SIMPLIFY</span></td>
+            <td><code>SNAPSHOT_SCHEMA_VERSION = 19</code> hardcoded independently in <code>domain/signals.py</code> and <code>web/static/js/main.js</code>.</td>
+            <td>Expose <code>expected_schema_version</code> in <code>/api/v1/health</code> or <code>ui_meta</code> so frontend never drifts.</td>
+          </tr>
+          <tr>
+            <td><code>demo_source.py</code> Fixtures</td>
+            <td><span class="layer-tag tag-info">TUNE LATER</span></td>
+            <td>616L synthetic data generator whose turnover range (~2.6%) lags real LTSZ calibration (1.44% median).</td>
+            <td>Keep lightweight for unit/integration tests; realign synthetic distributions to match real 5Y LTSZ &amp; breadth stats.</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <!-- 6. Interactive Boundary Verification Checklist -->
+    <section class="card" id="checklist">
+      <h2>6. Feature &amp; PR Boundary Verification Checklist</h2>
+      <p class="sub">Run through this interactive checklist before merging any new feature, indicator, data source, or chart. State persists automatically in browser <code>localStorage</code>.</p>
+      <div class="progress-bar"><div id="check-progress" class="progress-fill"></div></div>
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:10px; flex-wrap:wrap;">
+        <span id="check-status" class="muted" style="font-size:12.5px;">0 / 0 verified</span>
+        <div style="display:flex; gap:8px;">
+          <button id="copy-checklist-btn" class="btn-primary" type="button">Copy Markdown Report</button>
+          <button id="reset-checklist-btn" class="nav-pill" type="button">Reset Checks</button>
+        </div>
+      </div>
+      <div id="checklist-host"></div>
+    </section>
+
+    <footer>
+      <code>stock_monitor</code> Architecture Blueprint &middot; Stored at <code>docs/architecture_guide.html</code> &middot; Served live at <code>/architecture</code> &middot; Pure offline HTML/SVG/JS (zero external dependencies)
+    </footer>
+  </main>
+
+  <script>
+    (function () {
+      "use strict";
+
+      const LAYERS = [
+        {
+          id: "domain",
+          rank: "L1 Core",
+          label: "domain + config",
+          x: 410, y: 310, w: 360, h: 52,
+          color: "#10b981",
+          files: "12 files / 1,620L",
+          allowed: "Standard library + Pydantic/YAML only (zero sibling dependencies)",
+          forbidden: "MUST NOT import operators, data, factors, modules, engine, web, or cli",
+          desc: "Immutable dataclasses, enums, canonical unit registry, axis & trace specs, constituent panels, and validated YAML config."
+        },
+        {
+          id: "operators",
+          rank: "L2 Kernel",
+          label: "operators/",
+          x: 130, y: 230, w: 260, h: 50,
+          color: "#38bdf8",
+          files: "7 files / 962L",
+          allowed: "domain, numpy, pandas",
+          forbidden: "MUST NOT perform HTTP/SQLite I/O or import data, modules, engine, web",
+          desc: "Stateless vectorized quant math: RSRS, LLT, JdK RRG, Log-TRIN, McClellan, Amihud ILLIQ, causal rolling percentiles & Z-scores."
+        },
+        {
+          id: "catalog",
+          rank: "L2 Metadata",
+          label: "catalog/",
+          x: 790, y: 230, w: 260, h: 50,
+          color: "#38bdf8",
+          files: "8 files / 3,620L",
+          allowed: "domain, config",
+          forbidden: "MUST NOT import data, modules, engine, web, or run runtime calculations",
+          desc: "Declarative bilingual encyclopedia (ZH/EN) for all 49 indicators, formulas, data sources, thresholds, and signal playbooks."
+        },
+        {
+          id: "data",
+          rank: "L3 Storage",
+          label: "data/ + data/sources/",
+          x: 130, y: 150, w: 350, h: 50,
+          color: "#a78bfa",
+          files: "17 files / 7,462L",
+          allowed: "domain, operators, sqlite3, httpx",
+          forbidden: "MUST NOT import modules, engine, web, or cli; modules must NEVER import data/sources",
+          desc: "SQLite WAL canonical tables, MarketDataProvider with as-of clamping, trading calendar, continuity/limit math, and live/demo ingestion adapters."
+        },
+        {
+          id: "factors",
+          rank: "L3.5 Panels",
+          label: "factors/",
+          x: 520, y: 150, w: 230, h: 50,
+          color: "#a78bfa",
+          files: "5 files / 1,235L",
+          allowed: "domain, config, operators, data (provider only)",
+          forbidden: "MUST NOT import data/sources, engine, web, or cli",
+          desc: "Reusable cross-asset factor pipelines (sector baskets, equity scoring, liquidity turnover summary, unified reading builder)."
+        },
+        {
+          id: "modules",
+          rank: "L4 Regimes",
+          label: "modules/",
+          x: 790, y: 150, w: 260, h: 50,
+          color: "#f59e0b",
+          files: "8 files / 3,354L",
+          allowed: "domain, config, operators, data (provider), factors",
+          forbidden: "MUST NOT import data/sources, engine, web, or cli (zero raw HTTP or SQL)",
+          desc: "6 quantitative regime evaluators (Broad Market, Smart Money, Hard Tech, Dividend Defense, Barbell Synthesis, Monetary/Learning)."
+        },
+        {
+          id: "engine",
+          rank: "L5 Orchestration",
+          label: "engine/ + i18n.py",
+          x: 370, y: 76, w: 440, h: 48,
+          color: "#fb7185",
+          files: "4 files / 1,261L",
+          allowed: "All inner layers (domain, config, operators, catalog, data, factors, modules)",
+          forbidden: "MUST NOT import Starlette/FastAPI HTTP objects or CLI argument parsers",
+          desc: "DashboardEngine snapshot runner, CockpitService caching/replay/live sync coordinator, and backend payload localization."
+        },
+        {
+          id: "edges",
+          rank: "L6 Delivery",
+          label: "web/ + web/static/ + cli.py",
+          x: 270, y: 10, w: 640, h: 44,
+          color: "#e2e8f0",
+          files: "25 files / 7,960L",
+          allowed: "engine, i18n, domain, config (thin transport & pure DOM/SVG rendering only)",
+          forbidden: "MUST NOT embed quantitative formulas, SQL queries, upstream HTTP scrapes, or innerHTML",
+          desc: "Starlette HTTP API & static file host, CLI commands, and zero-build ES Module SVG cockpit with modal brush zoom."
+        }
+      ];
+
+      const EDGES = [
+        ["edges", "engine"],
+        ["engine", "modules"], ["engine", "factors"], ["engine", "data"], ["engine", "catalog"],
+        ["modules", "factors"], ["modules", "data"], ["modules", "operators"], ["modules", "domain"],
+        ["factors", "data"], ["factors", "operators"], ["factors", "domain"],
+        ["data", "operators"], ["data", "domain"],
+        ["operators", "domain"], ["catalog", "domain"]
+      ];
+
+      const MODULES = [
+        {
+          pkg: "domain/",
+          layer: "L1 Core",
+          files: 10, lines: 1436, maxFile: "domain/trace_spec.py (342L)", status: "ok",
+          owns: [
+            "Core immutable models (AssetSpec, IndicatorReading, ModuleScoreCard, BarbellCockpitSnapshot)",
+            "Enums (SignalState, BarbellRole, MarketRegime), unit registry, physical AxisSpec & RefLineSpec",
+            "Per-curve signal evaluator (trace_spec.py) and flagship constituent/ETF panels"
+          ],
+          allowed: ["Python stdlib", "dataclasses / typing"],
+          forbidden: "Zero pandas I/O, zero SQLite, zero httpx, zero references to data/modules/engine/web."
+        },
+        {
+          pkg: "config.py + config/*.yaml",
+          layer: "L1 Core",
+          files: 4, lines: 184, maxFile: "config.py (110L)", status: "ok",
+          owns: [
+            "Validated loading of settings.yaml, indicators.yaml, and universe.yaml",
+            "Single source of truth for windows (chart_history_days: 1250, percentile_lookback: 750) and thresholds"
+          ],
+          allowed: ["domain", "PyYAML"],
+          forbidden: "No runtime network calls or dynamic database mutations."
+        },
+        {
+          pkg: "operators/",
+          layer: "L2 Kernel",
+          files: 7, lines: 962, maxFile: "operators/microstructure.py (213L)", status: "ok",
+          owns: [
+            "Pure vectorized numpy/pandas math: RSRS, LLT, JdK RRG, Log-TRIN, McClellan, Amihud ILLIQ",
+            "Causal rolling percentiles & Z-scores (strictly backward-looking, min_periods enforced)",
+            "Safe division, log-ratio guards, and Pandas 3.0+ CoW-safe helpers"
+          ],
+          allowed: ["domain", "numpy", "pandas"],
+          forbidden: "Zero I/O, zero network, zero database reads, zero UI labels."
+        },
+        {
+          pkg: "catalog/",
+          layer: "L2 Metadata",
+          files: 8, lines: 3620, maxFile: "catalog/entries_m1.py (700L)", status: "warn",
+          owns: [
+            "Bilingual (ZH/EN) indicator encyclopedia specifications across M1-M6",
+            "Dynamic template parameter binding from config/indicators.yaml thresholds",
+            "Audit-verified formula, data-source, and signal playbook documentation"
+          ],
+          allowed: ["domain", "config"],
+          forbidden: "No live DB queries or computation. Note: entries_m1.py is at 700L (10L below 710L cap) - split next."
+        },
+        {
+          pkg: "data/",
+          layer: "L3 Storage",
+          files: 6, lines: 2020, maxFile: "data/provider.py (707L)", status: "warn",
+          owns: [
+            "SQLiteStore (WAL mode, 13 canonical tables, atomic batch upserts, snapshot cache)",
+            "MarketDataProvider (unified as-of clamped query facade with UTC offshore session alignment)",
+            "Trading calendar, UniverseStore overrides, and continuity/exact-limit math (continuity.py)"
+          ],
+          allowed: ["domain", "operators", "sqlite3", "pandas"],
+          forbidden: "Must not import modules, engine, or web. Note: provider.py is at 707L (3L from ceiling) - split by asset class next."
+        },
+        {
+          pkg: "data/sources/",
+          layer: "L3 Ingestion",
+          files: 11, lines: 5442, maxFile: "live_derivatives_sync.py (702L)", status: "risk",
+          owns: [
+            "All external HTTP acquisition: Tencent K-line/snapshot, EastMoney margin/macro, SSE official 5Y ETF archive, PBOC ops, CFETS DR007/NCD, CFFEX/options",
+            "Full All-A 5Y breadth backfill (5,570 stocks) & corporate-action factor stitching",
+            "Deterministic DemoScenarioSource for offline tests"
+          ],
+          allowed: ["data", "domain", "operators", "httpx"],
+          forbidden: "NEVER imported by modules/, factors/, or web/. Technical debt: 44 silent except blocks & 6-way mixin coupling."
+        },
+        {
+          pkg: "factors/",
+          layer: "L3.5 Panels",
+          files: 5, lines: 1235, maxFile: "factors/scoring.py (491L)", status: "ok",
+          owns: [
+            "Standardized IndicatorReading builder with causal 3Y percentiles, multi-horizon deltas, and per-curve summaries",
+            "Sector basket synthesis (7 tech tracks + custom sectors), equity factor diagnostics, and liquidity/turnover summary"
+          ],
+          allowed: ["domain", "config", "operators", "data (provider)"],
+          forbidden: "No direct HTTP fetching or raw SQL; always read through MarketDataProvider."
+        },
+        {
+          pkg: "modules/",
+          layer: "L4 Regimes",
+          files: 8, lines: 3354, maxFile: "modules/smart_money.py (702L)", status: "warn",
+          owns: [
+            "6 independent regime scoring evaluators: broad_market, smart_money, tech_offense, dividend_defense, barbell, _monetary_indicators, _learning_indicators",
+            "Domain-calibrated threshold classification and sub-series assembly (including explicit render_as contracts)"
+          ],
+          allowed: ["domain", "config", "operators", "data (provider)", "factors"],
+          forbidden: "No network/SQLite calls, no web/HTTP concerns. Note: smart_money.py is at 702L - split options vs. futures next."
+        },
+        {
+          pkg: "engine/ + i18n.py",
+          layer: "L5 Orchestration",
+          files: 4, lines: 1261, maxFile: "i18n.py (623L)", status: "ok",
+          owns: [
+            "DashboardEngine: orchestrates all 6 modules + barbell synthesis + snapshot persistence",
+            "CockpitService: live sync throttling, historical as-of replay, universe CRUD, and catalog rendering",
+            "i18n.py: backend snapshot localization (ZH/EN) before HTTP serialization"
+          ],
+          allowed: ["All inner layers (L1-L4)"],
+          forbidden: "No Starlette Request/Response objects or CLI argument parsing."
+        },
+        {
+          pkg: "web/ + cli.py",
+          layer: "L6 Delivery",
+          files: 3, lines: 481, maxFile: "web/app.py (267L)", status: "ok",
+          owns: [
+            "Thin Starlette ASGI app (/, /guide, /architecture, /favicon.ico, /api/v1/*) with NaN-safe JSON serialization",
+            "CLI entrypoint (stock_monitor sync / serve / backfill-breadth)"
+          ],
+          allowed: ["engine", "i18n", "domain", "config"],
+          forbidden: "No quantitative math, no raw SQL, no inline business thresholds."
+        },
+        {
+          pkg: "web/static/",
+          layer: "L6 Frontend",
+          files: 22, lines: 7479, maxFile: "styles_charts.css (705L)", status: "warn",
+          owns: [
+            "Zero-build ES Module cockpit: 2-stage interactive SVG chart_engine.js, semantic axis_scale.js, modal manager, drag-box zoom_brush.js",
+            "Mutually exclusive net_bar rendering, partial-history clamping, high-density batched bar paths (>400 bars)",
+            "Strict DOM API rendering (zero innerHTML XSS surface)"
+          ],
+          allowed: ["Browser DOM / SVG APIs", "Backend JSON payloads (/api/v1/*)"],
+          forbidden: "Zero innerHTML, zero quantitative indicator recalculation, zero hardcoded thresholds that belong in axis_spec."
+        }
+      ];
+
+      const AUDIT_FINDINGS = [
+        {
+          title: "44 Silent Exception Handlers in data/sources/",
+          sev: "HIGH",
+          tagCls: "tag-risk",
+          desc: "Forty-four bare except blocks swallow errors without logging or raising. This exact pattern masked EastMoney's deleted RPT_FUND_SCALELIST endpoint (code 9501) for weeks.",
+          fix: "Action: Replace silent returns with structured logger.warning(..., exc_info=False) and track per-feed freshness telemetry in /api/v1/health."
+        },
+        {
+          title: "6-Way Mixin Inheritance in LiveMarketSource",
+          sev: "MEDIUM",
+          tagCls: "tag-warn",
+          desc: "LiveMarketSource inherits from 6 sync mixins (5,442L total) relying on implicit self._get_with_retry and shared state. Hard to unit-test in isolation without monkeypatching private methods.",
+          fix: "Action: Migrate mixins incrementally into stateless collaborator modules accepting (client, store, config) - matching live_etf_backfill.py."
+        },
+        {
+          title: "6 Source Files Within 15 Lines of the 710L Cap",
+          sev: "MEDIUM",
+          tagCls: "tag-warn",
+          desc: "provider.py (707L), styles_charts.css (705L), smart_money.py (702L), live_derivatives_sync.py (702L), styles.css (702L), and entries_m1.py (700L) have almost zero headroom.",
+          fix: "Action: Proactively split each file along domain seams before adding new indicators or endpoints."
+        },
+        {
+          title: "Four Overlapping Localization Surfaces",
+          sev: "LOW",
+          tagCls: "tag-info",
+          desc: "Bilingual text lives in catalog/ (3,620L), i18n.py (623L), js/i18n.js (478L), and guide_i18n.js (78L). Terminology edits require touching multiple files.",
+          fix: "Action: Route indicator names/labels directly from catalog/ single source of truth; reserve i18n.js solely for chrome/UI widgets."
+        },
+        {
+          title: "Duplicated Schema Version Constant",
+          sev: "LOW",
+          tagCls: "tag-info",
+          desc: "SNAPSHOT_SCHEMA_VERSION = 19 is defined separately in domain/signals.py and web/static/js/main.js.",
+          fix: "Action: Emit expected_schema_version in /api/v1/health and ui_meta so frontend cache checks read dynamically."
+        },
+        {
+          title: "Clean Inward DAG & Zero-Build Frontend",
+          sev: "STRENGTH",
+          tagCls: "tag-ok",
+          desc: "AST analysis confirms 0 upward layer violations, zero network/SQL leaks into operators/modules, 92.4% test coverage, and zero-build Node-testable ES modules.",
+          fix: "Keep: Enforce these invariants continuously via test_v2_clean_architecture_no_legacy.py and the checklist below."
+        }
+      ];
+
+      const CHECKLIST = [
+        "Inward-only imports: No module in domain/, operators/, catalog/, data/, factors/, or modules/ imports an outer layer.",
+        "Provider boundary: New indicator logic in modules/ or factors/ reads data strictly via MarketDataProvider (zero direct SQL or httpx).",
+        "No silent failures: Every new data/sources/ fetcher logs structured warnings on HTTP/schema errors and handles partial histories cleanly.",
+        "Causal math & unit registry: Rolling stats use causal backward windows (750d), zero lookahead, and canonical units from domain/unit_registry.py.",
+        "Single source of truth for thresholds: New thresholds live in config/indicators.yaml and propagate dynamically to catalog/ and domain/chart_spec.py.",
+        "Chart visual contract: Multi-bar series declare explicit render_as='net_bar' vs. 'line'; never coerce bars into lines or lines into bars.",
+        "Modal zoom & 5Y resilience: Time-series charts handle partial histories (<5Y), >400-bar batching, and expanded modal drag-box zoom + reset.",
+        "Security & hygiene: Zero innerHTML in web/static/js/, zero hardcoded API keys/secrets, zero emojis in Python comments.",
+        "Line budget & tests: Every file under src/stock_monitor/ stays <= 710 lines; TDD tests + coverage gate (>= 85%) + code review pass."
+      ];
+
+      function mk(tag, cls, text) {
+        const node = document.createElement(tag);
+        if (cls) node.className = cls;
+        if (text !== undefined) node.textContent = text;
+        return node;
+      }
+
+      function mkSvg(tag, attrs) {
+        const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+        Object.entries(attrs || {}).forEach(([k, v]) => node.setAttribute(k, String(v)));
+        return node;
+      }
+
+      // Render Interactive SVG DAG
+      const dagSvg = document.getElementById("arch-dag");
+      const dagInfo = document.getElementById("dag-info");
+      const defs = mkSvg("defs");
+      const marker = mkSvg("marker", { id: "arrow", viewBox: "0 0 10 10", refX: "8", refY: "5", markerWidth: "6", markerHeight: "6", orient: "auto-start-reverse" });
+      marker.appendChild(mkSvg("path", { d: "M 0 1 L 10 5 L 0 9 z", fill: "#64748b" }));
+      defs.appendChild(marker);
+      dagSvg.appendChild(defs);
+
+      const byId = new Map(LAYERS.map((l) => [l.id, l]));
+      const edgeEls = [];
+      const nodeEls = new Map();
+
+      EDGES.forEach(([fromId, toId]) => {
+        const a = byId.get(fromId);
+        const b = byId.get(toId);
+        const x1 = a.x + a.w / 2;
+        const y1 = a.y + a.h;
+        const x2 = b.x + b.w / 2;
+        const y2 = b.y;
+        const midY = (y1 + y2) / 2;
+        const path = mkSvg("path", {
+          d: `M ${x1} ${y1} C ${x1} ${midY}, ${x2} ${midY}, ${x2} ${y2 - 2}`,
+          fill: "none",
+          stroke: "rgba(148, 163, 184, 0.35)",
+          "stroke-width": "1.5",
+          "marker-end": "url(#arrow)"
+        });
+        dagSvg.appendChild(path);
+        edgeEls.push({ fromId, toId, el: path });
+      });
+
+      function selectLayer(id) {
+        const target = byId.get(id);
+        if (!target) return;
+        const related = new Set([id]);
+        edgeEls.forEach((e) => {
+          const hit = e.fromId === id || e.toId === id;
+          if (hit) { related.add(e.fromId); related.add(e.toId); }
+          e.el.setAttribute("stroke", hit ? target.color : "rgba(148, 163, 184, 0.14)");
+          e.el.setAttribute("stroke-width", hit ? "2.4" : "1.2");
+        });
+        nodeEls.forEach((g, nid) => {
+          g.style.opacity = related.has(nid) ? "1" : "0.35";
+        });
+        dagInfo.replaceChildren();
+        const b1 = mk("strong", "", `[${target.rank}] ${target.label} (${target.files}) — `);
+        b1.style.color = target.color;
+        dagInfo.appendChild(b1);
+        dagInfo.appendChild(document.createTextNode(`${target.desc} `));
+        dagInfo.appendChild(mk("br"));
+        dagInfo.appendChild(mk("strong", "", "Allowed: "));
+        dagInfo.appendChild(document.createTextNode(`${target.allowed}   |   `));
+        const fb = mk("strong", "", "Forbidden: ");
+        fb.style.color = "#fda4af";
+        dagInfo.appendChild(fb);
+        dagInfo.appendChild(document.createTextNode(target.forbidden));
+      }
+
+      LAYERS.forEach((l) => {
+        const g = mkSvg("g", { class: "svg-node" });
+        g.appendChild(mkSvg("rect", {
+          x: l.x, y: l.y, width: l.w, height: l.h, rx: 9,
+          fill: "#111827", stroke: l.color, "stroke-width": "1.6"
+        }));
+        const t1 = mkSvg("text", { x: l.x + 12, y: l.y + 20, fill: "#f8fafc", "font-size": "13", "font-weight": "700", "font-family": "ui-monospace, Menlo, monospace" });
+        t1.textContent = `${l.rank}  ${l.label}`;
+        const t2 = mkSvg("text", { x: l.x + 12, y: l.y + 38, fill: "#94a3b8", "font-size": "11", "font-family": "ui-monospace, Menlo, monospace" });
+        t2.textContent = l.files;
+        g.appendChild(t1);
+        g.appendChild(t2);
+        g.addEventListener("click", () => selectLayer(l.id));
+        dagSvg.appendChild(g);
+        nodeEls.set(l.id, g);
+      });
+
+      // Render Module Directory
+      const modGrid = document.getElementById("mod-grid");
+      const filterBar = document.getElementById("layer-filters");
+      const searchBox = document.getElementById("mod-search");
+      const layerChoices = ["ALL", ...new Set(MODULES.map((m) => m.layer))];
+      let activeLayer = "ALL";
+
+      function renderFilters() {
+        filterBar.replaceChildren();
+        layerChoices.forEach((ly) => {
+          const btn = mk("button", ly === activeLayer ? "filter-btn active" : "filter-btn", ly);
+          btn.type = "button";
+          btn.addEventListener("click", () => {
+            activeLayer = ly;
+            renderFilters();
+            renderModules();
+          });
+          filterBar.appendChild(btn);
+        });
+      }
+
+      function renderModules() {
+        const q = (searchBox.value || "").trim().toLowerCase();
+        modGrid.replaceChildren();
+        MODULES.filter((m) => {
+          if (activeLayer !== "ALL" && m.layer !== activeLayer) return false;
+          if (!q) return true;
+          const hay = `${m.pkg} ${m.layer} ${m.maxFile} ${m.owns.join(" ")} ${m.allowed.join(" ")} ${m.forbidden}`.toLowerCase();
+          return hay.includes(q);
+        }).forEach((m) => {
+          const card = mk("article", "mod-card");
+          const head = mk("div", "mod-head");
+          head.appendChild(mk("div", "mod-title", m.pkg));
+          const statusCls = m.status === "ok" ? "tag-ok" : (m.status === "warn" ? "tag-warn" : "tag-risk");
+          head.appendChild(mk("span", `layer-tag ${statusCls}`, m.layer));
+          card.appendChild(head);
+          card.appendChild(mk("div", "mod-meta", `${m.files} files · ${m.lines.toLocaleString("en-US")} LOC · max: ${m.maxFile}`));
+
+          card.appendChild(mk("div", "mod-sec-lbl", "Owns"));
+          const ul = mk("ul", "mod-list");
+          m.owns.forEach((o) => ul.appendChild(mk("li", "", o)));
+          card.appendChild(ul);
+
+          card.appendChild(mk("div", "mod-sec-lbl", "Allowed Imports"));
+          card.appendChild(mk("div", "mod-meta", m.allowed.join(" · ")));
+
+          const fb = mk("div", "boundary-box");
+          fb.appendChild(mk("strong", "", "Boundary: "));
+          fb.appendChild(document.createTextNode(m.forbidden));
+          card.appendChild(fb);
+          modGrid.appendChild(card);
+        });
+      }
+
+      searchBox.addEventListener("input", renderModules);
+      renderFilters();
+      renderModules();
+
+      // Render Audit Grid
+      const auditGrid = document.getElementById("audit-grid");
+      AUDIT_FINDINGS.forEach((f) => {
+        const box = mk("div", "audit-item");
+        const h3 = mk("h3");
+        h3.appendChild(mk("span", "", f.title));
+        h3.appendChild(mk("span", `layer-tag ${f.tagCls}`, f.sev));
+        box.appendChild(h3);
+        box.appendChild(mk("p", "", f.desc));
+        box.appendChild(mk("div", "audit-fix", f.fix));
+        auditGrid.appendChild(box);
+      });
+
+      // Render Persistent Boundary Checklist
+      const STORE_KEY = "stock_monitor_arch_checklist_v1";
+      let checkedState = {};
+      try { checkedState = JSON.parse(localStorage.getItem(STORE_KEY) || "{}"); } catch (_) { checkedState = {}; }
+
+      const checkHost = document.getElementById("checklist-host");
+      const checkStatus = document.getElementById("check-status");
+      const checkProgress = document.getElementById("check-progress");
+
+      function renderChecklist() {
+        checkHost.replaceChildren();
+        let done = 0;
+        CHECKLIST.forEach((txt, idx) => {
+          const isDone = Boolean(checkedState[idx]);
+          if (isDone) done += 1;
+          const row = mk("label", isDone ? "check-row done" : "check-row");
+          const cb = mk("input");
+          cb.type = "checkbox";
+          cb.checked = isDone;
+          cb.addEventListener("change", () => {
+            checkedState[idx] = cb.checked;
+            try { localStorage.setItem(STORE_KEY, JSON.stringify(checkedState)); } catch (_) {}
+            renderChecklist();
+          });
+          row.appendChild(cb);
+          row.appendChild(mk("span", "check-text", txt));
+          checkHost.appendChild(row);
+        });
+        checkStatus.textContent = `${done} / ${CHECKLIST.length} boundaries verified`;
+        checkProgress.style.width = `${Math.round((done / CHECKLIST.length) * 100)}%`;
+      }
+
+      document.getElementById("reset-checklist-btn").addEventListener("click", () => {
+        checkedState = {};
+        try { localStorage.removeItem(STORE_KEY); } catch (_) {}
+        renderChecklist();
+      });
+
+      document.getElementById("copy-checklist-btn").addEventListener("click", (ev) => {
+        const md = [
+          "### Architecture & Boundary Audit",
+          ...CHECKLIST.map((t, i) => `- [${checkedState[i] ? "x" : " "}] ${t}`)
+        ].join("\n");
+        const btn = ev.currentTarget;
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(md).then(() => {
+            btn.textContent = "Copied Markdown!";
+            setTimeout(() => { btn.textContent = "Copy Markdown Report"; }, 1600);
+          }).catch(() => {});
+        }
+      });
+
+      renderChecklist();
+    })();
+  </script>
+</body>
+</html>

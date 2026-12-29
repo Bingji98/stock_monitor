@@ -17,11 +17,12 @@ import {
   safeDiff,
   safeRatio,
 } from "./window_slice.js";
+import { attachDragZoomBrush, sliceDateRange } from "./zoom_brush.js";
 
 const allALegendHidden = new Set();
 const techLegendHidden = new Set();
 
-function sliceLiquidityWindow(turnoverSummary, lookbackWin, requireTech = false) {
+function sliceLiquidityWindow(turnoverSummary, lookbackWin, requireTech = false, zoomRange = null) {
   const hist = (turnoverSummary && turnoverSummary.history) || {};
   const dates = hist.dates || [];
   if (dates.length < 2) return null;
@@ -32,24 +33,31 @@ function sliceLiquidityWindow(turnoverSummary, lookbackWin, requireTech = false)
     : [(hist.all_a_turnover_tn || []).slice(rawCut)];
   const leadSkip = findFirstValidIndex(checkArrs, rawN);
   if (leadSkip < 0 || rawN - leadSkip < 2) return null;
-  const cut = rawCut + leadSkip;
-  const n = rawN - leadSkip;
+  let cut = rawCut + leadSkip;
+  let endExcl = dates.length;
+  const baseDates = dates.slice(cut);
+  const zRange = zoomRange ? sliceDateRange(baseDates, zoomRange) : null;
+  if (zRange) {
+    cut += zRange.startIdx;
+    endExcl = cut + (zRange.endIdx - zRange.startIdx + 1);
+  }
+  const n = endExcl - cut;
 
   return {
     n,
-    isIntradayProjected: Boolean(turnoverSummary && turnoverSummary.is_intraday_projected),
-    dates: dates.slice(cut),
-    allATn: (hist.all_a_turnover_tn || []).slice(cut),
-    allAMa5Tn: (hist.all_a_ma5_tn || []).slice(cut),
-    allAMa20Tn: (hist.all_a_ma20_tn || []).slice(cut),
-    allAMa60Tn: (hist.all_a_ma60_tn || []).slice(cut),
-    techYi: (hist.tech_turnover_yi || []).slice(cut),
-    techMa20Yi: (hist.tech_ma20_yi || []).slice(cut),
-    techMa60Yi: (hist.tech_ma60_yi || []).slice(cut),
-    tmtSharePct: (hist.tmt_share_pct || []).slice(cut),
-    tmtShareMa20Pct: (hist.tmt_share_ma20_pct || []).slice(cut),
-    tmtShareMa60Pct: (hist.tmt_share_ma60_pct || []).slice(cut),
-    star50Yi: (hist.star50_turnover_yi || []).slice(cut),
+    isIntradayProjected: Boolean(turnoverSummary && turnoverSummary.is_intraday_projected) && endExcl === dates.length,
+    dates: dates.slice(cut, endExcl),
+    allATn: (hist.all_a_turnover_tn || []).slice(cut, endExcl),
+    allAMa5Tn: (hist.all_a_ma5_tn || []).slice(cut, endExcl),
+    allAMa20Tn: (hist.all_a_ma20_tn || []).slice(cut, endExcl),
+    allAMa60Tn: (hist.all_a_ma60_tn || []).slice(cut, endExcl),
+    techYi: (hist.tech_turnover_yi || []).slice(cut, endExcl),
+    techMa20Yi: (hist.tech_ma20_yi || []).slice(cut, endExcl),
+    techMa60Yi: (hist.tech_ma60_yi || []).slice(cut, endExcl),
+    tmtSharePct: (hist.tmt_share_pct || []).slice(cut, endExcl),
+    tmtShareMa20Pct: (hist.tmt_share_ma20_pct || []).slice(cut, endExcl),
+    tmtShareMa60Pct: (hist.tmt_share_ma60_pct || []).slice(cut, endExcl),
+    star50Yi: (hist.star50_turnover_yi || []).slice(cut, endExcl),
     redLinePct: Number(hist.tmt_red_line_pct || 38.5),
     iceLinePct: Number(hist.tmt_ice_line_pct || 17.5),
   };
@@ -117,9 +125,10 @@ function highlightPolylineSeries(lineEntries, activeKey, activePath, expanded) {
 export function renderAllATurnoverChart(host, turnoverSummary, ctx, opts = {}) {
   host.replaceChildren();
   const expanded = !!opts.expanded;
+  const modalState = opts.modalState || null;
   const { L, lookbackWin, availableDates, selectedAsOf, lang } = ctx;
   const isEn = lang === "en";
-  const win = sliceLiquidityWindow(turnoverSummary, lookbackWin, false);
+  const win = sliceLiquidityWindow(turnoverSummary, lookbackWin, false, expanded && modalState ? modalState.zoomRange : null);
   if (!win) {
     host.appendChild(el("p", "muted-meta", L.signals.warmup));
     return;
@@ -173,7 +182,7 @@ export function renderAllATurnoverChart(host, turnoverSummary, ctx, opts = {}) {
   );
   const hintNode = el("div", "rrg-guide-note", L.liqAllAHint);
 
-  mountInteractiveChart(host, {
+  const allAChart = mountInteractiveChart(host, {
     width: W,
     height: H,
     cssHeight: H,
@@ -375,14 +384,18 @@ export function renderAllATurnoverChart(host, turnoverSummary, ctx, opts = {}) {
       };
     },
   });
+  if (expanded && modalState && typeof modalState.onZoom === "function" && win.dates.length >= 3) {
+    attachDragZoomBrush(allAChart.svg, { width: W, height: H, padL, padR, padT, padB, dates: win.dates, onZoom: modalState.onZoom });
+  }
 }
 
 export function renderTechTurnoverChart(host, turnoverSummary, ctx, opts = {}) {
   host.replaceChildren();
   const expanded = !!opts.expanded;
+  const modalState = opts.modalState || null;
   const { L, lookbackWin, availableDates, selectedAsOf, lang } = ctx;
   const isEn = lang === "en";
-  const win = sliceLiquidityWindow(turnoverSummary, lookbackWin, true);
+  const win = sliceLiquidityWindow(turnoverSummary, lookbackWin, true, expanded && modalState ? modalState.zoomRange : null);
   if (!win) {
     host.appendChild(el("p", "muted-meta", L.signals.warmup));
     return;
@@ -463,7 +476,7 @@ export function renderTechTurnoverChart(host, turnoverSummary, ctx, opts = {}) {
   );
   const hintNode = el("div", "rrg-guide-note", L.liqTechHint);
 
-  mountInteractiveChart(host, {
+  const techChart = mountInteractiveChart(host, {
     width: W,
     height: H,
     cssHeight: H,
@@ -646,4 +659,7 @@ export function renderTechTurnoverChart(host, turnoverSummary, ctx, opts = {}) {
       return { color: hot ? "#ef4444" : "#a78bfa", title: `${isEn ? "Tech (TMT) Turnover" : "科技TMT日成交额"}${projTag}`, rows: [[L.tipDate, `${dt}${posTag}`], [L.liqTipTechAmt, vYi !== null ? `${fmtYiDisp(vYi, isEn)}` + (dPrevYi !== null ? ` (${fmtSignedYiDisp(dPrevYi, isEn)})` : "") : "—"], [L.liqTipMa20Ratio, `${vMaYi !== null ? fmtYiDisp(vMaYi, isEn) : "—"} · ${vr20 !== null ? `${fmtNum(vr20, 2)}x` : "—"}`]], badgeText: "", badgeColor: hot ? "#ef4444" : "#a78bfa", pinText: isPinned ? L.pinnedNote : L.clickToPin, svgX: sx(i), svgY: syAmt(vYi || 0) };
     },
   });
+  if (expanded && modalState && typeof modalState.onZoom === "function" && win.dates.length >= 3) {
+    attachDragZoomBrush(techChart.svg, { width: W, height: H, padL, padR, padT: topY0, padB, dates: win.dates, onZoom: modalState.onZoom });
+  }
 }

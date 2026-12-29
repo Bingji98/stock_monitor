@@ -21,6 +21,7 @@ from stock_monitor.data.sources.live_breadth_backfill import (
     _BREADTH_SAMPLE_TICKERS,
     _DIVIDEND_SAMPLE_TICKERS,
 )
+from stock_monitor.data.sources.live_etf_backfill import compute_broad_etf_net_flow_series
 from stock_monitor.data.sqlite_store import SQLiteStore
 from stock_monitor.operators.breadth import compute_nh_nl_pct
 from stock_monitor.operators.microstructure import compute_mean_pairwise_corr
@@ -232,23 +233,9 @@ class LiveMarginSyncMixin:
             ff_turn_s = pd.Series(np.nan, index=idx_dates, dtype=float)
             margin_net_s = pd.Series(np.nan, index=idx_dates, dtype=float)
 
-        # Genuine Broad ETF Net Flow (亿元) from observed daily ETF share changes (NEVER copy margin RZJME! Audit B4)
-        etf_flow_s = pd.Series(np.nan, index=idx_dates, dtype=float)
+        # Genuine Broad ETF Net Flow (100M RMB) from observed daily ETF share changes (NEVER copy margin RZJME!)
         etf_sh_df = store.read_etf_shares()
-        if not etf_sh_df.empty:
-            etf_sh_df = etf_sh_df.assign(dt=etf_sh_df["trade_date"].dt.strftime("%Y-%m-%d"))
-            sh_piv = etf_sh_df.pivot(index="dt", columns="symbol", values="shares").sort_index()
-            px_piv = etf_sh_df.pivot(index="dt", columns="symbol", values="close").reindex(sh_piv.index)
-            if len(sh_piv) >= 2:
-                d_sh = sh_piv.diff()
-                rel_chg = (d_sh.abs() / sh_piv.shift(1).replace(0.0, np.nan))
-                valid_delta = d_sh.notna() & (rel_chg < 0.25)  # Guard against 1:2 / 1:3 ETF unit splits
-                flow_yi = ((d_sh.where(valid_delta, 0.0) * px_piv).sum(axis=1)) / 1e8
-                has_any = valid_delta.any(axis=1)
-                flow_clean = flow_yi[has_any]
-                ov_etf = idx_dates.intersection(flow_clean.index)
-                if len(ov_etf) > 0:
-                    etf_flow_s.loc[ov_etf] = flow_clean.loc[ov_etf]
+        etf_flow_s = compute_broad_etf_net_flow_series(etf_sh_df, idx_dates)
 
         # Sample-consistent median Amihud ILLIQ (|decimal return| per 100M RMB turnover, Audit B3)
         sample_illiq = ((rets_piv.abs()) / (amt_piv / 1e8).replace(0.0, np.nan)).clip(upper=2.0).median(axis=1, skipna=True)
@@ -308,9 +295,6 @@ class LiveMarginSyncMixin:
                     ff_turn_s.loc[unrevised] = ex_df.loc[unrevised, "free_float_turnover_pct"]
                     if "margin_net_buy_yi" in ex_df.columns:
                         margin_net_s.loc[unrevised] = ex_df.loc[unrevised, "margin_net_buy_yi"]
-                etf_unrev = overlap if is_incremental else overlap.difference(pub_session_dates)
-                if len(etf_unrev) > 0:
-                    etf_flow_s.loc[etf_unrev] = ex_df.loc[etf_unrev, "broad_etf_net_flow_yi"]
                 margin_pct_s = margin_pct_s.combine_first(ex_df["margin_buy_ratio_pct"]).reindex(idx_dates).ffill()
                 ff_turn_s = ff_turn_s.combine_first(ex_df["free_float_turnover_pct"]).reindex(idx_dates).ffill()
                 if "margin_net_buy_yi" in ex_df.columns:

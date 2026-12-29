@@ -425,8 +425,8 @@ ENTRIES_M1: tuple[IndicatorDocSpec, ...] = (
             en="Separately tracks margin purchase ratio/net buy (100M RMB), broad ETF share net creation (100M RMB), and broken limit-up rate.",
         ),
         data_source=BiText(
-            zh="东方财富两融数据中心(RZMRE/RZJME，T+1因果对齐) + 腾讯核心宽基ETF流通份额变动 + 腾讯全A涨跌停实时截面",
-            en="EastMoney SSE/SZSE Margin disclosures (T+1 causal) + Tencent Broad ETF share changes + Live All-A limit-up cross-section",
+            zh="东方财富两融数据中心(RZMRE/RZJME，T+1因果对齐) + 上交所官方宽基ETF 5年历史份额(6只沪市ETF；2026-12起含2只深市ETF实时份额) + 腾讯全A涨跌停实时截面",
+            en="EastMoney SSE/SZSE Margin disclosures (T+1 causal) + SSE official 5Y broad ETF share archive (6 .SH ETFs; +2 .SZ live from Dec 2026) + Live All-A limit-up cross-section",
         ),
         meaning=BiText(
             zh=(

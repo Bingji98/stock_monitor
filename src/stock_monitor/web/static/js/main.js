@@ -455,7 +455,7 @@ function bindTopChartZoomHandlers() {
       docHref: "/guide#M1.12",
       getTitle: (L) => L.hdrAllALiq,
       getSub: (L, w) => L.subAllALiqFmt(w),
-      render: (stage, snap, ctx, modalDims) => renderAllATurnoverChart(stage, snap.turnover_summary, ctx, { expanded: true, modalDims }),
+      render: (stage, snap, ctx, modalDims, modalState) => renderAllATurnoverChart(stage, snap.turnover_summary, ctx, { expanded: true, modalDims, modalState }),
     },
     {
       btnId: "zoom-tech-btn",
@@ -463,7 +463,7 @@ function bindTopChartZoomHandlers() {
       docHref: "/guide#M3.17",
       getTitle: (L) => L.hdrTechLiq,
       getSub: (L, w) => L.subTechLiqFmt(w),
-      render: (stage, snap, ctx, modalDims) => renderTechTurnoverChart(stage, snap.turnover_summary, ctx, { expanded: true, modalDims }),
+      render: (stage, snap, ctx, modalDims, modalState) => renderTechTurnoverChart(stage, snap.turnover_summary, ctx, { expanded: true, modalDims, modalState }),
     },
     {
       btnId: "zoom-pareto-btn",
@@ -471,7 +471,7 @@ function bindTopChartZoomHandlers() {
       docHref: "/guide#M1.07",
       getTitle: (L) => L.hdrParetoConc,
       getSub: (L, w) => L.subParetoConcFmt(w),
-      render: (stage, snap, ctx, modalDims) => renderParetoConcentrationChart(stage, snap.turnover_summary, ctx, { expanded: true, modalDims }),
+      render: (stage, snap, ctx, modalDims, modalState) => renderParetoConcentrationChart(stage, snap.turnover_summary, ctx, { expanded: true, modalDims, modalState }),
     },
     {
       btnId: "zoom-tier-btn",
@@ -479,7 +479,7 @@ function bindTopChartZoomHandlers() {
       docHref: "/guide#M1.12",
       getTitle: (L) => L.hdrIndexTier,
       getSub: (L, w) => L.subIndexTierFmt(w),
-      render: (stage, snap, ctx, modalDims) => renderIndexTierShareChart(stage, snap.turnover_summary, ctx, { expanded: true, modalDims }),
+      render: (stage, snap, ctx, modalDims, modalState) => renderIndexTierShareChart(stage, snap.turnover_summary, ctx, { expanded: true, modalDims, modalState }),
     },
     {
       btnId: "zoom-rrg-btn",
@@ -487,7 +487,7 @@ function bindTopChartZoomHandlers() {
       docHref: "/guide#M6.A",
       getTitle: (L) => L.hdrRrg,
       getSub: (L, w) => L.subRrgFmt(w),
-      render: (stage, snap, ctx, modalDims) => renderRRGChart(stage, snap.sector_rankings || [], ctx, { expanded: true, modalDims }),
+      render: (stage, snap, ctx, modalDims, modalState) => renderRRGChart(stage, snap.sector_rankings || [], ctx, { expanded: true, modalDims, modalState }),
     },
     {
       btnId: "zoom-scissors-btn",
@@ -495,7 +495,7 @@ function bindTopChartZoomHandlers() {
       docHref: "/guide#M5.31",
       getTitle: (L) => L.hdrScissors,
       getSub: (L, w) => L.subScissorsFmt(w),
-      render: (stage, snap, ctx, modalDims) => renderScissorsChart(stage, snap.modules.barbell, ctx, { expanded: true, modalDims }),
+      render: (stage, snap, ctx, modalDims, modalState) => renderScissorsChart(stage, snap.modules.barbell, ctx, { expanded: true, modalDims, modalState }),
     },
   ];
 
@@ -514,10 +514,10 @@ function bindTopChartZoomHandlers() {
         onClose() {
           if (currentPayload) renderAll();
         },
-        renderBody(stageEl, modalWin, modalDims) {
+        renderBody(stageEl, modalWin, modalDims, modalState) {
           const snap = currentPayload.snapshot;
           const mCtx = { ...buildChartContext(), lookbackWin: modalWin };
-          sp.render(stageEl, snap, mCtx, modalDims);
+          sp.render(stageEl, snap, mCtx, modalDims, modalState);
         },
       });
     };

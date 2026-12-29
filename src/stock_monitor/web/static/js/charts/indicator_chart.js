@@ -20,9 +20,55 @@ import {
   renderCurveBreakdownPanel,
 } from "./curve_readout.js";
 import { appendBars, BATCH_BAR_THRESHOLD, findFirstValidIndex } from "./window_slice.js";
+import { attachDragZoomBrush, sliceDateRange } from "./zoom_brush.js";
 
-// Persist user-selected subset of curve keys per indicator (`Set<string>` when filtered; absent = ALL)
+// Persist user-selected subset of curve keys per indicator (`Set<string>` when filtered; absent = default)
 const selectedTracesByIndicator = new Map();
+
+function isBarTrace(tr) {
+  return Boolean(tr && tr.rawSource && tr.rawSource.render_as === "net_bar");
+}
+
+function hasMultiBarGroup(traces) {
+  let count = 0;
+  for (let i = 0; i < traces.length; i += 1) {
+    if (isBarTrace(traces[i])) count += 1;
+  }
+  return count >= 2;
+}
+
+/**
+ * Default visible curve keys: when an indicator declares multiple `net_bar` series,
+ * show ONLY the primary bar series + companion line overlays (never coerce bars into lines).
+ */
+export function getDefaultVisibleKeys(traces) {
+  if (!Array.isArray(traces) || !traces.length) return new Set();
+  if (!hasMultiBarGroup(traces)) return new Set(traces.map((t) => t.key));
+  const firstBar = traces.find((t) => isBarTrace(t));
+  const out = new Set();
+  if (firstBar) out.add(firstBar.key);
+  traces.forEach((t) => {
+    if (!isBarTrace(t)) out.add(t.key);
+  });
+  return out;
+}
+
+/**
+ * Toggle `clickedKey` with strict mutual exclusion among `net_bar` series.
+ */
+export function toggleTraceWithBarExclusion(currentSet, clickedKey, traces) {
+  const barKeys = new Set(traces.filter((t) => isBarTrace(t)).map((t) => t.key));
+  const base = currentSet && currentSet.size > 0 ? new Set(currentSet) : getDefaultVisibleKeys(traces);
+  if (base.has(clickedKey)) {
+    base.delete(clickedKey);
+    return base.size === 0 ? getDefaultVisibleKeys(traces) : base;
+  }
+  if (barKeys.has(clickedKey)) {
+    barKeys.forEach((bk) => base.delete(bk));
+  }
+  base.add(clickedKey);
+  return base;
+}
 
 function refToneColor(tone) {
   if (tone === "bull") return "#10b981";
@@ -35,7 +81,17 @@ function normAxisUnit(unit = "") {
   return unit === "pp" ? "%" : String(unit || "");
 }
 
-function toggleTraceSelection(indicatorId, clickedKey, allKeys) {
+function toggleTraceSelection(indicatorId, clickedKey, traces) {
+  const allKeys = traces.map((t) => t.key);
+  if (hasMultiBarGroup(traces)) {
+    const cur = selectedTracesByIndicator.get(indicatorId);
+    const next = toggleTraceWithBarExclusion(cur, clickedKey, traces);
+    const def = getDefaultVisibleKeys(traces);
+    const sameAsDef = next.size === def.size && [...next].every((k) => def.has(k));
+    if (sameAsDef) selectedTracesByIndicator.delete(indicatorId);
+    else selectedTracesByIndicator.set(indicatorId, next);
+    return;
+  }
   const cur = selectedTracesByIndicator.get(indicatorId);
   if (!cur || cur.size === 0) {
     selectedTracesByIndicator.set(indicatorId, new Set([clickedKey]));
@@ -54,7 +110,7 @@ function toggleTraceSelection(indicatorId, clickedKey, allKeys) {
   }
 }
 
-function sliceTraces(reading, win) {
+function sliceTraces(reading, win, zoomRange = null) {
   const ex = reading.extra || {};
   const allDates = ex.history_dates || [];
   const allPrimary = ex.history_values || [];
@@ -90,15 +146,21 @@ function sliceTraces(reading, win) {
     if (dates.length === sliceLen) dates = dates.slice(leadSkip);
     traces.forEach((t) => { t.values = t.values.slice(leadSkip); });
   }
+  const zRange = zoomRange ? sliceDateRange(dates, zoomRange) : null;
+  if (zRange) {
+    dates = dates.slice(zRange.startIdx, zRange.endIdx + 1);
+    traces.forEach((t) => { t.values = t.values.slice(zRange.startIdx, zRange.endIdx + 1); });
+  }
   return { dates, traces };
 }
 
 export function renderIndicatorStage(stageHost, reading, ctx, opts = {}) {
-  const { expanded = false, winOverride = null } = opts;
+  const { expanded = false, winOverride = null, modalState = null } = opts;
   const { L, availableDates, selectedAsOf } = ctx;
   const effWin = winOverride || ctx.lookbackWin || 30;
   const ex = reading.extra || {};
-  const { dates, traces } = sliceTraces(reading, effWin);
+  const zoomRange = expanded && modalState ? modalState.zoomRange : null;
+  const { dates, traces } = sliceTraces(reading, effWin, zoomRange);
 
   stageHost.replaceChildren();
   const count = traces[0] ? traces[0].values.length : 0;
@@ -117,19 +179,23 @@ export function renderIndicatorStage(stageHost, reading, ctx, opts = {}) {
 
   const allKeys = traces.map((t) => t.key);
   const hasMulti = traces.length >= 2;
+  const multiBarMode = hasMultiBarGroup(traces);
   let activeSet = null;
   if (hasMulti && selectedTracesByIndicator.has(reading.indicator_id)) {
     const stored = selectedTracesByIndicator.get(reading.indicator_id);
     const valid = Array.from(stored).filter((k) => allKeys.includes(k));
-    if (valid.length > 0 && valid.length < allKeys.length) {
+    if (valid.length > 0 && (multiBarMode || valid.length < allKeys.length)) {
       activeSet = new Set(valid);
     } else {
       selectedTracesByIndicator.delete(reading.indicator_id);
     }
   }
+  if (multiBarMode && !activeSet) {
+    activeSet = getDefaultVisibleKeys(traces);
+  }
 
   const handleToggleKey = (key) => {
-    toggleTraceSelection(reading.indicator_id, key, allKeys);
+    toggleTraceSelection(reading.indicator_id, key, traces);
     renderIndicatorStage(stageHost, reading, ctx, opts);
   };
 
@@ -137,7 +203,10 @@ export function renderIndicatorStage(stageHost, reading, ctx, opts = {}) {
   const toolbar = el("div", "ind-chart-toolbar");
   const pillGroup = el("div", "ind-series-pills");
   if (hasMulti) {
-    const allBtn = el("button", !activeSet ? "series-pill active" : "series-pill", L.seriesAll || "全部");
+    const isDefaultActive = multiBarMode
+      ? !selectedTracesByIndicator.has(reading.indicator_id)
+      : !activeSet;
+    const allBtn = el("button", isDefaultActive ? "series-pill active" : "series-pill", L.seriesAll || "全部");
     allBtn.type = "button";
     allBtn.addEventListener("click", (ev) => {
       ev.stopPropagation();
@@ -154,7 +223,7 @@ export function renderIndicatorStage(stageHost, reading, ctx, opts = {}) {
       const btn = el("button", cls);
       btn.type = "button";
       btn.setAttribute("title", L.seriesMultiHint || "");
-      const dot = el("span", "series-pill-dot");
+      const dot = el("span", isBarTrace(tr) ? "series-pill-bar" : "series-pill-dot");
       dot.style.backgroundColor = tr.color;
       btn.appendChild(dot);
       btn.appendChild(el("span", "", tr.label));
@@ -268,7 +337,7 @@ export function renderIndicatorStage(stageHost, reading, ctx, opts = {}) {
 
   const activeSelectionKey = activeSet ? Array.from(activeSet).sort().join("+") : "all";
 
-  mountInteractiveChart(svgContainer, {
+  const chartHandle = mountInteractiveChart(svgContainer, {
     width: W,
     height: H,
     cssHeight: H,
@@ -356,9 +425,7 @@ export function renderIndicatorStage(stageHost, reading, ctx, opts = {}) {
         });
       }
 
-      const isNetBar =
-        (reading.extra || {}).chart_style === "net_bar" ||
-        Boolean(traces[0] && traces[0].rawSource && traces[0].rawSource.render_as === "net_bar");
+      const legacyNetBar = !hasMultiBarGroup(traces) && (reading.extra || {}).chart_style === "net_bar";
       const zeroLineY = leftAxis.pivot !== null && leftAxis.pivot >= leftAxis.min && leftAxis.pivot <= leftAxis.max
         ? syLeft(leftAxis.pivot)
         : syLeft(0);
@@ -366,16 +433,23 @@ export function renderIndicatorStage(stageHost, reading, ctx, opts = {}) {
       traceCoords.forEach((tc, tIdx) => {
         const { renderedColor: col, useRight, useExtra, pts, ptsStr } = tc;
         if (pts.length < 2) return;
-        if (isNetBar && tIdx === 0 && !useRight && !useExtra) {
+        const explicitRender = tc.tr.rawSource && tc.tr.rawSource.render_as;
+        const drawAsBar = explicitRender === "net_bar" || (!explicitRender && legacyNetBar && tIdx === 0 && !useRight && !useExtra);
+        if (drawAsBar) {
+          const axMap = axisByGroup.get(normAxisUnit(tc.tr.unit)) || leftAxis;
+          const mapY = syForGroup(normAxisUnit(tc.tr.unit));
+          const bZeroY = axMap.pivot !== null && axMap.pivot >= axMap.min && axMap.pivot <= axMap.max
+            ? mapY(axMap.pivot)
+            : (axMap.min <= 0 && axMap.max >= 0 ? mapY(0) : zeroLineY);
           const useBatch = count > BATCH_BAR_THRESHOLD;
           const barW = Math.max(useBatch ? 0.95 : 1.8, Math.min(9.0, (plotW / Math.max(count, 1)) * 0.68));
           const items = pts.map((p) => ({
             cx: p.x,
-            y0: zeroLineY,
+            y0: bZeroY,
             y1: p.y,
             color: p.val >= 0 ? "#10b981" : "#f43f5e",
           }));
-          appendBars(dataLayer, svgEl, items, barW, useBatch, { opacity: 0.82, rx: 1, cls: "net-flow-bar" });
+          appendBars(dataLayer, svgEl, items, barW, useBatch, { opacity: 0.84, rx: 1, cls: "net-flow-bar" });
           return;
         }
         if (visibleTraces.length === 1) {
@@ -534,6 +608,19 @@ export function renderIndicatorStage(stageHost, reading, ctx, opts = {}) {
     },
   });
 
+  if (expanded && modalState && typeof modalState.onZoom === "function" && dates.length >= 3) {
+    attachDragZoomBrush(chartHandle.svg, {
+      width: W,
+      height: H,
+      padL: PAD_L,
+      padR: PAD_R,
+      padT: PAD_T,
+      padB: PAD_B,
+      dates,
+      onZoom: modalState.onZoom,
+    });
+  }
+
   // Render structured Per-Curve Readout Breakdown directly below the chart
   stageHost.appendChild(renderCurveBreakdownPanel(reading, traces, activeSet, effWin, L, handleToggleKey, readoutItems));
 }
@@ -555,12 +642,12 @@ export function openIndicatorZoomModal(reading, ctx, onSyncCard = null) {
     showWindowSelector: true,
     L,
     onClose: onSyncCard,
-    renderBody(stageEl, modalWin, modalDims) {
+    renderBody(stageEl, modalWin, modalDims, modalState) {
       renderIndicatorStage(
         stageEl,
         reading,
         { ...ctx, lookbackWin: modalWin },
-        { expanded: true, winOverride: modalWin, modalDims }
+        { expanded: true, winOverride: modalWin, modalDims, modalState }
       );
       if (typeof onSyncCard === "function") {
         onSyncCard();

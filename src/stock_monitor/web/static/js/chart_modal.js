@@ -88,6 +88,9 @@ export function ensureChartModal(L = {}) {
   const actions = el("div", "chart-zoom-actions");
   const winBar = el("div", "chart-zoom-winbar");
   const docLink = el("a", "ind-doc-link chart-zoom-doc", L.cardDocLink || "指标原理 ↗");
+  const resetZoomBtn = el("button", "btn-zoom-reset", L.zoomReset || "↩ Reset Zoom");
+  resetZoomBtn.type = "button";
+  resetZoomBtn.hidden = true;
   const maxBtn = el("button", "btn-modal-max", L.zoomMax || "⤢ 铺满全屏 (F)");
   maxBtn.type = "button";
   maxBtn.addEventListener("click", () => {
@@ -100,6 +103,7 @@ export function ensureChartModal(L = {}) {
   closeBtn.addEventListener("click", () => closeChartModal());
 
   actions.appendChild(winBar);
+  actions.appendChild(resetZoomBtn);
   actions.appendChild(docLink);
   actions.appendChild(maxBtn);
   actions.appendChild(closeBtn);
@@ -143,7 +147,7 @@ export function ensureChartModal(L = {}) {
     }
   }
 
-  modalRefs = { root, dialog, titleEl, subEl, winBar, docLink, maxBtn, closeBtn, stage, toggleMax: null, syncMax: null };
+  modalRefs = { root, dialog, titleEl, subEl, winBar, resetZoomBtn, docLink, maxBtn, closeBtn, stage, toggleMax: null, syncMax: null };
   return modalRefs;
 }
 
@@ -163,9 +167,20 @@ export function openChartModal(opts) {
   const refs = ensureChartModal(L);
   activeCloseFn = typeof onClose === "function" ? onClose : null;
   let modalWin = Number(initialWin) || 30;
+  let zoomRange = null;
   refs.titleEl.textContent = title || "";
-  refs.subEl.textContent = typeof getSubtitle === "function" ? getSubtitle(modalWin) : (subtitle || "");
   refs.closeBtn.textContent = L.zoomClose || "✕ 关闭";
+
+  function syncSubtitle() {
+    const baseSub = typeof getSubtitle === "function" ? getSubtitle(modalWin) : (subtitle || "");
+    if (zoomRange && zoomRange.startDate && zoomRange.endDate) {
+      refs.subEl.textContent = `${zoomRange.startDate} ~ ${zoomRange.endDate}${baseSub ? ` · ${baseSub}` : ""}`;
+    } else if (L.zoomBrushHint) {
+      refs.subEl.textContent = baseSub ? `${baseSub} · ${L.zoomBrushHint}` : L.zoomBrushHint;
+    } else {
+      refs.subEl.textContent = baseSub;
+    }
+  }
 
   function syncMaxButtonLabel() {
     refs.maxBtn.textContent = isMaximized
@@ -175,11 +190,45 @@ export function openChartModal(opts) {
   }
   refs.syncMax = syncMaxButtonLabel;
 
+  function syncResetButton() {
+    refs.resetZoomBtn.textContent = L.zoomReset || "↩ Reset Zoom";
+    refs.resetZoomBtn.hidden = !zoomRange;
+  }
+
   function invokeStageRender() {
     refs.stage.replaceChildren();
-    renderBody(refs.stage, modalWin, computeModalCanvasDims(isMaximized, refs.stage));
+    renderBody(
+      refs.stage,
+      modalWin,
+      computeModalCanvasDims(isMaximized, refs.stage),
+      {
+        zoomRange,
+        onZoom(nextRange) {
+          zoomRange = nextRange;
+          syncSubtitle();
+          syncResetButton();
+          drawWindowPills();
+          invokeStageRender();
+        },
+        resetZoom() {
+          if (!zoomRange) return;
+          zoomRange = null;
+          syncSubtitle();
+          syncResetButton();
+          drawWindowPills();
+          invokeStageRender();
+        },
+      }
+    );
   }
   activeRenderFn = invokeStageRender;
+  refs.resetZoomBtn.onclick = () => {
+    zoomRange = null;
+    syncSubtitle();
+    syncResetButton();
+    drawWindowPills();
+    invokeStageRender();
+  };
 
   refs.toggleMax = () => {
     isMaximized = !isMaximized;
@@ -209,13 +258,14 @@ export function openChartModal(opts) {
     refs.winBar.hidden = false;
     const winMap = L.winOptions || { 7: "7D", 30: "30D", 90: "90D", 180: "180D", 250: "1Y", 750: "3Y", 1250: "5Y" };
     WINDOW_CHOICES.forEach((w) => {
-      const btn = el("button", w === modalWin ? "series-pill active" : "series-pill", winMap[w] || `${w}D`);
+      const isAct = !zoomRange && w === modalWin;
+      const btn = el("button", isAct ? "series-pill active" : "series-pill", winMap[w] || `${w}D`);
       btn.type = "button";
       btn.addEventListener("click", () => {
+        zoomRange = null;
         modalWin = w;
-        if (typeof getSubtitle === "function") {
-          refs.subEl.textContent = getSubtitle(modalWin);
-        }
+        syncSubtitle();
+        syncResetButton();
         drawWindowPills();
         invokeStageRender();
       });
@@ -223,7 +273,9 @@ export function openChartModal(opts) {
     });
   }
 
+  syncSubtitle();
   syncMaxButtonLabel();
+  syncResetButton();
   drawWindowPills();
   refs.root.hidden = false;
   refs.root.classList.add("open");

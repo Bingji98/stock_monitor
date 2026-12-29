@@ -172,7 +172,7 @@ console.log("NODE_V13_OK");
     assert r.returncode == 0 and "NODE_V13_OK" in r.stdout, f"Node test failed:\nSTDOUT: {r.stdout}\nSTDERR: {r.stderr}"
 
 
-def test_v13_english_architecture_guide_html_and_route() -> None:
+def test_v13_english_architecture_guide_html_and_route(tmp_path: Path) -> None:
     """docs/architecture_guide.html must be 100% English, offline self-contained, and served at /architecture."""
     guide = REPO_ROOT / "docs/architecture_guide.html"
     assert guide.exists(), "docs/architecture_guide.html must exist"
@@ -188,3 +188,133 @@ def test_v13_english_architecture_guide_html_and_route() -> None:
 
     app_src = (REPO_ROOT / "src/stock_monitor/web/app.py").read_text(encoding="utf-8")
     assert '"/architecture"' in app_src
+
+    from starlette.testclient import TestClient
+    from stock_monitor.web.app import create_app
+
+    client = TestClient(create_app(config_dir=REPO_ROOT / "config", db_path=tmp_path / "arch_test.db", default_mode="demo"))
+    resp = client.get("/architecture")
+    assert resp.status_code == 200
+    assert "stock_monitor" in resp.text and "Module Boundary" in resp.text
+
+
+def test_v13_dom_m115_bar_exclusivity_and_modal_brush_zoom_reset() -> None:
+    """Verify full DOM rendering for M1.15 mutual-exclusion bars and modal brush zoom + 30D button reset."""
+    js_dir = (REPO_ROOT / "src/stock_monitor/web/static/js").resolve()
+    script = f"""
+import assert from "node:assert/strict";
+
+class FakeClassList {{
+  constructor(el) {{ this.el = el; this.set = new Set(); }}
+  add(...cs) {{ cs.forEach((c) => c && this.set.add(c)); this.el.className = [...this.set].join(" "); }}
+  remove(...cs) {{ cs.forEach((c) => this.set.delete(c)); this.el.className = [...this.set].join(" "); }}
+  toggle(c, force) {{ if (force === undefined) {{ if (this.set.has(c)) this.set.delete(c); else this.set.add(c); }} else if (force) this.set.add(c); else this.set.delete(c); }}
+  contains(c) {{ return this.set.has(c); }}
+}}
+class FakeEl {{
+  constructor(tag) {{
+    this.tagName = tag.toUpperCase();
+    this.children = [];
+    this.attrs = {{}};
+    this.style = {{}};
+    this.listeners = {{}};
+    this.classList = new FakeClassList(this);
+    this._className = "";
+    this.textContent = "";
+    this.hidden = false;
+    this.clientWidth = 1200;
+    this.clientHeight = 700;
+  }}
+  set className(v) {{ this._className = String(v || ""); this.classList.set = new Set(this._className.split(/\\s+/).filter(Boolean)); }}
+  get className() {{ return this._className; }}
+  appendChild(c) {{ this.children.push(c); return c; }}
+  replaceChildren(...cs) {{ this.children = [...cs]; }}
+  setAttribute(k, v) {{ this.attrs[k] = String(v); }}
+  getAttribute(k) {{ return this.attrs[k]; }}
+  addEventListener(ev, fn) {{ (this.listeners[ev] ||= []).push(fn); }}
+  removeEventListener(ev, fn) {{ if (this.listeners[ev]) this.listeners[ev] = this.listeners[ev].filter((f) => f !== fn); }}
+  getBoundingClientRect() {{ return {{ left: 0, top: 0, width: 1200, height: 600 }}; }}
+  click() {{ (this.listeners.click || []).forEach((fn) => fn({{ stopPropagation() {{}}, preventDefault() {{}} }})); }}
+  findAll(pred, out = []) {{
+    if (pred(this)) out.push(this);
+    this.children.forEach((c) => c.findAll && c.findAll(pred, out));
+    return out;
+  }}
+}}
+const byId = new Map();
+globalThis.document = {{
+  body: new FakeEl("body"),
+  createElement: (t) => new FakeEl(t),
+  createElementNS: (_ns, t) => new FakeEl(t),
+  getElementById: (id) => byId.get(id) || null,
+  addEventListener: () => {{}},
+}};
+const origAppend = FakeEl.prototype.appendChild;
+FakeEl.prototype.appendChild = function (c) {{
+  if (c && c.id) byId.set(c.id, c);
+  return origAppend.call(this, c);
+}};
+globalThis.window = {{ innerWidth: 1440, innerHeight: 900, addEventListener: () => {{}} }};
+globalThis.requestAnimationFrame = (fn) => {{ fn(); return 1; }};
+globalThis.cancelAnimationFrame = () => {{}};
+
+const {{ renderIndicatorStage, openIndicatorZoomModal }} = await import("{js_dir.as_uri()}/charts/indicator_chart.js");
+const dates = Array.from({{ length: 40 }}, (_, i) => `2026-10-${{String(i + 1).padStart(2, "0")}}`);
+const mkArr = (base) => dates.map((_, i) => base + (i % 5 - 2) * 100);
+const reading = {{
+  indicator_id: "M1.15",
+  name: "PBOC Open Market Net Liquidity",
+  unit: "100M",
+  signal: "neutral_hold",
+  raw_value: 250,
+  percentile_3y: 55,
+  extra: {{
+    chart_style: "net_bar",
+    history_dates: dates,
+    history_values: mkArr(100),
+    axis_spec: {{ mode: "zero_centered", unit: "100M", min_span: 1500, pivot: 0, ref_lines: [] }},
+    series_list: [
+      {{ key: "total_net", label: "Total Net", unit: "100M", color: "#38bdf8", values: mkArr(100), render_as: "net_bar" }},
+      {{ key: "roll20_net", label: "20D Cum", unit: "Tn", color: "#f59e0b", values: dates.map((_, i) => 0.1 + i * 0.01), render_as: "line" }},
+      {{ key: "omo_net", label: "OMO Net", unit: "100M", color: "#10b981", values: mkArr(50), render_as: "net_bar" }},
+      {{ key: "outright_net", label: "Outright", unit: "100M", color: "#a78bfa", values: mkArr(20), render_as: "net_bar" }},
+      {{ key: "mlf_net", label: "MLF Net", unit: "100M", color: "#fb7185", values: mkArr(10), render_as: "net_bar" }},
+    ],
+  }},
+}};
+const ctx = {{ L: {{ seriesAll: "All", winOptions: {{ 7: "7D", 30: "30D", 1250: "5Y" }}, zoomReset: "Reset Zoom" }}, lookbackWin: 30, availableDates: dates, selectedAsOf: dates[dates.length - 1] }};
+
+const host = new FakeEl("div");
+renderIndicatorStage(host, reading, ctx, {{ expanded: false }});
+assert.equal(host.findAll((e) => e.attrs && e.attrs.class === "net-flow-bar").length, 30);
+assert.equal(host.findAll((e) => e.attrs && e.attrs.class === "series-curve").length, 1);
+
+const omoPill = host.findAll((e) => e.tagName === "BUTTON" && e.findAll((c) => c.textContent === "OMO Net").length > 0)[0];
+omoPill.click();
+assert.equal(host.findAll((e) => e.attrs && e.attrs.class === "net-flow-bar").length, 30);
+assert.equal(host.findAll((e) => e.attrs && e.attrs.class === "series-curve").length, 1);
+
+host.findAll((e) => e.tagName === "BUTTON" && e.findAll((c) => c.textContent === "OMO Net").length > 0)[0].click();
+assert.equal(host.findAll((e) => e.attrs && e.attrs.class === "net-flow-bar").length, 0);
+assert.equal(host.findAll((e) => e.attrs && e.attrs.class === "series-curve").length, 1);
+
+openIndicatorZoomModal(reading, ctx);
+const modal = document.getElementById("chart-zoom-modal");
+modal.findAll((e) => e.tagName === "BUTTON" && e.textContent === "All")[0].click();
+const svg = modal.findAll((e) => e.tagName === "SVG")[0];
+(svg.listeners.pointerdown || []).forEach((fn) => fn({{ button: 0, pointerType: "mouse", pointerId: 1, clientX: 250 }}));
+(svg.listeners.pointermove || []).forEach((fn) => fn({{ pointerId: 1, clientX: 650 }}));
+(svg.listeners.pointerup || []).forEach((fn) => fn({{ pointerId: 1, clientX: 650 }}));
+const resetBtn = modal.findAll((e) => e.classList && e.classList.contains("btn-zoom-reset"))[0];
+assert.ok(resetBtn && !resetBtn.hidden);
+const zoomedCount = modal.findAll((e) => e.attrs && e.attrs.class === "net-flow-bar").length;
+assert.ok(zoomedCount >= 2 && zoomedCount < 30);
+
+modal.findAll((e) => e.tagName === "BUTTON" && e.textContent === "30D")[0].click();
+assert.ok(resetBtn.hidden);
+assert.equal(modal.findAll((e) => e.attrs && e.attrs.class === "net-flow-bar").length, 30);
+console.log("DOM_V13_PASS");
+"""
+    r = subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True)
+    assert r.returncode == 0 and "DOM_V13_PASS" in r.stdout, f"Node DOM test failed:\n{r.stdout}\n{r.stderr}"
+

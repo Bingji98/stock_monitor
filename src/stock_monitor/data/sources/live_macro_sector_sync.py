@@ -14,6 +14,7 @@ import pandas as pd
 
 from stock_monitor.data.calendar import CST_TZ as _CST
 from stock_monitor.data.sources.live_breadth_backfill import _BROAD_ETF_SHARE_CODES
+from stock_monitor.data.sources.live_etf_backfill import SSE_BROAD_ETF_CODES, backfill_sse_etf_shares
 from stock_monitor.data.sqlite_store import SQLiteStore
 from stock_monitor.domain.constituent_panels import (
     DUAL_LISTED_AH_PAIRS,
@@ -58,61 +59,39 @@ class LiveMacroSectorSyncMixin:
                     continue
         if rows:
             store.upsert_etf_shares(pd.DataFrame(rows))
-        self._backfill_etf_shares_from_eastmoney(client, store)
+        self._backfill_etf_shares_from_sse(client, store, latest_date=latest_date)
 
-    def _backfill_etf_shares_from_eastmoney(
+    def _backfill_etf_shares_from_sse(
         self,
         client: httpx.Client,
         store: SQLiteStore,
         min_rows: int = 5,
+        latest_date: str | None = None,
     ) -> None:
-        """Backfill historical broad ETF share counts from Eastmoney when local history is cold/sparse."""
+        """Backfill recent SSE broad-ETF share counts when local history is cold/sparse."""
         existing = store.read_etf_shares()
         counts = existing.groupby("symbol").size().to_dict() if not existing.empty else {}
-        sparse_syms = [sym for sym, _ in _BROAD_ETF_SHARE_CODES if counts.get(sym, 0) < min_rows]
-        if not sparse_syms:
+        if all(counts.get(sym, 0) >= min_rows for sym, _ in SSE_BROAD_ETF_CODES):
             return
-
-        def _pull_etf_hist(sym: str) -> list[dict[str, Any]]:
-            code = sym.split(".")[0]
-            url = (
-                "https://datacenter-web.eastmoney.com/api/data/v1/get?"
-                f"reportName=RPT_FUND_SCALELIST&columns=TRADE_DATE,TOTAL_SHARE,CLOSE_PRICE"
-                f"&filter=(SECURITY_CODE%3D%22{code}%22)&pageNumber=1&pageSize=180"
-                f"&sortColumns=TRADE_DATE&sortTypes=-1"
+        try:
+            use_retry = client is None or not hasattr(client, "get") or "_get_with_retry" in getattr(self, "__dict__", {})
+            http_get = (lambda u: self._get_with_retry(client, u, retries=1)) if use_retry else None
+            backfill_sse_etf_shares(
+                client,
+                store,
+                max_dates=10,
+                latest_date=latest_date,
+                http_get=http_get,
             )
-            try:
-                rj = self._get_with_retry(client, url, retries=1).json()
-                data = ((rj.get("result") or {}).get("data")) or []
-            except Exception:
-                return []
-            out: list[dict[str, Any]] = []
-            for rec in data:
-                dt_raw = str(rec.get("TRADE_DATE") or "")[:10]
-                if len(dt_raw) != 10:
-                    continue
-                try:
-                    sh = float(rec.get("TOTAL_SHARE") or 0.0)
-                    px = float(rec.get("CLOSE_PRICE") or 0.0)
-                except (TypeError, ValueError):
-                    continue
-                if sh > 1e6 and px > 0.0:
-                    out.append({"symbol": sym, "trade_date": dt_raw, "shares": sh, "close": px})
-            return out
-
-        hist_rows: list[dict[str, Any]] = []
-        with ThreadPoolExecutor(max_workers=min(4, len(sparse_syms))) as pool:
-            for part in pool.map(_pull_etf_hist, sparse_syms):
-                hist_rows.extend(part)
-        if hist_rows:
-            store.upsert_etf_shares(pd.DataFrame(hist_rows))
+        except Exception as exc:
+            logger.warning("SSE broad-ETF backfill failed: %s", exc)
 
     def _fetch_cn_m1_m2_macro(self, client: httpx.Client) -> pd.DataFrame:
         """Fetch China monthly M1/M2 YoY & M1-M2 scissors from Eastmoney with strict causal publication lag."""
         url = (
             "https://datacenter-web.eastmoney.com/api/data/v1/get?"
             "reportName=RPT_ECONOMY_CURRENCY_SUPPLY&columns=REPORT_DATE,BASIC_CURRENCY_SAME,CURRENCY_SAME"
-            "&pageNumber=1&pageSize=60&sortTypes=-1&sortColumns=REPORT_DATE"
+            "&pageNumber=1&pageSize=72&sortTypes=-1&sortColumns=REPORT_DATE"
         )
         try:
             rj = self._get_with_retry(client, url, retries=2).json()

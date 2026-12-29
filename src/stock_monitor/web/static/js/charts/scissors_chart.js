@@ -9,6 +9,7 @@
 import { mountInteractiveChart, nearestIndexOnX } from "../chart_engine.js";
 import { el, fmtNum, fmtSigned, resolveSessionDate, svgEl } from "../dom.js";
 import { findFirstValidIndex } from "./window_slice.js";
+import { attachDragZoomBrush, sliceDateRange } from "./zoom_brush.js";
 
 let scissorsSelectedKeys = null; // null === [ALL]
 
@@ -30,6 +31,7 @@ export function renderScissorsChart(host, barbellMod, ctx, opts = {}) {
   }
 
   const expanded = !!opts.expanded;
+  const modalState = opts.modalState || null;
   const mDims = opts.modalDims || null;
   const W = expanded ? (mDims ? mDims.width : 1320) : 640;
   const H = expanded ? (mDims ? mDims.height : 660) : 315;
@@ -60,6 +62,12 @@ export function renderScissorsChart(host, barbellMod, ctx, opts = {}) {
     if (sDates.length === effN) sDates = sDates.slice(scLead);
     traces.forEach((t) => { t.values = t.values.slice(scLead); });
     effN -= scLead;
+  }
+  const scZoom = expanded && modalState ? sliceDateRange(sDates, modalState.zoomRange) : null;
+  if (scZoom) {
+    sDates = sDates.slice(scZoom.startIdx, scZoom.endIdx + 1);
+    traces.forEach((t) => { t.values = t.values.slice(scZoom.startIdx, scZoom.endIdx + 1); });
+    effN = sDates.length;
   }
 
   const validKeys = new Set(traces.map((t) => t.key));
@@ -141,7 +149,7 @@ export function renderScissorsChart(host, barbellMod, ctx, opts = {}) {
 
   const hintNode = el("div", "rrg-guide-note", L.scissorsHint);
 
-  mountInteractiveChart(host, {
+  const scissorsChart = mountInteractiveChart(host, {
     width: W,
     height: H,
     cssHeight: H,
@@ -300,4 +308,7 @@ export function renderScissorsChart(host, barbellMod, ctx, opts = {}) {
       };
     },
   });
+  if (expanded && modalState && typeof modalState.onZoom === "function" && sDates.length >= 3) {
+    attachDragZoomBrush(scissorsChart.svg, { width: W, height: H, padL: PAD_L, padR: PAD_R, padT: PAD_T, padB: PAD_B, dates: sDates, onZoom: modalState.onZoom });
+  }
 }

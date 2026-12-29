@@ -15,6 +15,7 @@
 import { mountInteractiveChart, nearestIndexOnX } from "../chart_engine.js";
 import { el, fmtNum, fmtSigned, resolveSessionDate, svgEl } from "../dom.js";
 import { findFirstValidIndex } from "./window_slice.js";
+import { attachDragZoomBrush, sliceDateRange } from "./zoom_brush.js";
 
 let paretoSelectedKeys = null; // null === [ALL]
 let tierSelectedKeys = null;   // null === [ALL]
@@ -184,6 +185,7 @@ export function renderParetoConcentrationChart(host, turnoverSummary, ctx, opts 
   const top5Red = Number(hist.top5_red_line_pct || 48.0);
 
   const expanded = !!opts.expanded;
+  const modalState = opts.modalState || null;
   const mDims = opts.modalDims || null;
   const W = expanded ? (mDims ? mDims.width : 1320) : 640;
   const H = expanded ? (mDims ? mDims.height : 660) : 292;
@@ -239,6 +241,15 @@ export function renderParetoConcentrationChart(host, turnoverSummary, ctx, opts 
     corrTrace.values = corrValues;
     n = dates.length;
   }
+  const pZoom = expanded && modalState ? sliceDateRange(dates, modalState.zoomRange) : null;
+  if (pZoom) {
+    dates = dates.slice(pZoom.startIdx, pZoom.endIdx + 1);
+    allATn = allATn.slice(pZoom.startIdx, pZoom.endIdx + 1);
+    topTraces.forEach((t) => { t.values = t.values.slice(pZoom.startIdx, pZoom.endIdx + 1); });
+    corrValues = corrValues.slice(pZoom.startIdx, pZoom.endIdx + 1);
+    corrTrace.values = corrValues;
+    n = dates.length;
+  }
 
   const activeTop = paretoSelectedKeys ? topTraces.filter((t) => paretoSelectedKeys.has(t.key)) : topTraces;
   const topPool = activeTop.flatMap((t) => t.values).filter(isValidNum);
@@ -275,7 +286,7 @@ export function renderParetoConcentrationChart(host, turnoverSummary, ctx, opts 
 
   const hintNode = el("div", "rrg-guide-note", L.concParetoHint || "");
 
-  mountInteractiveChart(host, {
+  const paretoChart = mountInteractiveChart(host, {
     width: W,
     height: H,
     cssHeight: H,
@@ -434,6 +445,9 @@ export function renderParetoConcentrationChart(host, turnoverSummary, ctx, opts 
       };
     },
   });
+  if (expanded && modalState && typeof modalState.onZoom === "function" && dates.length >= 3) {
+    attachDragZoomBrush(paretoChart.svg, { width: W, height: H, padL, padR, padT: topY0, padB, dates, onZoom: modalState.onZoom });
+  }
 }
 
 export function renderIndexTierShareChart(host, turnoverSummary, ctx, opts = {}) {
@@ -454,6 +468,7 @@ export function renderIndexTierShareChart(host, turnoverSummary, ctx, opts = {})
   const microRed = Number(hist.micro_red_line_pct || 48.0);
 
   const expanded = !!opts.expanded;
+  const modalState = opts.modalState || null;
   const mDims = opts.modalDims || null;
   const W = expanded ? (mDims ? mDims.width : 1320) : 640;
   const H = expanded ? (mDims ? mDims.height : 660) : 292;
@@ -488,6 +503,13 @@ export function renderIndexTierShareChart(host, turnoverSummary, ctx, opts = {})
     traces.forEach((t) => { t.values = t.values.slice(tLead); });
     n = dates.length;
   }
+  const tZoom = expanded && modalState ? sliceDateRange(dates, modalState.zoomRange) : null;
+  if (tZoom) {
+    dates = dates.slice(tZoom.startIdx, tZoom.endIdx + 1);
+    allATn = allATn.slice(tZoom.startIdx, tZoom.endIdx + 1);
+    traces.forEach((t) => { t.values = t.values.slice(tZoom.startIdx, tZoom.endIdx + 1); });
+    n = dates.length;
+  }
 
   const activeTraces = tierSelectedKeys ? traces.filter((t) => tierSelectedKeys.has(t.key)) : traces;
   const valPool = activeTraces.flatMap((t) => t.values).filter(isValidNum);
@@ -511,7 +533,7 @@ export function renderIndexTierShareChart(host, turnoverSummary, ctx, opts = {})
   );
   const hintNode = el("div", "rrg-guide-note", L.concTierHint || "");
 
-  mountInteractiveChart(host, {
+  const tierChart = mountInteractiveChart(host, {
     width: W,
     height: H,
     cssHeight: H,
@@ -634,4 +656,7 @@ export function renderIndexTierShareChart(host, turnoverSummary, ctx, opts = {})
       };
     },
   });
+  if (expanded && modalState && typeof modalState.onZoom === "function" && dates.length >= 3) {
+    attachDragZoomBrush(tierChart.svg, { width: W, height: H, padL, padR, padT, padB, dates, onZoom: modalState.onZoom });
+  }
 }

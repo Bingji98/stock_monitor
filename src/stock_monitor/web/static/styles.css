@@ -672,3 +672,31 @@ th {
   color: #94a3b8;
   border: 1px solid rgba(148, 163, 184, 0.3);
 }
+.btn-zoom-reset {
+  padding: 4px 10px;
+  font-size: 12px;
+  border-radius: 6px;
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  background: rgba(56, 189, 248, 0.16);
+  color: #e0f2fe;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.btn-zoom-reset:hover {
+  background: rgba(56, 189, 248, 0.28);
+}
+.zoom-brush-rect {
+  shape-rendering: crispEdges;
+}
+.chart-zoom-stage svg.interactive-svg {
+  cursor: crosshair;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.series-pill-bar {
+  display: inline-block;
+  width: 6px;
+  height: 9px;
+  border-radius: 1px;
+  flex-shrink: 0;
+}

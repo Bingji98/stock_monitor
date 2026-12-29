@@ -246,6 +246,8 @@ export const I18N = {
     zoomRestore: "⤡ 还原窗口 (F)",
     zoomClose: "✕ 关闭 (ESC)",
     zoomHint: "放大至全屏查看完整纵轴刻度与曲线细节",
+    zoomReset: "↩ 重置缩放",
+    zoomBrushHint: "在图上横向拖拽框选可放大局部区间，点击时间按钮恢复",
   },
   en: {
     title: "A-Share Live Quant Regime & Barbell Cockpit",
@@ -470,5 +472,7 @@ export const I18N = {
     zoomRestore: "⤡ Restore (F)",
     zoomClose: "✕ Close (ESC)",
     zoomHint: "Expand to full-page interactive view",
+    zoomReset: "↩ Reset Zoom",
+    zoomBrushHint: "Drag horizontally on chart to zoom in; click a range button to reset",
   },
 };
