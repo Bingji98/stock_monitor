@@ -115,8 +115,8 @@ def evaluate_smart_money_module(
         fdf = provider.get_futures(sym)
         if not fdf.empty:
             far_div = (
-                fdf["far_expected_div_pts"]
-                if "far_expected_div_pts" in fdf.columns and fdf["far_expected_div_pts"].notna().any()
+                fdf["far_expected_div_pts"].fillna(fdf["expected_div_pts"])
+                if "far_expected_div_pts" in fdf.columns
                 else fdf["expected_div_pts"]
             )
             basis_map[sym] = compute_annualized_basis_pct(
@@ -668,9 +668,9 @@ def evaluate_smart_money_module(
         else pd.Series(dtype=float)
     )
     has_far_pair = "IM" in far_basis_map and "IH" in far_basis_map and not far_basis_map["IM"].empty and not far_basis_map["IH"].empty
-    ih_far_al = far_basis_map["IH"].reindex(far_basis_map["IM"].index).ffill() if has_far_pair else pd.Series(dtype=float)
-    im_ih_far_s = (far_basis_map["IM"] - ih_far_al) if has_far_pair else pd.Series(dtype=float)
-    mkt_far_s = (0.5 * (far_basis_map["IM"] + ih_far_al)) if has_far_pair else pd.Series(dtype=float)
+    ih_far_al = far_basis_map["IH"].reindex(far_basis_map["IM"].index) if has_far_pair else pd.Series(dtype=float)
+    im_ih_far_s = (far_basis_map["IM"] - ih_far_al).dropna() if has_far_pair else pd.Series(dtype=float)
+    mkt_far_s = (0.5 * (far_basis_map["IM"] + ih_far_al)).dropna() if has_far_pair else pd.Series(dtype=float)
     tl_up_sma20 = bool(
         not tl_adj_s.dropna().empty
         and len(tl_adj_s.dropna()) >= 20

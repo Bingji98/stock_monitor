@@ -27,11 +27,8 @@ from stock_monitor.operators.normalization import latest_percentile_causal, safe
 def _compute_far_basis(df: pd.DataFrame) -> pd.Series:
     if df.empty or "far_price" not in df.columns or "far_dte" not in df.columns:
         return pd.Series(dtype=float)
-    far_div = (
-        df["far_expected_div_pts"]
-        if "far_expected_div_pts" in df.columns and df["far_expected_div_pts"].notna().any()
-        else df.get("expected_div_pts", pd.Series(0.0, index=df.index))
-    )
+    fallback = df["expected_div_pts"] if "expected_div_pts" in df.columns else pd.Series(0.0, index=df.index)
+    far_div = df["far_expected_div_pts"].fillna(fallback) if "far_expected_div_pts" in df.columns else fallback
     return compute_annualized_basis_pct(df["far_price"], df["spot_price"], df["far_dte"], far_div)
 
 
@@ -56,7 +53,7 @@ def evaluate_futures_style_compass(
         col = "spot_price" if use_spot else "front_price"
         im_ih_ratio = (
             im_df[col].where(im_df[col] > 0.0)
-            / safe_denom(ih_df[col].where(ih_df[col] > 0.0).reindex(im_df.index).ffill())
+            / safe_denom(ih_df[col].where(ih_df[col] > 0.0).reindex(im_df.index))
         ).dropna()
     else:
         im_ih_ratio = pd.Series(dtype=float)
@@ -72,7 +69,7 @@ def evaluate_futures_style_compass(
         im_fb = _compute_far_basis(im_df)
         ih_fb = _compute_far_basis(ih_df)
         if not im_fb.dropna().empty and not ih_fb.dropna().empty:
-            ih_al = ih_fb.reindex(im_fb.index).ffill()
+            ih_al = ih_fb.reindex(im_fb.index)
             rel_far_s = (im_fb - ih_al).dropna()
             mkt_far_s = (0.5 * (im_fb + ih_al)).dropna()
         else:
@@ -80,9 +77,9 @@ def evaluate_futures_style_compass(
             mkt_far_s = pd.Series(dtype=float)
 
     rel_5d_s = rel_far_s.rolling(5, min_periods=1).mean() if not rel_far_s.empty else pd.Series(dtype=float)
-    rel_20d_s = rel_far_s.rolling(20, min_periods=5).mean() if not rel_far_s.empty else pd.Series(dtype=float)
+    rel_20d_s = rel_far_s.rolling(20, min_periods=20).mean() if not rel_far_s.empty else pd.Series(dtype=float)
     mkt_5d_s = mkt_far_s.rolling(5, min_periods=1).mean() if not mkt_far_s.empty else pd.Series(dtype=float)
-    mkt_20d_s = mkt_far_s.rolling(20, min_periods=5).mean() if not mkt_far_s.empty else pd.Series(dtype=float)
+    mkt_20d_s = mkt_far_s.rolling(20, min_periods=20).mean() if not mkt_far_s.empty else pd.Series(dtype=float)
 
     cur_rel_5d = float(rel_5d_s.iloc[-1]) if not rel_5d_s.dropna().empty else None
     cur_rel_20d = float(rel_20d_s.dropna().iloc[-1]) if not rel_20d_s.dropna().empty else None
@@ -97,17 +94,19 @@ def evaluate_futures_style_compass(
             or (mkt_pct_1y <= 25.0 and cur_mkt_5d is not None and cur_mkt_20d is not None and cur_mkt_5d < cur_mkt_20d)
         )
     )
-    f2_valid = cur_rel_5d is not None and cur_rel_20d is not None
+    f2_valid = len(rel_far_s) >= 20 and cur_rel_5d is not None and cur_rel_20d is not None
     f2_growth = bool(f2_valid and cur_rel_5d > cur_rel_20d and not hedge_stress_gate)
     f2_def = bool(f2_valid and not f2_growth)
 
     # F3: Long-bond duration trend (30Y TL with seamless fallback to 10Y T before TL listing)
     tl_adj_s = compute_roll_adjusted_futures_close(tl_df, max_abs_roll_jump=0.022) if not tl_df.empty else pd.Series(dtype=float)
     bond_s = tl_adj_s.dropna()
+    bond_proxy = "TL"
     if len(bond_s) < 60 and t10_df is not None and not t10_df.empty:
         t10_adj = compute_roll_adjusted_futures_close(t10_df, max_abs_roll_jump=0.022).dropna()
         if len(t10_adj) > len(bond_s):
             bond_s = t10_adj
+            bond_proxy = "T"
     tl_bond_bull = False
     tl_bond_weak = False
     if len(bond_s) >= 20:
@@ -121,13 +120,13 @@ def evaluate_futures_style_compass(
     def_votes = int(f1_valid and not im_ih_above_ma20) + int(f2_def) + int(tl_bond_bull)
 
     if hedge_stress_gate:
-        if (not im_ih_above_ma20) or def_votes >= 2:
+        if (f1_valid and not im_ih_above_ma20) or def_votes >= 2:
             compass_vote = "Defensive / Systemic Hedge Stress"
             sig = SignalState.WARNING
         else:
             compass_vote = "Balanced"
             sig = SignalState.NEUTRAL_HOLD
-    elif growth_votes >= 2 and def_votes <= 1 and im_ih_above_ma20:
+    elif mkt_pct_1y is not None and growth_votes >= 2 and def_votes <= 1 and im_ih_above_ma20:
         compass_vote = "Growth / Small-Cap Tech"
         sig = SignalState.BULLISH_ENTRY
     elif def_votes >= 2:
@@ -144,6 +143,7 @@ def evaluate_futures_style_compass(
         "rel_basis_5d_s": rel_5d_s,
         "mkt_basis_5d_s": mkt_5d_s,
         "tl_adj_s": tl_adj_s,
+        "bond_proxy_symbol": bond_proxy,
         "hedge_stress_gate": hedge_stress_gate,
         "mkt_basis_pct_1y": round(float(mkt_pct_1y), 1) if mkt_pct_1y is not None else None,
         "mkt_basis_5d_pct": round(cur_mkt_5d, 2) if cur_mkt_5d is not None else None,
@@ -309,7 +309,7 @@ def evaluate_barbell_module(
         interpretation=(
             f"Derivatives vote: {compass_vote} "
             f"(IM-IH far basis 5D {rel_txt}; Mkt far basis {mkt_txt}; "
-            f"StressGate={c_res['hedge_stress_gate']}; BondBull={c_res['tl_bond_bull']})."
+            f"StressGate={c_res['hedge_stress_gate']}; BondBull({c_res['bond_proxy_symbol']})={c_res['tl_bond_bull']})."
         ),
         extra={
             "compass_vote": compass_vote,
@@ -323,6 +323,7 @@ def evaluate_barbell_module(
             "im_ih_above_ma20": c_res["im_ih_above_ma20"],
             "tl_bond_bull": c_res["tl_bond_bull"],
             "tl_bond_weak": c_res["tl_bond_weak"],
+            "bond_proxy_symbol": c_res["bond_proxy_symbol"],
             "ih_im_basis_spread": float(smart_meta.get("ih_im_basis_spread", 0.0)),
         },
         sub_series=[

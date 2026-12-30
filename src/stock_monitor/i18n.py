@@ -248,6 +248,8 @@ def _fmt_zh_reading(r: dict[str, Any]) -> str:
         brk = ex.get("broken_commodities") or []
         return f"⚠️ 破位品种：{', '.join(brk)}" if brk else "煤油趋势体检：0 品种破位（派息现金流稳健）"
     if iid == "M5.33":
+        if sig == "warmup":
+            return "历史样本预热中（等待至少60个交易日以完成远季基差与1年分位门控计算）。"
         vote_en = str(ex.get("compass_vote", "Balanced"))
         if "Hedge Stress" in vote_en:
             vote_zh = "防守/期指全线对冲承压（门控拦截进攻）"
@@ -401,6 +403,8 @@ def _fmt_zh_context_note(r: dict[str, Any]) -> str:
         brk = ex.get("broken_commodities") or []
         return f"⚠️ 破位品种：{', '.join(brk)}" if brk else "煤油趋势体检：0 品种破位（派息现金流稳健）"
     if iid == "M5.33":
+        if str(r.get("signal", "")) == "warmup":
+            return "历史样本预热中（等待远季基差与1年分位门控就绪）"
         vote_en = str(ex.get("compass_vote", "Balanced"))
         if "Hedge Stress" in vote_en:
             vote_zh = "防守/期指全线对冲承压"
@@ -543,6 +547,8 @@ def _fmt_en_context_note(r: dict[str, Any]) -> str:
         brk = ex.get("broken_commodities") or []
         return f"⚠️ Broken commodities: {', '.join(brk)}" if brk else "Commodity trend guard: 0 broken"
     if iid == "M5.33":
+        if str(r.get("signal", "")) == "warmup":
+            return "Warmup: waiting for sufficient far-quarter basis history (1Y gate)"
         vote_en = str(ex.get("compass_vote", "Balanced"))
         mpct = ex.get("mkt_basis_pct_1y")
         suffix = f" · Mkt Far-Basis 1Y Pct {mpct:.0f}%" if isinstance(mpct, (int, float)) else ""

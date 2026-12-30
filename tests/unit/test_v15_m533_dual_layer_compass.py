@@ -146,7 +146,31 @@ def test_v15_spot_ratio_immune_to_front_roll_jump_and_tl_falls_back_to_t10() -> 
     res = evaluate_futures_style_compass(im_df=im_df, ih_df=ih_df, tl_df=pd.DataFrame(), t10_df=t10_df)
     assert float(res["im_ih_ratio"].iloc[-1]) == pytest.approx(2.0, abs=1e-6)
     assert res["tl_bond_bull"] is True
+    assert res["bond_proxy_symbol"] == "T"
     assert res["compass_vote"] == "Defensive / Large-Cap Dividend"
+
+
+def test_v15_warmup_guards_block_unvetted_growth_and_short_ma20_false_defense() -> None:
+    """Hardening tests: <20D far-basis must not cast false SMA5==SMA20 defense vote; missing 1Y gate must cap Growth at Balanced."""
+    from stock_monitor.modules.barbell import evaluate_futures_style_compass
+
+    # Case A: 5 rising far-basis sessions (<20D) must NOT fire f2_def
+    dts5 = pd.bdate_range("2025-01-02", periods=5)
+    im5 = _mk_futures_df(dts5, spot=np.full(5, 6000.0), front=np.full(5, 6000.0), far=_far_price_for_ann_basis(np.full(5, 6000.0), np.array([-5, -4, -3, -2, -1], dtype=float)))
+    ih5 = _mk_futures_df(dts5, spot=np.full(5, 2700.0), front=np.full(5, 2700.0), far=_far_price_for_ann_basis(np.full(5, 2700.0), np.full(5, -3.0)))
+    r5 = evaluate_futures_style_compass(im_df=im5, ih_df=ih5, tl_df=pd.DataFrame())
+    assert r5["def_votes"] == 0 and r5["compass_vote"] == "Balanced"
+
+    # Case B: 30 sessions (<60D 1Y percentile warmup) with rising IM/IH & weak TL must NOT emit unvetted BULLISH_ENTRY
+    dts30 = pd.bdate_range("2025-01-02", periods=30)
+    im_sp = np.linspace(5500.0, 6200.0, 30)
+    ih_sp = np.full(30, 2700.0)
+    im30 = _mk_futures_df(dts30, spot=im_sp, front=im_sp, far=_far_price_for_ann_basis(im_sp, np.linspace(-5.0, -1.0, 30)))
+    ih30 = _mk_futures_df(dts30, spot=ih_sp, front=ih_sp, far=_far_price_for_ann_basis(ih_sp, np.full(30, -3.0)))
+    tl30 = _mk_futures_df(dts30, spot=np.linspace(116.0, 110.0, 30), front=np.linspace(116.0, 110.0, 30), far=np.linspace(116.0, 110.0, 30))
+    r30 = evaluate_futures_style_compass(im_df=im30, ih_df=ih30, tl_df=tl30)
+    assert r30["mkt_basis_pct_1y"] is None
+    assert r30["compass_vote"] == "Balanced" and r30["signal"] == SignalState.NEUTRAL_HOLD
 
 
 def test_v15_m533_catalog_trace_spec_and_i18n_alignment() -> None:
