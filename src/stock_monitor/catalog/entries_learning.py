@@ -73,8 +73,8 @@ ENTRIES_LEARNING: tuple[IndicatorDocSpec, ...] = (
             en="Rising Copper/Gold alongside positive NHCI momentum signals real industrial reflation and improving corporate earnings backdrop.",
         ),
         formula=BiText(
-            zh="CopperGold_t (x) = Price(CU)_t / Price(AU)_t ; NHCI_Ret20D_t (%) = 100 × (NHCI_t / NHCI_{t-20} - 1)",
-            en="CopperGold_t (x) = Price(CU)_t / Price(AU)_t ; NHCI_Ret20D_t (%) = 100 * (NHCI_t / NHCI_{t-20} - 1)",
+            zh="CopperGold_t (x) = Price(CU)_t / Price(AU)_t ; MA20_t = SMA_20(CopperGold)_t ; NHCI_Ret20D_t (%) = 100 × (NHCI_t / NHCI_{t-20} - 1)",
+            en="CopperGold_t (x) = Price(CU)_t / Price(AU)_t ; MA20_t = SMA_20(CopperGold)_t ; NHCI_Ret20D_t (%) = 100 * (NHCI_t / NHCI_{t-20} - 1)",
         ),
         signals=SignalPlaybook(
             bullish=BiText(

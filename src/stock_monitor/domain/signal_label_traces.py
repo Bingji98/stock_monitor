@@ -269,6 +269,18 @@ TRACE_SIGNAL_LABELS: dict[tuple[str, str], dict[str, SignalLabelPair]] = {
         ("美债高位压", "美债10Y收益率高位压制全球估值", "HIGH US10Y", "US 10Y Yield High (Valuation Drag)"),
         ("美债飙升", "美债10Y收益率极端飙升冲击", "US10Y SHOCK", "Extreme US 10Y Yield Shock"),
     ),
+    ("M2.19", "cu_au"): _pack(
+        ("站上20D均线", "铜金比站上20日均线（顺周期走强）", "ABOVE MA20", "Copper/Gold Above 20D MA (Growth Up)"),
+        ("贴近20D均线", "铜金比贴近20日均线震荡", "AT MA20", "Copper/Gold Near 20D MA"),
+        ("跌破20D均线", "铜金比跌破20日均线（避险/增长偏弱）", "BELOW MA20", "Copper/Gold Below 20D MA (Risk-Off)"),
+        ("深度破位", "铜金比大幅跌破20日均线", "DEEP DROP", "Copper/Gold Deeply Below 20D MA"),
+    ),
+    ("M2.19", "cu_au_ma20"): _pack(
+        ("20D均线锚", "铜金比20日均线参考（多空分水岭）", "MA20 ANCHOR", "Copper/Gold 20D MA Trend Anchor"),
+        ("20D均线锚", "铜金比20日均线基准（判别多空分水岭）", "MA20 ANCHOR", "Copper/Gold 20D MA Reference Line"),
+        ("20D均线锚", "铜金比20日均线参考（多空分水岭）", "MA20 ANCHOR", "Copper/Gold 20D MA Trend Anchor"),
+        ("20D均线锚", "铜金比20日均线参考（多空分水岭）", "MA20 ANCHOR", "Copper/Gold 20D MA Trend Anchor"),
+    ),
     ("M2.19", "nhci_ret20"): _pack(
         ("工业品回暖", "南华工业品20日动量转正（顺周期）", "NHCI UP", "Industrial Commodities Momentum Up"),
         ("工业品震荡", "南华工业品20日走势平稳", "NEUTRAL", "Industrial Commodities Flat"),

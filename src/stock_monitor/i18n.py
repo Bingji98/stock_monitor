@@ -166,11 +166,13 @@ def _fmt_zh_reading(r: dict[str, Any]) -> str:
         c20_s = f"，近20日累计净额 {c20:+.0f}亿元" if isinstance(c20, (int, float)) else ""
         return f"央行公开市场当日{flow_lbl} {abs_str}{c20_s}（{pct_str}，{hint}）。"
     if iid == "M2.19":
+        ma20 = ex.get("cu_au_ma20")
         nh = ex.get("nhci_ret20_pct")
         m12 = ex.get("m1_m2_spread_pp")
-        nh_s = f"，南华工业品20日涨跌 {nh:+.1f}%" if isinstance(nh, (int, float)) else ""
-        m12_s = f"，M1-M2剪刀差 {m12:+.1f}%" if isinstance(m12, (int, float)) else ""
-        return f"铜金比（CU/AU）={val_str}{nh_s}{m12_s}（{pct_str}，{hint}）。"
+        ma_s = f"（vs 20D均线 {float(ma20):.1f}倍）" if _is_finite_number(ma20) else ""
+        nh_s = f"，南华工业品20日涨跌 {nh:+.1f}%" if _is_finite_number(nh) else ""
+        m12_s = f"，M1-M2剪刀差 {m12:+.1f}%" if _is_finite_number(m12) else ""
+        return f"铜金比（CU/AU）={val_str}{ma_s}{nh_s}{m12_s}（{pct_str}，{hint}）。"
     if iid == "M2.20":
         on_v = ex.get("hibor_on_pct")
         m3_v = ex.get("hibor_3m_pct")
@@ -381,6 +383,12 @@ def _fmt_zh_context_note(r: dict[str, Any]) -> str:
     if iid == "M2.17":
         cnh = ex.get("usdcnh")
         return f"离岸人民币汇率 USD/CNH：{cnh:.4f}" if isinstance(cnh, (int, float)) else ""
+    if iid == "M2.19":
+        cur_r, ma20 = ex.get("cu_au_ratio"), ex.get("cu_au_ma20")
+        if _is_finite_number(cur_r) and _is_finite_number(ma20) and float(ma20) > 0.0:
+            diff_pct = (float(cur_r) / float(ma20) - 1.0) * 100.0
+            return f"铜金比 {float(cur_r):.1f}倍 vs 20D均线 {float(ma20):.1f}倍（{diff_pct:+.1f}%）"
+        return ""
     if iid == "M3.17":
         subs = ex.get("sub_sector_shares_pct") or {}
         sub_txt = " · ".join(
@@ -536,6 +544,12 @@ def _fmt_en_context_note(r: dict[str, Any]) -> str:
     if iid == "M2.17":
         cnh = ex.get("usdcnh")
         return f"Offshore FX USD/CNH: {cnh:.4f}" if isinstance(cnh, (int, float)) else ""
+    if iid == "M2.19":
+        cur_r, ma20 = ex.get("cu_au_ratio"), ex.get("cu_au_ma20")
+        if _is_finite_number(cur_r) and _is_finite_number(ma20) and float(ma20) > 0.0:
+            diff_pct = (float(cur_r) / float(ma20) - 1.0) * 100.0
+            return f"CU/AU {float(cur_r):.1f}x vs MA20 {float(ma20):.1f}x ({diff_pct:+.1f}%)"
+        return ""
     if iid == "M3.17":
         subs = ex.get("sub_sector_shares_pct") or {}
         sub_txt = " · ".join(f"{k} {float(v):.1f}%" for k, v in subs.items() if isinstance(v, (int, float)))

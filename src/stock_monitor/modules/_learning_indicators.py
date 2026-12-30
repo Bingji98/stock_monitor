@@ -126,27 +126,41 @@ def build_m219_macro_commodity_clock(
         cu_au_s = pd.Series(dtype=float)
 
     nhci_ret20 = (100.0 * (nhci_s / safe_denom(nhci_s.shift(20)) - 1.0)).dropna() if not nhci_s.empty else pd.Series(dtype=float)
+    cu_au_ma20_s = cu_au_s.rolling(20, min_periods=10).mean() if not cu_au_s.empty else pd.Series(dtype=float)
     cur_ratio = float(cu_au_s.iloc[-1]) if not cu_au_s.empty else 0.0
     cur_nhci20 = float(nhci_ret20.iloc[-1]) if not nhci_ret20.empty else 0.0
-    ratio_ma20 = float(cu_au_s.rolling(20, min_periods=10).mean().iloc[-1]) if len(cu_au_s) >= 10 else cur_ratio
+    ma20_clean = cu_au_ma20_s.dropna()
+    ratio_ma20 = float(ma20_clean.iloc[-1]) if not ma20_clean.empty else None
 
-    if cu_au_s.empty:
+    if cu_au_s.empty or ratio_ma20 is None:
         sig = SignalState.WARMUP
         txt = "Macro Copper/Gold & NHCI clock in warmup."
     elif cur_ratio > ratio_ma20 and cur_nhci20 > 0.0:
         sig = SignalState.BULLISH_ENTRY
-        txt = f"Reflation/growth impulse active: Copper/Gold {cur_ratio:.1f}x (>MA20), NHCI 20D {cur_nhci20:+.1f}%."
+        txt = f"Reflation/growth impulse active: Copper/Gold {cur_ratio:.1f}x (>MA20 {ratio_ma20:.1f}x), NHCI 20D {cur_nhci20:+.1f}%."
     elif cur_ratio < ratio_ma20 and cur_nhci20 < -2.0:
         sig = SignalState.WARNING
-        txt = f"Deflationary/risk-off tilt: Copper/Gold {cur_ratio:.1f}x (<MA20), NHCI 20D {cur_nhci20:+.1f}%."
+        txt = f"Deflationary/risk-off tilt: Copper/Gold {cur_ratio:.1f}x (<MA20 {ratio_ma20:.1f}x), NHCI 20D {cur_nhci20:+.1f}%."
     else:
         sig = SignalState.NEUTRAL_HOLD
-        txt = f"Mixed macro cycle: Copper/Gold {cur_ratio:.1f}x, NHCI 20D {cur_nhci20:+.1f}%."
+        txt = f"Mixed macro cycle: Copper/Gold {cur_ratio:.1f}x (vs MA20 {ratio_ma20:.1f}x), NHCI 20D {cur_nhci20:+.1f}%."
 
     m1m2_raw, _ = provider.get_macro_raw("CN_M1_M2_SPREAD")
     m1m2_s = align_level_to_sse_causal(m1m2_raw, cu_au_s.index) if (not m1m2_raw.empty and not cu_au_s.empty) else pd.Series(dtype=float)
     cur_m1m2 = round(float(m1m2_s.dropna().iloc[-1]), 2) if not m1m2_s.dropna().empty else None
 
+    cu_au_tr_sig = (
+        SignalState.WARMUP
+        if cu_au_s.empty or ratio_ma20 is None
+        else (
+            SignalState.BULLISH_ENTRY
+            if cur_ratio > ratio_ma20
+            else SignalState.WARNING
+            if cur_ratio < ratio_ma20
+            else SignalState.NEUTRAL_HOLD
+        )
+    )
+    ma20_tr_sig = SignalState.WARMUP if ratio_ma20 is None else SignalState.NEUTRAL_HOLD
     nhci_tr_sig = (
         SignalState.WARMUP
         if nhci_ret20.empty
@@ -166,6 +180,16 @@ def build_m219_macro_commodity_clock(
             "unit": "x",
             "color": "#f59e0b",
             "series": cu_au_s,
+            "signal": cu_au_tr_sig,
+        },
+        {
+            "key": "cu_au_ma20",
+            "label_zh": "铜金比 20D均线",
+            "label_en": "CU/AU 20D MA",
+            "unit": "x",
+            "color": "#fb7185",
+            "series": cu_au_ma20_s,
+            "signal": ma20_tr_sig,
         },
         {
             "key": "nhci_ret20",
@@ -205,6 +229,7 @@ def build_m219_macro_commodity_clock(
         interpretation=txt,
         extra={
             "cu_au_ratio": round(cur_ratio, 2),
+            "cu_au_ma20": round(ratio_ma20, 2) if ratio_ma20 is not None else None,
             "nhci_ret20_pct": round(cur_nhci20, 2),
             "m1_m2_spread_pp": cur_m1m2,
         },
