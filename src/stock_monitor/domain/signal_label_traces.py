@@ -343,10 +343,10 @@ TRACE_SIGNAL_LABELS: dict[tuple[str, str], dict[str, SignalLabelPair]] = {
         ("乖离极端", "泛科技20日乖离极度偏离均线风控", "EXTREME BIAS", "Broad Tech 20D BIAS Extreme Extension"),
     ),
     ("M3.20", "llt_slope"): _pack(
-        ("斜率向上", "LLT低延迟趋势斜率强势向上", "SLOPE UP", "LLT Trend Slope Rising"),
-        ("斜率走平", "LLT低延迟趋势斜率走平震荡", "FLAT", "LLT Trend Slope Flat"),
-        ("斜率转弱", "LLT趋势斜率走弱预警", "SLOPE FADE", "LLT Trend Slope Weakening"),
-        ("趋势转跌", "LLT低延迟趋势拐头向下（动量破位）", "SLOPE DOWN", "LLT Trend Turned Downward"),
+        ("斜率向上", "泛科技LLT低延迟趋势斜率强势向上", "SLOPE UP", "Broad Tech LLT Trend Slope Rising"),
+        ("斜率走平", "泛科技LLT低延迟趋势斜率走平震荡", "FLAT", "Broad Tech LLT Trend Slope Flat"),
+        ("斜率转弱", "泛科技LLT趋势斜率走弱预警", "SLOPE FADE", "Broad Tech LLT Trend Slope Weakening"),
+        ("趋势转跌", "泛科技LLT低延迟趋势拐头向下（动量破位）", "SLOPE DOWN", "Broad Tech LLT Trend Turned Downward"),
     ),
     ("M3.21", "leader_sharpe"): _pack(
         ("领涨夏普强", "领涨赛道20日夏普比率强劲（≥1.5）", "SHARPE UP", "Leader Track 20D Sharpe Strong"),

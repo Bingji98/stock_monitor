@@ -134,8 +134,19 @@ def test_m319_and_peer_curve_legends_explicitly_name_underlying_subject(tmp_path
     m535 = labels_of("M5.35")
     assert m535["rp_tech"] == ("等波科技占比", "Inv-Vol Tech %")
 
-    # Catalog M3.19 clarifies BIAS is computed on Broad Tech composite index
+    # Catalog M3.19 clarifies BIAS is computed on Broad Tech composite index (ZH & EN)
     params = build_template_params(cfg)
     cat_zh = INDICATORS_BY_ID["M3.19"].render(lang="zh", params=params)
+    cat_en = INDICATORS_BY_ID["M3.19"].render(lang="en", params=params)
     assert "泛科技20日乖离率" in cat_zh["meaning"]
+    assert "Broad Tech 20D BIAS" in cat_en["meaning"]
+
+    # Single-curve warmup fallback & trace labels stay consistent
+    from stock_monitor.domain.signal_labels import resolve_signal_label
+    from stock_monitor.domain.trace_spec import get_single_curve_labels
+
+    assert get_single_curve_labels("M3.24", "fallback") == ("泛科技20日量价相关性", "Broad Tech 20D VPC")
+    assert get_single_curve_labels("M4.31", "fallback") == ("红利250日回撤", "Div 250D Drawdown")
+    assert "泛科技20日乖离" in resolve_signal_label("M3.19", "warning", trace_key="bias", lang="zh")[1]
+    assert "Broad Tech 20D BIAS" in resolve_signal_label("M3.19", "warning", trace_key="bias", lang="en")[1]
     assert SNAPSHOT_SCHEMA_VERSION >= 22

@@ -390,8 +390,8 @@ def evaluate_tech_offense_module(
         allow_static_signal=True,
         sub_series=[
             {"key": "ivix", "label_zh": "科创隐波iVIX", "label_en": "STAR iVIX", "unit": "%", "color": "#38bdf8", "series": star_iv},
-            {"key": "pcr", "label_zh": "成交PCR", "label_en": "Vol PCR", "unit": "x", "color": "#f59e0b", "series": star_pcr_s, "axis_mode": "pivot_anchored", "pivot": 1.0, "min_span": 0.4},
-            {"key": "skew", "label_zh": "25D看涨偏度", "label_en": "25D Skew", "unit": "pp", "color": "#a78bfa", "series": star_skew_s, "axis_mode": "zero_centered", "min_span": 8.0},
+            {"key": "pcr", "label_zh": "科创成交PCR", "label_en": "STAR Vol PCR", "unit": "x", "color": "#f59e0b", "series": star_pcr_s, "axis_mode": "pivot_anchored", "pivot": 1.0, "min_span": 0.4},
+            {"key": "skew", "label_zh": "科创25D偏度", "label_en": "STAR 25D Skew", "unit": "pp", "color": "#a78bfa", "series": star_skew_s, "axis_mode": "zero_centered", "min_span": 8.0},
         ],
         cfg=cfg,
     )
@@ -589,7 +589,7 @@ def evaluate_tech_offense_module(
         allow_static_signal=True,
         sub_series=[
             {"key": "tech_mrg", "label_zh": "科技融资比", "label_en": "Tech Margin %", "unit": "%", "color": "#38bdf8", "series": tech_mrg_s},
-            {"key": "tech_net5", "label_zh": "5日科技净买", "label_en": "5D Net Buy", "unit": "yi", "color": "#f59e0b", "series": tech_mrg_df["rzjme_5d_yi"] if not tech_mrg_df.empty else pd.Series(dtype=float), "axis_mode": "zero_centered", "min_span": 20.0},
+            {"key": "tech_net5", "label_zh": "5日科技净买", "label_en": "5D Tech Net Buy", "unit": "yi", "color": "#f59e0b", "series": tech_mrg_df["rzjme_5d_yi"] if not tech_mrg_df.empty else pd.Series(dtype=float), "axis_mode": "zero_centered", "min_span": 20.0},
         ],
         cfg=cfg,
     )

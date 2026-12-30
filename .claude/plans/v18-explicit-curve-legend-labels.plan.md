@@ -19,6 +19,6 @@
 - `src/stock_monitor/modules/dividend_defense.py` (`M4.26`)
 - `src/stock_monitor/modules/barbell.py` (`M5.35`)
 - `src/stock_monitor/domain/signal_label_traces.py` (`M3.19/bias` text alignment)
-- `src/stock_monitor/catalog/entries_m3_m4.py` (`M3.19` BIAS subject clarification)
+- `src/stock_monitor/catalog/entries_m3.py` (`M3.19` BIAS subject clarification)
 - `src/stock_monitor/domain/signals.py` (`SNAPSHOT_SCHEMA_VERSION = 22`)
 - `tests/unit/test_v18_explicit_curve_legend_labels.py` (RED/GREEN contract test)

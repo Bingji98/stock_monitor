@@ -407,8 +407,8 @@ def evaluate_dividend_defense_module(
         interpretation=dd_txt,
         extra={"bond_beta_60d": round(bond_beta, 2), "golden_pit_dip": golden_pit},
         sub_series=[
-            {"key": "dd_250d", "label_zh": "红利250日回撤", "label_en": "250D Drawdown", "unit": "%", "color": "#38bdf8", "series": dd_s},
-            {"key": "bond_beta", "label_zh": "60日长债Beta", "label_en": "60D Bond Beta", "unit": "beta", "color": "#10b981", "series": bond_beta_s, "axis_mode": "zero_centered", "min_span": 0.6},
+            {"key": "dd_250d", "label_zh": "红利250日回撤", "label_en": "Div 250D Drawdown", "unit": "%", "color": "#38bdf8", "series": dd_s},
+            {"key": "bond_beta", "label_zh": "红利60日长债Beta", "label_en": "Div 60D Bond Beta", "unit": "beta", "color": "#10b981", "series": bond_beta_s, "axis_mode": "zero_centered", "min_span": 0.6},
         ],
         cfg=cfg,
     )

@@ -16,11 +16,11 @@ SINGLE_CURVE_LABELS: dict[str, tuple[str, str]] = {
     "M2.10": ("远季-当月斜率", "Far-Near Slope"),
     "M2.11": ("IM 5日持仓变动", "IM 5D OI Chg"),
     "M3.21": ("科技20D夏普", "Tech 20D Sharpe"),
-    "M3.24": ("20日量价相关性", "20D Vol-Price Corr"),
+    "M3.24": ("泛科技20日量价相关性", "Broad Tech 20D VPC"),
     "M4.25": ("红利成交占比", "Div Turnover %"),
     "M4.29": ("AH溢价指数", "AH Premium HSAHP"),
     "M4.30": ("分红日历窗口", "Dividend Season"),
-    "M4.31": ("红利250日回撤", "250D Drawdown"),
+    "M4.31": ("红利250日回撤", "Div 250D Drawdown"),
     "M5.32": ("TMT/红利成交比", "TMT/Div Ratio"),
 }
 
