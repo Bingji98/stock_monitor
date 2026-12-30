@@ -35,7 +35,9 @@ def test_m319_and_peer_curve_legends_explicitly_name_underlying_subject(tmp_path
     # Seed minimal index bars for All-A, CSI300, Dividend, and Tech components
     syms = ("000985.CSI", "000300.SH", "000922.CSI", "000993.CSI", "000994.CSI", "399808.SZ", "513180.SH")
     for idx_i, sym in enumerate(syms):
-        px = np.linspace(1000.0 + idx_i * 50.0, 1120.0 + idx_i * 50.0, len(dts))
+        t = np.arange(len(dts), dtype=float)
+        px = np.linspace(1000.0 + idx_i * 50.0, 1120.0 + idx_i * 50.0, len(dts)) * (1.0 + 0.015 * np.sin(t * 0.4 + idx_i))
+        amt = 5e10 * (1.0 + 0.15 * np.cos(t * 0.35 + idx_i))
         df = pd.DataFrame(
             {
                 "trade_date": dt_strs,
@@ -44,7 +46,7 @@ def test_m319_and_peer_curve_legends_explicitly_name_underlying_subject(tmp_path
                 "high": px * 1.01,
                 "low": px * 0.99,
                 "close": px,
-                "amount": 5e10,
+                "amount": amt,
                 "free_float_mv": 1e13,
             }
         )

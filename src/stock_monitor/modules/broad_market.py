@@ -286,7 +286,7 @@ def evaluate_broad_market_module(
         interpretation=liq_txt,
         extra={"amihud_illiq_percentile": round(illiq_pct, 1)},
         sub_series=[
-            {"key": "turnover", "label_zh": "换手率", "label_en": "Turnover", "unit": "%", "color": "#38bdf8", "series": turn_s, "signal": turn_tr_sig},
+            {"key": "turnover", "label_zh": "全A流通换手率", "label_en": "All-A Float Turnover", "unit": "%", "color": "#38bdf8", "series": turn_s, "signal": turn_tr_sig},
             {"key": "illiq", "label_zh": "非流动性冲击", "label_en": "Amihud ILLIQ", "unit": "%/100M", "color": "#f43f5e", "series": illiq_s * 100.0 if not illiq_s.empty else pd.Series(dtype=float), "min_span": 1.5, "hard_min": 0.0},
         ],
         cfg=cfg,

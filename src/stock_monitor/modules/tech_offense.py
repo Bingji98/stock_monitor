@@ -266,7 +266,7 @@ def evaluate_tech_offense_module(
             {"key": "rs", "label_zh": "泛科技超额RS", "label_en": "Broad Tech RS", "unit": "idx", "color": "#38bdf8", "series": rs_s},
             {"key": "rs_ashare", "label_zh": "A股科技RS", "label_en": "A-Share Tech RS", "unit": "idx", "color": "#10b981", "series": rs_ashare_s},
             {"key": "rs_hk", "label_zh": "港股恒科RS", "label_en": "HK Tech RS", "unit": "idx", "color": "#a78bfa", "series": rs_hk_s},
-            {"key": "bias", "label_zh": "20日乖离率", "label_en": "20D BIAS", "unit": "%", "color": "#f59e0b", "series": bias_s, "axis_mode": "zero_centered", "min_span": 10.0},
+            {"key": "bias", "label_zh": "泛科技20日乖离率", "label_en": "Broad Tech 20D BIAS", "unit": "%", "color": "#f59e0b", "series": bias_s, "axis_mode": "zero_centered", "min_span": 10.0},
         ],
         cfg=cfg,
     )
@@ -305,8 +305,8 @@ def evaluate_tech_offense_module(
         interpretation=f"Right-skewed RSRS {cur_rsrs:+.2f}, 5D LLT trend slope {llt_slope:+.2f}%.",
         extra={"llt_slope_5d_pct": round(llt_slope, 2)},
         sub_series=[
-            {"key": "rsrs", "label_zh": "右偏RSRS", "label_en": "RSRS (z)", "unit": "z", "color": "#38bdf8", "series": rsrs_s},
-            {"key": "llt_slope", "label_zh": "LLT 5日斜率", "label_en": "LLT 5D %", "unit": "%", "color": "#10b981", "series": llt_slope_s, "axis_mode": "zero_centered", "min_span": 6.0},
+            {"key": "rsrs", "label_zh": "泛科技右偏RSRS", "label_en": "Broad Tech RSRS (z)", "unit": "z", "color": "#38bdf8", "series": rsrs_s},
+            {"key": "llt_slope", "label_zh": "泛科技LLT 5日斜率", "label_en": "Broad Tech LLT 5D %", "unit": "%", "color": "#10b981", "series": llt_slope_s, "axis_mode": "zero_centered", "min_span": 6.0},
         ],
         cfg=cfg,
     )
@@ -490,7 +490,7 @@ def evaluate_tech_offense_module(
         interpretation=vpc_txt,
         extra={"sub_sector_dispersion_20d_pct": round(sub_disp_20d, 2)},
         sub_series=[
-            {"key": "vpc", "label_zh": "20日量价相关性", "label_en": "20D Vol-Price Corr", "unit": "corr", "color": "#38bdf8", "series": vpc_s},
+            {"key": "vpc", "label_zh": "泛科技20日量价相关性", "label_en": "Broad Tech 20D VPC", "unit": "corr", "color": "#38bdf8", "series": vpc_s},
             {"key": "dispersion", "label_zh": "7赛道20D离散度", "label_en": "7-Track Dispersion", "unit": "%", "color": "#f59e0b", "series": disp_20d_s, "min_span": 4.0, "hard_min": 0.0},
         ],
         cfg=cfg,

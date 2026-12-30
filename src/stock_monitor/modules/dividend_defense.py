@@ -184,8 +184,8 @@ def evaluate_dividend_defense_module(
         interpretation=v_txt,
         extra={"rsi_14": round(cur_rsi, 1), "rsi_bearish_divergence": rsi_top_div},
         sub_series=[
-            {"key": "rvol", "label_zh": "20日波动率", "label_en": "20D Vol", "unit": "%", "color": "#38bdf8", "series": rvol_s, "signal": rvol_tr_sig},
-            {"key": "rsi", "label_zh": "RSI(14)", "label_en": "RSI(14)", "unit": "pts", "color": "#f59e0b", "series": rsi_s, "axis_mode": "bounded_pct", "min_span": 25.0, "hard_min": 0.0, "hard_max": 100.0, "signal": rsi_tr_sig},
+            {"key": "rvol", "label_zh": "红利20日波动率", "label_en": "Div 20D Vol", "unit": "%", "color": "#38bdf8", "series": rvol_s, "signal": rvol_tr_sig},
+            {"key": "rsi", "label_zh": "红利RSI(14)", "label_en": "Div RSI(14)", "unit": "pts", "color": "#f59e0b", "series": rsi_s, "axis_mode": "bounded_pct", "min_span": 25.0, "hard_min": 0.0, "hard_max": 100.0, "signal": rsi_tr_sig},
         ],
         cfg=cfg,
     )

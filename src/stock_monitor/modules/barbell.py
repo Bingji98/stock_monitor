@@ -575,7 +575,7 @@ def evaluate_barbell_module(
         allow_static_signal=True,
         sub_series=[
             {"key": "euler_tech", "label_zh": "1:1科技方差占比", "label_en": "1:1 Tech Var %", "unit": "%", "color": "#38bdf8", "series": tech_var_share_s},
-            {"key": "rp_tech", "label_zh": "等波倒数比", "label_en": "Inv-Vol %", "unit": "%", "color": "#a78bfa", "series": rp_tech_s},
+            {"key": "rp_tech", "label_zh": "等波科技占比", "label_en": "Inv-Vol Tech %", "unit": "%", "color": "#a78bfa", "series": rp_tech_s},
             {"key": "vol_tech", "label_zh": "科技20D波动率", "label_en": "Tech Vol %", "unit": "%", "color": "#f59e0b", "series": vol_t_s},
             {"key": "vol_div", "label_zh": "红利20D波动率", "label_en": "Div Vol %", "unit": "%", "color": "#10b981", "series": vol_d_s},
         ],

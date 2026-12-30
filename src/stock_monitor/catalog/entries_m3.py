@@ -132,12 +132,12 @@ ENTRIES_M3: tuple[IndicatorDocSpec, ...] = (
         polarity="momentum_up",
         unit="idx",
         name=BiText(
-            zh="泛科技 / A股科技 / 港股恒科 超额相对强弱（RS vs 沪深300）& 20D乖离率",
-            en="Broad Tech / A-Share Tech / HK Tech Excess RS (vs CSI 300) & 20D BIAS (%)",
+            zh="泛科技 / A股科技 / 港股恒科 超额相对强弱（RS vs 沪深300）& 泛科技20D乖离率",
+            en="Broad Tech / A-Share Tech / HK Tech Excess RS (vs CSI 300) & Broad Tech 20D BIAS (%)",
         ),
         tagline=BiText(
-            zh="基于官方宽基无幸存者偏差合成指数，同图拆解「泛科技整体、纯A股科技、港股恒生科技」三条超额 RS 曲线，一眼看清 A 股硬科技与中概互联的背离或共振！",
-            en="Separates survivorship-bias-free Broad Tech RS, Pure A-Share Tech RS, and HK Hang Seng Tech RS vs CSI 300 alongside 20D BIAS.",
+            zh="基于官方宽基无幸存者偏差合成指数，同图拆解「泛科技整体、纯A股科技、港股恒生科技」三条超额 RS 曲线，并叠加大盘级「泛科技20日乖离率」监测短线追高风险！",
+            en="Separates survivorship-bias-free Broad Tech RS, Pure A-Share Tech RS, and HK Hang Seng Tech RS vs CSI 300 alongside Broad Tech composite 20D BIAS.",
         ),
         data_source=BiText(
             zh="中证全指信息(000993, 45%) + 全指通信(000994, 20%) + 中证新能源(399808, 20%) + 上交所恒生科技ETF(513180, 15% 人民币15:00同截面收盘) ÷ 沪深300(000300.SH)",
@@ -148,11 +148,11 @@ ENTRIES_M3: tuple[IndicatorDocSpec, ...] = (
                 "摒弃仅靠少数龙头股静态回溯带来的幸存者偏差，顶层直接采用覆盖逾千只成分股、半年动态调样的官方宽基合成指数，并显式拆分为三条超额曲线：\n"
                 "• **泛科技超额 RS**：A+H 全谱系科技成长相对沪深300的总超额；\n"
                 "• **A股科技 RS**（信息+通信+新能源） vs **港股恒科 RS**（腾讯/阿里/美团/小米等互联网平台 `513180.SH`）：直观解释为何会出现“中概互联下跌而 A 股算力芯片独立上涨”的跨市场分化；\n"
-                "• **20日乖离率（BIAS_20）**：一旦超过 **+{bias_20d_overheat}%**，提示短线获利盘回踩风险。"
+                "• **泛科技20日乖离率（BIAS_20）**：针对上述「泛科技总指数」本身收盘价相对自身 20 日均线的偏离幅度（非纯A股或恒科单线，亦非 RS 曲线本身的乖离）；一旦超过 **+{bias_20d_overheat}%**，提示短线获利盘回踩风险。"
             ),
             en=(
                 "Replaces narrow stock-pick composites with ~1,000-stock dynamically rebalanced official indices, explicitly plotting Broad Tech RS, "
-                "Pure A-Share Tech RS (InfoTech + Comm + New Energy), and HK Hang Seng Tech RS (513180.SH RMB 15:00 close) so A-vs-H tech divergences are immediately visible."
+                "Pure A-Share Tech RS (InfoTech + Comm + New Energy), HK Hang Seng Tech RS (513180.SH RMB 15:00 close), and Broad Tech 20D BIAS (deviation of the Broad Tech composite index from its own 20D SMA)."
             ),
         ),
         formula=BiText(

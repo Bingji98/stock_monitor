@@ -337,10 +337,10 @@ TRACE_SIGNAL_LABELS: dict[tuple[str, str], dict[str, SignalLabelPair]] = {
         ("恒科破位", "恒生科技相对强弱深度破位", "HKTECH BREAK", "Hang Seng Tech RS Breakdown"),
     ),
     ("M3.19", "bias"): _pack(
-        ("乖离健康", "科技20日乖离处于超跌或健康主升区", "BIAS OK", "Tech 20D BIAS Healthy / Oversold"),
-        ("乖离常态", "科技20日乖离率处于常态震荡区", "BIAS NORM", "Tech 20D BIAS Normal"),
-        ("乖离过热", "科技20日乖离过大（短期追高过热）", "BIAS HOT", "Tech 20D BIAS Overextended"),
-        ("乖离极端", "科技20日乖离极度偏离均线风控", "EXTREME BIAS", "Tech 20D BIAS Extreme Extension"),
+        ("乖离健康", "泛科技20日乖离处于超跌或健康主升区", "BIAS OK", "Broad Tech 20D BIAS Healthy / Oversold"),
+        ("乖离常态", "泛科技20日乖离率处于常态震荡区", "BIAS NORM", "Broad Tech 20D BIAS Normal"),
+        ("乖离过热", "泛科技20日乖离过大（短期追高过热）", "BIAS HOT", "Broad Tech 20D BIAS Overextended"),
+        ("乖离极端", "泛科技20日乖离极度偏离均线风控", "EXTREME BIAS", "Broad Tech 20D BIAS Extreme Extension"),
     ),
     ("M3.20", "llt_slope"): _pack(
         ("斜率向上", "LLT低延迟趋势斜率强势向上", "SLOPE UP", "LLT Trend Slope Rising"),
