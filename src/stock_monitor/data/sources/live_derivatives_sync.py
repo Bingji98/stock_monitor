@@ -331,20 +331,18 @@ class LiveDerivativesSyncMixin:
         fut_frames: list[pd.DataFrame] = []
         existing_fut = store.read_futures_daily(list(_CFFEX_INDEX_SPECS.keys()) + ["NHCI"])
 
-        def _stored_oi_map(sym_code: str) -> dict[str, float] | None:
-            if existing_fut.empty:
+        def _stored_col_map(sym_code: str, col: str) -> dict[str, float] | None:
+            if existing_fut.empty or col not in existing_fut.columns:
                 return None
             sub = existing_fut[existing_fut["symbol"] == sym_code]
-            if sub.empty:
-                return None
-            return sub.assign(_dt=sub["trade_date"].dt.strftime("%Y-%m-%d")).drop_duplicates("_dt", keep="last").set_index("_dt")["total_oi"].to_dict()
+            return None if sub.empty else sub.assign(_dt=sub["trade_date"].dt.strftime("%Y-%m-%d")).drop_duplicates("_dt", keep="last").set_index("_dt")[col].to_dict()
 
-        # Batch-prefetch all continuous futures (4 index + 3 treasury + 13 commodities) & 4 spot index K-lines concurrently
         bond_syms = ("TL", "T", "TS")
         all_cont_syms = (*_CFFEX_INDEX_SPECS.keys(), *bond_syms, *_SINA_COMMODITIES)
+        spot_lmt = max(int(lmt) + 5, 10)
         with ThreadPoolExecutor(max_workers=12) as pool:
             cont_futs = {s: pool.submit(self._fetch_sina_futures, client, f"{s}0", lmt=lmt) for s in all_cont_syms}
-            spot_futs = {s: pool.submit(self._fetch_qq_kline, client, qq, lmt=lmt) for s, qq in _CFFEX_INDEX_SPECS.items()}
+            spot_futs = {s: pool.submit(self._fetch_qq_kline, client, qq, lmt=spot_lmt) for s, qq in _CFFEX_INDEX_SPECS.items()}
             cont_map = {s: f.result() for s, f in cont_futs.items()}
             spot_map = {s: f.result() for s, f in spot_futs.items()}
 
@@ -360,7 +358,10 @@ class LiveDerivativesSyncMixin:
             if cont_k.empty or sp_k.empty:
                 continue
             dts = cont_k["trade_date"].astype(str)
-            sp_s = sp_k.set_index("trade_date")["close"].reindex(dts).ffill()
+            sp_s = sp_k.set_index("trade_date")["close"].reindex(dts)
+            if sp_s.isna().any() and (ex_sp := _stored_col_map(sym, "spot_price")):
+                sp_s = sp_s.combine_first(pd.Series(ex_sp).reindex(dts))
+            sp_s = sp_s.ffill()
             f_yms, q_yms, f_dtes, q_dtes, f_divs, q_divs, listed_dt = [], [], [], [], [], [], []
             for dt_s, sp_val in zip(dts, sp_s.fillna(0.0).to_numpy()):
                 d_obj = date.fromisoformat(dt_s[:10])
@@ -422,7 +423,7 @@ class LiveDerivativesSyncMixin:
             dts, sp_s, f_ym_list, q_ym_list, f_dte_list, q_dte_list, f_div_list, q_div_list, listed_per_dt = idx_meta[sym]
             cont_idx = cont_map[sym].set_index("trade_date")
             f_px_arr = cont_idx["close"].to_numpy(copy=True)
-            oi_arr = carry_forward_positive_series(cont_idx["oi"], _stored_oi_map(sym)).fillna(0.0).to_numpy(copy=True)
+            oi_arr = carry_forward_positive_series(cont_idx["oi"], _stored_col_map(sym, "total_oi")).fillna(0.0).to_numpy(copy=True)
             vol_arr = cont_idx["volume"].to_numpy(copy=True)
             far_px_arr = np.zeros(len(dts), dtype=float)
             far_dte_arr = np.zeros(len(dts), dtype=int)
@@ -508,7 +509,7 @@ class LiveDerivativesSyncMixin:
             if s_k.empty:
                 continue
             dts, cls = s_k["trade_date"], s_k["close"]
-            oi_s = carry_forward_positive_series(pd.Series(s_k["oi"].to_numpy(), index=dts), _stored_oi_map(b_sym)).fillna(0.0)
+            oi_s = carry_forward_positive_series(pd.Series(s_k["oi"].to_numpy(), index=dts), _stored_col_map(b_sym, "total_oi")).fillna(0.0)
             fut_frames.append(
                 pd.DataFrame(
                     {
@@ -592,7 +593,13 @@ class LiveDerivativesSyncMixin:
             )
 
         if fut_frames:
-            store.upsert_futures_daily(pd.concat(fut_frames, ignore_index=True))
+            all_fut = pd.concat(fut_frames, ignore_index=True)
+            ok = all_fut["spot_price"].notna() & all_fut["front_price"].notna()
+            if not ok.all():
+                logger.warning("Skipping %d futures rows with missing spot/front price", int((~ok).sum()))
+                all_fut = all_fut.loc[ok]
+            if not all_fut.empty:
+                store.upsert_futures_daily(all_fut)
 
     def _ingest_options(self, client: httpx.Client, store: SQLiteStore, lmt: int = 1350) -> None:
         """Ingest real CFFEX IO/MO & Sina 588000 option history plus live SSE ETF Greeks (never fake 0.95 history)."""
