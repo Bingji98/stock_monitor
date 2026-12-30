@@ -176,7 +176,91 @@ def test_full_cockpit_exposes_all_6_new_institutional_indicators(tmp_path: Path)
     rule_ids = {c.rule_id for c in snap.modules["dividend_defense"].checklist}
     assert "DIV_ENTRY_GOLDEN_PIT_DIP" in rule_ids
 
-    # Check Barbell Risk-Parity & Risk Contribution metadata on M5.35
+    # Check Barbell Risk-Parity & Risk Contribution metadata on M5.35 (exact Euler conservation)
     m35 = next(r for r in snap.modules["barbell"].readings if r.indicator_id == "M5.35")
     assert 0.0 < m35.extra["risk_parity_tech_pct"] < 50.0  # Tech has higher vol -> <50% risk-parity weight
-    assert 0.0 <= m35.extra["active_tech_risk_contrib_pct"] <= 100.0
+    tech_rc = m35.extra["active_tech_risk_contrib_pct"]
+    div_rc = m35.extra["active_dividend_risk_contrib_pct"]
+    assert -50.0 <= tech_rc <= 150.0
+    assert tech_rc + div_rc == pytest.approx(100.0, abs=0.02)
+
+
+def test_m535_uncapped_euler_risk_share_negative_correlation_and_axis_spec(tmp_path: Path) -> None:
+    """Under strong negative correlation (rho < -sigma_D/sigma_T), M5.35 must preserve >100% Euler share & negative Dividend hedge offset."""
+    from stock_monitor.catalog import INDICATORS_BY_ID, build_template_params
+    from stock_monitor.data.provider import MarketDataProvider
+    from stock_monitor.domain.chart_spec import get_indicator_axis_spec
+    from stock_monitor.domain.enums import SignalState
+    from stock_monitor.domain.signals import ScoreCard
+    from stock_monitor.i18n import localize_snapshot
+    from stock_monitor.modules.barbell import evaluate_barbell_module
+
+    # 1. Chart spec: pivot_anchored without hard 0/100 ceiling + 100% Hedge Offset ref line
+    ax = get_indicator_axis_spec("M5.35")
+    assert ax.mode == "pivot_anchored"
+    assert ax.pivot == pytest.approx(75.0)
+    assert ax.hard_min is None and ax.hard_max is None
+    ref_map = {r.value: (r.label_zh, r.label_en, r.tone) for r in ax.ref_lines}
+    assert 75.0 in ref_map and 82.0 in ref_map
+    assert ref_map[100.0] == ("100%红利反向减震线", "100% Hedge Offset", "bull")
+
+    # 2. Construct exact negative-correlation return series: sigma_T ~ 40%, sigma_D ~ 10%, rho ~ -0.5
+    rng = np.random.default_rng(42)
+    n = 90
+    dts = pd.bdate_range("2026-08-01", periods=n)
+    z1 = rng.standard_normal(n)
+    z2 = rng.standard_normal(n)
+    # Orthogonalize exact sample correlation over trailing 20 sessions
+    z1_tail = z1[-20:] - z1[-20:].mean()
+    z2_tail = z2[-20:] - z2[-20:].mean()
+    z2_orth = z2_tail - (np.dot(z1_tail, z2_tail) / np.dot(z1_tail, z1_tail)) * z1_tail
+    z1_u = z1_tail / np.std(z1_tail, ddof=1)
+    z2_u = z2_orth / np.std(z2_orth, ddof=1)
+    rho = -0.5
+    rt_tail = (0.40 / np.sqrt(252.0)) * z1_u
+    rd_tail = (0.10 / np.sqrt(252.0)) * (rho * z1_u + np.sqrt(1.0 - rho**2) * z2_u)
+    rt = np.concatenate([rng.normal(0.0, 0.40 / np.sqrt(252.0), n - 20), rt_tail])
+    rd = np.concatenate([rng.normal(0.0, 0.10 / np.sqrt(252.0), n - 20), rd_tail])
+    tech_c = pd.Series(1000.0 * np.cumprod(1.0 + rt), index=dts)
+    div_c = pd.Series(1000.0 * np.cumprod(1.0 + rd), index=dts)
+
+    cfg = load_app_config(Path(__file__).resolve().parents[2] / "config")
+    store = SQLiteStore(tmp_path / "m535_neg_corr.db")
+    store.init_schema()
+    uni = UniverseStore(cfg, store)
+    provider = MarketDataProvider(store=store, universe=uni)
+    sc = ScoreCard("x", "X", 50.0, SignalState.NEUTRAL_HOLD, "", ())
+    bb_card, _ = evaluate_barbell_module(
+        provider,
+        cfg,
+        broad_card=sc,
+        smart_card=sc,
+        tech_card=sc,
+        div_card=sc,
+        smart_meta={"is_double_kill": False},
+        tech_meta={"tech_composite_close": tech_c},
+        div_meta={"div_close": div_c},
+    )
+    r35 = next(r for r in bb_card.readings if r.indicator_id == "M5.35")
+    # Exact analytic Euler share for (40%, 10%, -0.5): (1600 - 200) / (1600 + 100 - 400) = 1400/1300 = 107.69%
+    assert r35.extra["active_tech_risk_contrib_pct"] == pytest.approx(107.69, abs=0.4)
+    assert r35.extra["active_dividend_risk_contrib_pct"] == pytest.approx(-7.69, abs=0.4)
+    assert r35.extra["active_tech_risk_contrib_pct"] + r35.extra["active_dividend_risk_contrib_pct"] == pytest.approx(100.0, abs=0.02)
+    assert r35.raw_value > 100.0
+
+    # 3. Catalog & i18n hedge-offset explanations
+    params = build_template_params(cfg)
+    cat_zh = INDICATORS_BY_ID["M5.35"].render(lang="zh", params=params)
+    cat_en = INDICATORS_BY_ID["M5.35"].render(lang="en", params=params)
+    assert "100%" in cat_zh["meaning"] + cat_zh["signals"]["pitfall"]
+    assert "100%" in cat_en["meaning"] + cat_en["signals"]["pitfall"]
+
+    snap_dict = {
+        "recommended_regime": "balanced_barbell",
+        "modules": {"barbell": {"title": "B", "score": 50.0, "state": "neutral_hold", "summary": "", "readings": [r35.to_dict()], "checklist": []}},
+    }
+    zh_r35 = localize_snapshot(snap_dict, "zh")["modules"]["barbell"]["readings"][0]
+    en_r35 = localize_snapshot(snap_dict, "en")["modules"]["barbell"]["readings"][0]
+    assert "红利反向减震" in zh_r35["interpretation"] and "红利反向减震" in zh_r35["extra"]["context_note"]
+    assert "hedge offset" in en_r35["extra"]["context_note"].lower()
+
