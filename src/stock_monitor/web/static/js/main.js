@@ -373,7 +373,10 @@ function renderModuleIndicators(mod) {
     const docLink = el("a", "ind-doc-link", L.cardDocLink);
     docLink.href = `/guide#${encodeURIComponent(r.indicator_id)}`;
     rightMeta.appendChild(docLink);
-    rightMeta.appendChild(el("span", `pill pill-${r.signal}`, sigText(r.signal)));
+    const badgeLabel = (r.extra && r.extra.signal_short) || sigText(r.signal);
+    const badgeEl = el("span", `pill pill-${r.signal}`, badgeLabel);
+    if (r.extra && r.extra.signal_text) badgeEl.title = r.extra.signal_text;
+    rightMeta.appendChild(badgeEl);
     head.appendChild(rightMeta);
     card.appendChild(head);
     card.appendChild(renderIndicatorCard(r, chartCtx));

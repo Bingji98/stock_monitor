@@ -8,6 +8,7 @@ from typing import Any
 
 from stock_monitor.catalog import get_indicator_names_zh
 from stock_monitor.domain.chart_spec import localize_axis_spec_dict
+from stock_monitor.domain.signal_labels import resolve_signal_label
 from stock_monitor.domain.unit_registry import localize_unit
 
 SCENARIOS_ZH: dict[str, str] = {
@@ -53,7 +54,7 @@ QUADRANT_ZH: dict[str, str] = {
 SIGNAL_HINT_ZH: dict[str, str] = {
     "bullish_entry": "积极入场/高赔率机会区",
     "neutral_hold": "中性均衡/顺势持有",
-    "warning": "局部过热或背离预警",
+    "warning": "局部风险或结构预警",
     "bearish_exit": "高危拥挤或破位风控区",
     "warmup": "历史样本预热中",
 }
@@ -134,7 +135,7 @@ def _fmt_zh_reading(r: dict[str, Any]) -> str:
     pct = r.get("percentile_3y")
     sig = r.get("signal", "neutral_hold")
     ex = r.get("extra") or {}
-    hint = SIGNAL_HINT_ZH.get(sig, "")
+    _, hint = resolve_signal_label(iid, sig, lang="zh")
     pct_str = f"近3年分位 {pct:.0f}%" if isinstance(pct, (int, float)) else "预热期"
     val_str = f"{raw:.2f}{unit}" if isinstance(raw, (int, float)) else "N/A"
 
@@ -445,14 +446,13 @@ def _fmt_zh_context_note(r: dict[str, Any]) -> str:
     return ""
 
 
-def _localize_trace_item(tr: dict[str, Any], lang: str) -> None:
-    if lang == "zh":
-        tr["label"] = tr.get("label_zh", tr.get("label", ""))
-        sig_k = str(tr.get("signal", "neutral_hold"))
-        tr["signal_text"] = SIGNAL_HINT_ZH.get(sig_k, sig_k)
-        tr["signal_short"] = SIGNAL_SHORT_ZH.get(sig_k, sig_k)
-    else:
-        tr["label"] = tr.get("label_en", tr.get("label", ""))
+def _localize_trace_item(tr: dict[str, Any], lang: str, indicator_id: str = "") -> None:
+    sig_k = str(tr.get("signal", "neutral_hold"))
+    tr_key = str(tr.get("key") or "")
+    s_short, s_text = resolve_signal_label(indicator_id, sig_k, trace_key=tr_key or None, lang=lang)
+    tr["signal_short"] = s_short
+    tr["signal_text"] = s_text
+    tr["label"] = tr.get("label_zh", tr.get("label", "")) if lang == "zh" else tr.get("label_en", tr.get("label", ""))
     tr["unit"] = localize_unit(str(tr.get("unit") or ""), lang)
     if isinstance(tr.get("axis_spec"), dict):
         tr["axis_spec"] = localize_axis_spec_dict(tr["axis_spec"], lang)
@@ -587,19 +587,22 @@ def localize_snapshot(snapshot: dict[str, Any], lang: str = "en", cfg: Any = Non
     if lang != "zh":
         for mod in (out.get("modules") or {}).values():
             for r in mod.get("readings") or []:
+                iid = str(r.get("indicator_id") or "")
+                sig_r = str(r.get("signal") or "neutral_hold")
                 r["unit"] = localize_unit(str(r.get("unit") or ""), "en")
                 ex_r = r.get("extra")
                 if isinstance(ex_r, dict):
+                    ex_r["signal_short"], ex_r["signal_text"] = resolve_signal_label(iid, sig_r, lang="en")
                     if isinstance(ex_r.get("axis_spec"), dict):
                         ex_r["axis_spec"] = localize_axis_spec_dict(ex_r["axis_spec"], "en")
                     if isinstance(ex_r.get("series_list"), list):
                         for tr in ex_r["series_list"]:
                             if isinstance(tr, dict):
-                                _localize_trace_item(tr, "en")
+                                _localize_trace_item(tr, "en", indicator_id=iid)
                     if isinstance(ex_r.get("curve_summaries"), list):
                         for cs in ex_r["curve_summaries"]:
                             if isinstance(cs, dict):
-                                _localize_trace_item(cs, "en")
+                                _localize_trace_item(cs, "en", indicator_id=iid)
                     ex_r["context_note"] = _fmt_en_context_note(r)
         return out
     reg = str(out.get("recommended_regime", "balanced_barbell"))
@@ -617,21 +620,23 @@ def localize_snapshot(snapshot: dict[str, Any], lang: str = "en", cfg: Any = Non
         )
         for r in mod.get("readings") or []:
             iid = r.get("indicator_id", "")
+            sig_r = str(r.get("signal") or "neutral_hold")
             r["unit"] = localize_unit(str(r.get("unit") or ""), "zh")
             r["name"] = names_zh.get(iid, r.get("name", ""))
             r["interpretation"] = _fmt_zh_reading(r)
             ex_r = r.get("extra")
             if isinstance(ex_r, dict):
+                ex_r["signal_short"], ex_r["signal_text"] = resolve_signal_label(iid, sig_r, lang="zh")
                 if isinstance(ex_r.get("axis_spec"), dict):
                     ex_r["axis_spec"] = localize_axis_spec_dict(ex_r["axis_spec"], "zh")
                 if isinstance(ex_r.get("series_list"), list):
                     for tr in ex_r["series_list"]:
                         if isinstance(tr, dict):
-                            _localize_trace_item(tr, "zh")
+                            _localize_trace_item(tr, "zh", indicator_id=iid)
                 if isinstance(ex_r.get("curve_summaries"), list):
                     for cs in ex_r["curve_summaries"]:
                         if isinstance(cs, dict):
-                            _localize_trace_item(cs, "zh")
+                            _localize_trace_item(cs, "zh", indicator_id=iid)
                 ex_r["context_note"] = _fmt_zh_context_note(r)
 
         for chk in mod.get("checklist") or []:

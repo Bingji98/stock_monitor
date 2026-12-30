@@ -147,6 +147,17 @@ def build_m219_macro_commodity_clock(
     m1m2_s = align_level_to_sse_causal(m1m2_raw, cu_au_s.index) if (not m1m2_raw.empty and not cu_au_s.empty) else pd.Series(dtype=float)
     cur_m1m2 = round(float(m1m2_s.dropna().iloc[-1]), 2) if not m1m2_s.dropna().empty else None
 
+    nhci_tr_sig = (
+        SignalState.WARMUP
+        if nhci_ret20.empty
+        else (
+            SignalState.BULLISH_ENTRY
+            if cur_nhci20 > 0.0
+            else SignalState.WARNING
+            if cur_nhci20 < -2.0
+            else SignalState.NEUTRAL_HOLD
+        )
+    )
     sub_series: list[dict[str, Any]] = [
         {
             "key": "cu_au",
@@ -165,6 +176,7 @@ def build_m219_macro_commodity_clock(
             "series": nhci_ret20,
             "axis_mode": "zero_centered",
             "min_span": 8.0,
+            "signal": nhci_tr_sig,
         },
     ]
     if not m1m2_s.dropna().empty:

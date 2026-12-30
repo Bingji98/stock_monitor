@@ -293,13 +293,13 @@ def evaluate_trace_signal(
     if indicator_id == "M4.27" and k == "stable_cyclical_spread":
         return SignalState.WARNING if v >= 5.0 else (SignalState.BULLISH_ENTRY if v <= -4.0 else SignalState.NEUTRAL_HOLD)
 
-    if indicator_id == "M4.28" and k in {"j", "sc"}:
+    if indicator_id == "M4.28" and k in {"jm", "j", "sc"}:
+        # Authoritative per-commodity breakdown/trend signals come from `dividend_defense.py`;
+        # fallback never labels a high-percentile commodity bullish without trend confirmation.
         if p <= 15.0:
             return SignalState.BEARISH_EXIT
         if p <= 25.0:
             return SignalState.WARNING
-        if p >= 65.0:
-            return SignalState.BULLISH_ENTRY
         return SignalState.NEUTRAL_HOLD
 
     if indicator_id == "M4.30" and k == "realized_div_60d":

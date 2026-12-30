@@ -136,9 +136,20 @@ def build_m115_pboc_net_liquidity(
         sig = SignalState.NEUTRAL_HOLD
         txt = f"PBOC liquidity neutral: Daily {cur_net:+.0f} Yi, 20D Cumulative {cur_20d or 0.0:+.0f} Yi."
 
+    day_sig = (
+        SignalState.WARMUP
+        if cur_net is None
+        else (
+            SignalState.BULLISH_ENTRY
+            if cur_net >= 1000.0
+            else SignalState.WARNING
+            if cur_net <= -1000.0
+            else SignalState.NEUTRAL_HOLD
+        )
+    )
     sub_series: list[dict[str, Any]] = [
-        {"key": "total_net", "label_zh": "当日总净投放(亿)", "label_en": "Total Net (100M)", "unit": "100M", "color": "#38bdf8", "series": tot_s, "axis_mode": "zero_centered", "min_span": 1500.0, "render_as": "net_bar"},
-        {"key": "roll20_net", "label_zh": "20日累计净投放(万亿)", "label_en": "20D Cum Net (Tn)", "unit": "Tn", "color": "#f59e0b", "series": roll20_tn_s, "axis_mode": "zero_centered", "min_span": 0.35, "render_as": "line"},
+        {"key": "total_net", "label_zh": "当日总净投放(亿)", "label_en": "Total Net (100M)", "unit": "100M", "color": "#38bdf8", "series": tot_s, "axis_mode": "zero_centered", "min_span": 1500.0, "render_as": "net_bar", "signal": day_sig},
+        {"key": "roll20_net", "label_zh": "20日累计净投放(万亿)", "label_en": "20D Cum Net (Tn)", "unit": "Tn", "color": "#f59e0b", "series": roll20_tn_s, "axis_mode": "zero_centered", "min_span": 0.35, "render_as": "line", "signal": sig},
         {"key": "omo_net", "label_zh": "质押式逆回购净额", "label_en": "Pledged OMO Net", "unit": "100M", "color": "#10b981", "series": omo_s, "axis_mode": "zero_centered", "min_span": 1500.0, "render_as": "net_bar"},
         {"key": "outright_net", "label_zh": "买断式逆回购净额", "label_en": "Outright Repo Net", "unit": "100M", "color": "#a78bfa", "series": out_s, "axis_mode": "zero_centered", "min_span": 1500.0, "render_as": "net_bar"},
         {"key": "mlf_net", "label_zh": "MLF 净投放", "label_en": "MLF Net", "unit": "100M", "color": "#fb7185", "series": mlf_s, "axis_mode": "zero_centered", "min_span": 1500.0, "render_as": "net_bar"},

@@ -366,6 +366,22 @@ def evaluate_broad_market_module(
     else:
         m_sig = SignalState.NEUTRAL_HOLD
         m_txt = f"Margin buy {cur_mrg:.2f}%{mrg_net_note}{etf_note}{brk_note}."
+    mrg_tr_sig = (
+        SignalState.BULLISH_ENTRY
+        if cur_mrg <= th["margin_buy_cold"]
+        else SignalState.WARNING
+        if mrg_hot
+        else SignalState.NEUTRAL_HOLD
+    )
+    brk_tr_sig = (
+        SignalState.WARMUP
+        if cur_brk is None
+        else SignalState.WARNING
+        if brk_hot
+        else SignalState.BULLISH_ENTRY
+        if cur_brk <= 18.0
+        else SignalState.NEUTRAL_HOLD
+    )
     r_mrg = build_indicator_reading(
         indicator_id="M1.08",
         name="Margin Buy Ratio, ETF Share Flow & Limit-Up Heat",
@@ -383,9 +399,9 @@ def evaluate_broad_market_module(
             "prev_limit_up_prem_pct": round(cur_prm, 2) if cur_prm is not None else None,
         },
         sub_series=[
-            {"key": "margin_buy", "label_zh": "融资买入占比", "label_en": "Margin Buy %", "unit": "%", "color": "#38bdf8", "series": mrg_s},
+            {"key": "margin_buy", "label_zh": "融资买入占比", "label_en": "Margin Buy %", "unit": "%", "color": "#38bdf8", "series": mrg_s, "signal": mrg_tr_sig},
             {"key": "broad_etf_flow", "label_zh": "宽基ETF净流向", "label_en": "Broad ETF Flow", "unit": "yi", "color": "#10b981", "series": etf_col, "axis_mode": "zero_centered", "min_span": 25.0},
-            {"key": "broken_rate", "label_zh": "涨停炸板率", "label_en": "Broken Limit %", "unit": "%", "color": "#f43f5e", "series": brk_col},
+            {"key": "broken_rate", "label_zh": "涨停炸板率", "label_en": "Broken Limit %", "unit": "%", "color": "#f43f5e", "series": brk_col, "signal": brk_tr_sig},
         ],
         cfg=cfg,
     )

@@ -148,7 +148,9 @@ function buildLiveReadingBadge(item) {
   wrap.appendChild(
     el("span", "guide-live-val", `${L.lblLiveNow}: ${fmtNum(lv.raw_value, 2)} ${lv.unit || ""}${pctPart}`)
   );
-  wrap.appendChild(el("span", `pill pill-${lv.signal}`, sigLabel(lv.signal)));
+  const livePill = el("span", `pill pill-${lv.signal}`, lv.signal_short || sigLabel(lv.signal));
+  if (lv.signal_text) livePill.title = lv.signal_text;
+  wrap.appendChild(livePill);
   return wrap;
 }
 

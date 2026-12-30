@@ -214,6 +214,7 @@ def evaluate_dividend_defense_module(
     # M4.28: Cyclical Dividend Commodity Trap Guard (JM Coking Coal, J Coke, SC Crude — Roll-Adjusted)
     broken_comms: list[str] = []
     comm_series: dict[str, pd.Series] = {}
+    comm_sigs: dict[str, SignalState] = {}
     ma_short_w = int(cfg.windows.get("ma_short", 20))
     for c_sym in ("JM", "J", "SC"):
         cdf = provider.get_futures(c_sym)
@@ -221,17 +222,25 @@ def evaluate_dividend_defense_module(
             px_adj = compute_roll_adjusted_futures_close(cdf)
             comm_series[c_sym] = px_adj
             ma20_c = compute_sma(px_adj, ma_short_w)
-            ret20_c = float(px_adj.iloc[-1] / px_adj.iloc[-21] - 1.0)
-            if float(px_adj.iloc[-1]) < float(ma20_c.iloc[-1]) and ret20_c < -0.06:
+            last_px = float(px_adj.iloc[-1])
+            last_ma20 = float(ma20_c.iloc[-1])
+            ret20_c = float(last_px / float(px_adj.iloc[-21]) - 1.0)
+            if last_px < last_ma20 and ret20_c < -0.06:
                 broken_comms.append(f"{c_sym} ({ret20_c * 100:+.1f}%)")
+                comm_sigs[c_sym] = SignalState.BEARISH_EXIT if ret20_c <= -0.12 else SignalState.WARNING
+            elif last_px >= last_ma20 and ret20_c >= 0.0:
+                comm_sigs[c_sym] = SignalState.BULLISH_ENTRY
+            else:
+                comm_sigs[c_sym] = SignalState.NEUTRAL_HOLD
     jm_s = comm_series.get("JM", pd.Series(dtype=float))
     trap_triggered = len(broken_comms) >= 2
     cm_sig = SignalState.BEARISH_EXIT if trap_triggered else SignalState.WARNING if len(broken_comms) == 1 else SignalState.NEUTRAL_HOLD
-    cm_txt = (
-        f"VALUE-TRAP ALERT: Cyclical commodities breaking down ({', '.join(broken_comms)}); coal/oil payout cut risk!"
-        if trap_triggered
-        else "Coal & crude futures stable above breakdown thresholds; cyclical dividend payouts supported."
-    )
+    if trap_triggered:
+        cm_txt = f"VALUE-TRAP ALERT: Cyclical commodities breaking down ({', '.join(broken_comms)}); coal/oil payout cut risk!"
+    elif len(broken_comms) == 1:
+        cm_txt = f"COMMODITY WARNING: Single cyclical anchor breaking down ({', '.join(broken_comms)}); watch coal/oil payout risk."
+    else:
+        cm_txt = "Coal & crude futures stable above breakdown thresholds; cyclical dividend payouts supported."
     r_trap = build_indicator_reading(
         indicator_id="M4.28",
         name="Cyclical Dividend Commodity Trap Guard (JM / J / SC)",
@@ -244,9 +253,9 @@ def evaluate_dividend_defense_module(
         interpretation=cm_txt,
         extra={"broken_commodities": broken_comms},
         sub_series=[
-            {"key": "jm", "label_zh": "焦煤JM", "label_en": "Coking Coal JM", "unit": "RMB/t", "color": "#38bdf8", "series": jm_s},
-            {"key": "j", "label_zh": "焦炭J", "label_en": "Coke J", "unit": "RMB/t", "color": "#f59e0b", "series": comm_series.get("J", pd.Series(dtype=float)), "min_span": 150.0},
-            {"key": "sc", "label_zh": "原油SC", "label_en": "Crude SC", "unit": "RMB/bbl", "color": "#10b981", "series": comm_series.get("SC", pd.Series(dtype=float)), "min_span": 40.0},
+            {"key": "jm", "label_zh": "焦煤JM", "label_en": "Coking Coal JM", "unit": "RMB/t", "color": "#38bdf8", "series": jm_s, "signal": comm_sigs.get("JM")},
+            {"key": "j", "label_zh": "焦炭J", "label_en": "Coke J", "unit": "RMB/t", "color": "#f59e0b", "series": comm_series.get("J", pd.Series(dtype=float)), "min_span": 150.0, "signal": comm_sigs.get("J")},
+            {"key": "sc", "label_zh": "原油SC", "label_en": "Crude SC", "unit": "RMB/bbl", "color": "#10b981", "series": comm_series.get("SC", pd.Series(dtype=float)), "min_span": 40.0, "signal": comm_sigs.get("SC")},
         ],
         cfg=cfg,
     )

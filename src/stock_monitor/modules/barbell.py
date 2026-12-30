@@ -285,6 +285,20 @@ def evaluate_barbell_module(
     rel20_v = c_res["rel_basis_20d_pp"]
     mkt5_v = c_res["mkt_basis_5d_pct"]
     mkt_pct1y = c_res["mkt_basis_pct_1y"]
+    im_ih_tr_sig = (
+        SignalState.WARMUP
+        if c_res["signal"] == SignalState.WARMUP
+        else (SignalState.BULLISH_ENTRY if c_res["im_ih_above_ma20"] else SignalState.NEUTRAL_HOLD)
+    )
+    tl_tr_sig = (
+        SignalState.WARMUP
+        if c_res["tl_adj_s"].dropna().empty
+        else (
+            SignalState.WARNING
+            if c_res["tl_bond_bull"]
+            else (SignalState.BULLISH_ENTRY if c_res["tl_bond_weak"] else SignalState.NEUTRAL_HOLD)
+        )
+    )
     rel_tr_sig = (
         SignalState.BULLISH_ENTRY
         if c_res["f2_growth"]
@@ -327,10 +341,10 @@ def evaluate_barbell_module(
             "ih_im_basis_spread": float(smart_meta.get("ih_im_basis_spread", 0.0)),
         },
         sub_series=[
-            {"key": "im_ih", "label_zh": "IM/IH比价", "label_en": "IM/IH Ratio", "unit": "x", "color": "#38bdf8", "series": c_res["im_ih_ratio"]},
+            {"key": "im_ih", "label_zh": "IM/IH比价", "label_en": "IM/IH Ratio", "unit": "x", "color": "#38bdf8", "series": c_res["im_ih_ratio"], "signal": im_ih_tr_sig},
             {"key": "im_ih_far_basis", "label_zh": "IM-IH远季基差差(5D)", "label_en": "IM-IH Far Basis (5D)", "unit": "pp", "color": "#f59e0b", "series": c_res["rel_basis_5d_s"], "axis_mode": "zero_centered", "min_span": 4.0, "signal": rel_tr_sig},
             {"key": "mkt_far_basis", "label_zh": "全市场远季基差(5D)", "label_en": "Market Far Basis (5D)", "unit": "%", "color": "#a78bfa", "series": c_res["mkt_basis_5d_s"], "axis_mode": "zero_centered", "min_span": 5.0, "signal": mkt_tr_sig},
-            {"key": "tl30", "label_zh": "30Y国债TL", "label_en": "30Y TL", "unit": "RMB", "color": "#10b981", "series": c_res["tl_adj_s"], "min_span": 2.5},
+            {"key": "tl30", "label_zh": "30Y国债TL", "label_en": "30Y TL", "unit": "RMB", "color": "#10b981", "series": c_res["tl_adj_s"], "min_span": 2.5, "signal": tl_tr_sig},
         ],
         cfg=cfg,
     )

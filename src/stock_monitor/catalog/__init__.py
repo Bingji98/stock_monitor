@@ -187,11 +187,14 @@ def _extract_live_map(snapshot_dict: dict[str, Any] | None) -> dict[str, dict[st
         for r in mod.get("readings") or []:
             iid = r.get("indicator_id")
             if iid:
+                ex_r = r.get("extra") if isinstance(r.get("extra"), dict) else {}
                 live_map[iid] = {
                     "raw_value": r.get("raw_value"),
                     "unit": r.get("unit", ""),
                     "percentile_3y": r.get("percentile_3y"),
                     "signal": r.get("signal", "neutral_hold"),
+                    "signal_short": ex_r.get("signal_short"),
+                    "signal_text": ex_r.get("signal_text"),
                     "delta_5d": r.get("delta_5d"),
                     "delta_20d": r.get("delta_20d"),
                 }

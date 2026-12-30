@@ -237,7 +237,7 @@ export const I18N = {
     signalHints: {
       bullish_entry: "积极入场/高赔率机会区",
       neutral_hold: "中性均衡/顺势持有",
-      warning: "局部过热或背离预警",
+      warning: "局部风险或结构预警",
       bearish_exit: "高危拥挤或破位风控区",
       warmup: "历史样本预热中",
     },
@@ -463,8 +463,8 @@ export const I18N = {
     signalHints: {
       bullish_entry: "Bullish / Opportunity",
       neutral_hold: "Neutral / Hold",
-      warning: "Overheat / Divergence",
-      bearish_exit: "Risk-Off / Crowded",
+      warning: "Risk / Structural Warning",
+      bearish_exit: "Risk-Off / Defensive",
       warmup: "Warmup",
     },
     zoomBtn: "⛶ Zoom",

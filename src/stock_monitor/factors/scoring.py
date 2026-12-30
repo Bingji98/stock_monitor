@@ -15,6 +15,7 @@ from stock_monitor.domain.chart_spec import (
 )
 from stock_monitor.domain.enums import SignalState
 from stock_monitor.domain.indicator_meta import INDICATOR_META_BY_ID
+from stock_monitor.domain.signal_labels import resolve_signal_label
 from stock_monitor.domain.signals import IndicatorReading, ScoreCard
 from stock_monitor.domain.trace_spec import evaluate_trace_signal, get_single_curve_labels
 from stock_monitor.operators.normalization import (
@@ -26,8 +27,8 @@ from stock_monitor.operators.normalization import (
 SIGNAL_TEXT_EN: dict[str, str] = {
     "bullish_entry": "Bullish / Opportunity",
     "neutral_hold": "Neutral / Hold",
-    "warning": "Overheat / Divergence",
-    "bearish_exit": "Risk-Off / Crowded",
+    "warning": "Risk / Structural Warning",
+    "bearish_exit": "Risk-Off / Defensive",
     "warmup": "Warmup",
 }
 
@@ -174,6 +175,9 @@ def build_indicator_reading(
                 "signal_short": SIGNAL_SHORT_EN["warmup"],
             }
         ]
+        ex_empty["signal_short"], ex_empty["signal_text"] = resolve_signal_label(
+            indicator_id, SignalState.WARMUP.value, lang="en"
+        )
         return IndicatorReading(
             indicator_id=indicator_id,
             name=name,
@@ -301,6 +305,7 @@ def build_indicator_reading(
                 )
 
             sig_v = tr_sig.value
+            tr_short_en, tr_text_en = resolve_signal_label(indicator_id, sig_v, trace_key=tr_key, lang="en")
             summary_entry = {
                 "key": tr_key,
                 "label": lbl_en,
@@ -311,8 +316,8 @@ def build_indicator_reading(
                 "is_primary": is_prim,
                 **telem,
                 "signal": sig_v,
-                "signal_text": SIGNAL_TEXT_EN.get(sig_v, sig_v),
-                "signal_short": SIGNAL_SHORT_EN.get(sig_v, sig_v.upper()),
+                "signal_text": tr_text_en,
+                "signal_short": tr_short_en,
             }
             curve_summaries.append(summary_entry)
             trace_item: dict[str, Any] = {
@@ -329,6 +334,7 @@ def build_indicator_reading(
     if not curve_summaries:
         lbl_zh_0, lbl_en_0 = get_single_curve_labels(indicator_id, name)
         sig_v0 = effective_signal.value
+        c_short_en, c_text_en = resolve_signal_label(indicator_id, sig_v0, lang="en")
         curve_summaries = [
             {
                 "key": "primary",
@@ -348,11 +354,14 @@ def build_indicator_reading(
                 "delta_750d": d750,
                 "delta_1250d": d1250,
                 "signal": sig_v0,
-                "signal_text": SIGNAL_TEXT_EN.get(sig_v0, sig_v0),
-                "signal_short": SIGNAL_SHORT_EN.get(sig_v0, sig_v0.upper()),
+                "signal_text": c_text_en,
+                "signal_short": c_short_en,
             }
         ]
     extra_payload["curve_summaries"] = curve_summaries
+    extra_payload["signal_short"], extra_payload["signal_text"] = resolve_signal_label(
+        indicator_id, effective_signal.value, lang="en"
+    )
 
     meta_entry = INDICATOR_META_BY_ID.get(indicator_id)
     tier = meta_entry.learning_tier if meta_entry is not None else "L2"
