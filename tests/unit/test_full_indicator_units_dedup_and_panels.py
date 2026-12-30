@@ -83,14 +83,15 @@ def test_unit_registry_and_full_snapshot_bilingual_units(tmp_path: Path) -> None
     assert tr428_en["j"]["unit"] == "RMB/t" and tr428_zh["j"]["unit"] == "元/吨"
     assert tr428_en["sc"]["unit"] == "RMB/bbl" and tr428_zh["sc"]["unit"] == "元/桶"
 
-    # 3. M5.33: IM/IH in x (倍), IH-IM basis in pp, 30Y TL in RMB (元)
+    # 3. M5.33: IM/IH in x (倍), IM-IH far basis in pp, market far basis in %, 30Y TL in RMB (元)
     m533_en, m533_zh = en_by_id["M5.33"], zh_by_id["M5.33"]
     assert m533_en["unit"] == "x"
     assert m533_zh["unit"] == "倍"
     tr533_en = {t["key"]: t for t in m533_en["extra"]["series_list"]}
     tr533_zh = {t["key"]: t for t in m533_zh["extra"]["series_list"]}
     assert tr533_en["im_ih"]["unit"] == "x" and tr533_zh["im_ih"]["unit"] == "倍"
-    assert tr533_en["ih_im_basis"]["unit"] == "pp"
+    assert tr533_en["im_ih_far_basis"]["unit"] == "pp"
+    assert tr533_en["mkt_far_basis"]["unit"] == "%"
     assert tr533_en["tl30"]["unit"] == "RMB" and tr533_zh["tl30"]["unit"] == "元"
 
     # 4. M3.22 25D Skew in pp & M1.06 Amihud ILLIQ in %/100M (%/亿)

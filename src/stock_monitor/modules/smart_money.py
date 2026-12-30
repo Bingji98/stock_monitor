@@ -667,6 +667,10 @@ def evaluate_smart_money_module(
         if "IH" in basis_map and "IM" in basis_map and not basis_map["IH"].empty and not basis_map["IM"].empty
         else pd.Series(dtype=float)
     )
+    has_far_pair = "IM" in far_basis_map and "IH" in far_basis_map and not far_basis_map["IM"].empty and not far_basis_map["IH"].empty
+    ih_far_al = far_basis_map["IH"].reindex(far_basis_map["IM"].index).ffill() if has_far_pair else pd.Series(dtype=float)
+    im_ih_far_s = (far_basis_map["IM"] - ih_far_al) if has_far_pair else pd.Series(dtype=float)
+    mkt_far_s = (0.5 * (far_basis_map["IM"] + ih_far_al)) if has_far_pair else pd.Series(dtype=float)
     tl_up_sma20 = bool(
         not tl_adj_s.dropna().empty
         and len(tl_adj_s.dropna()) >= 20
@@ -678,6 +682,8 @@ def evaluate_smart_money_module(
         "oi_resonance_state": cur_state_str,
         "ih_im_basis_spread": round(ih_b - im_b, 2),
         "ih_im_basis_series": ih_im_basis_s,
+        "im_ih_far_basis_series": im_ih_far_s,
+        "mkt_far_basis_series": mkt_far_s,
         "vrp_300_pp": round(cur_vrp300, 2),
         "mo_io_iv_spread_pp": round(cur_iv_sp, 2),
         "tl_10d_up": tl_up_sma20 or bool(not tl_adj_s.dropna().empty and len(tl_adj_s.dropna()) >= 11 and float(tl_adj_s.dropna().iloc[-1]) > float(tl_adj_s.dropna().iloc[-11])),

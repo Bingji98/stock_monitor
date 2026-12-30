@@ -319,8 +319,10 @@ def evaluate_trace_signal(
     if indicator_id == "M5.33":
         if k == "tl30":
             return SignalState.WARNING if p >= 80.0 else (SignalState.BULLISH_ENTRY if p <= 25.0 else SignalState.NEUTRAL_HOLD)
-        if k == "ih_im_basis":
-            return SignalState.BULLISH_ENTRY if v <= 0.0 else (SignalState.WARNING if v >= 5.0 else SignalState.NEUTRAL_HOLD)
+        if k == "im_ih_far_basis":
+            return SignalState.BULLISH_ENTRY if p >= 70.0 else (SignalState.WARNING if p <= 25.0 else SignalState.NEUTRAL_HOLD)
+        if k == "mkt_far_basis":
+            return SignalState.WARNING if p <= 20.0 else (SignalState.BULLISH_ENTRY if p >= 70.0 else SignalState.NEUTRAL_HOLD)
 
     if indicator_id == "M5.34" and k in {"broad", "smart", "tech", "div"}:
         if v >= 65.0:

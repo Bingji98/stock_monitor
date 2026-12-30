@@ -133,54 +133,55 @@ ENTRIES_M5_M6: tuple[IndicatorDocSpec, ...] = (
         polarity="regime_compass",
         unit="x",
         name=BiText(
-            zh="期指风格久期风向标（IM/IH比价 + 基差差值 + 30Y国债）",
-            en="Futures Style & Duration Compass (IM/IH Ratio + Basis Diff + 30Y TL)",
+            zh="期指风格久期风向标（IM/IH现货比价 + 远季基差动量 + 全市场压力门控 + 30Y国债）",
+            en="Futures Style & Duration Compass (IM/IH Spot + Far Basis Momentum + Stress Gate + 30Y TL)",
         ),
         tagline=BiText(
-            zh="用衍生品市场跨品种投票决定风格归属——IM中证1000强则利好弹性科技，30年国债TL强则利好红利久期！",
-            en="Cross-asset futures style compass voting between Small-Cap Growth/Tech (IM outperforming IH) vs Long-Duration Dividend (30Y TL uptrend).",
+            zh="双层解耦跨资产投票：Layer 1 剥离分红与存量漂移测相对风格动量，Layer 2 全市场远季基差门控拦截“比烂陷阱”！",
+            en="Dual-layer cross-asset style compass: Layer 1 orthogonal relative-style vote + Layer 2 causal 1Y market far-basis hedge stress veto gate.",
         ),
         data_source=BiText(
-            zh="中金所 IM(中证1000)/IH(上证50)主力合约比价、年化基差差值与 30年期国债期货(TL)趋势",
-            en="CFFEX IM / IH futures price ratio, annualized basis spread (IM - IH), and 30Y Treasury Futures (TL) MA20 trend",
+            zh="中证1000/上证50现货指数比价 + 中金所 IM/IH 远季合约年化基差（DTE 45~142天） + 30年期国债期货 TL（上市前无缝回退 10Y T）",
+            en="CSI 1000 / SSE 50 spot index ratio + CFFEX IM/IH far-quarter annualized basis (DTE 45-142d) + 30Y TL futures (10Y T fallback pre-listing)",
         ),
         meaning=BiText(
             zh=(
-                "硬科技属于“远期现金流高弹性成长久期”，红利属于“稳定现金流类长债久期”：\n"
-                "• 当 **IM/IH 比价站上 20 日均线** 且 IM 贴水收敛快于 IH 时，衍生品聪明钱投票给**中小盘成长与硬科技进攻**；\n"
-                "• 当 **IM/IH 走弱** 而 **30年期国债期货（TL）站上 20 日均线走牛** 时，宏观定价“低利率资产荒”，投票给**大盘红利低波防守**。"
+                "采用**双层解耦架构**将“相对风格方向”与“绝对系统性风险”彻底拆分：\n"
+                "• **Layer 1 三正交投票**：① `IM/IH` 现货比价 vs `SMA20`（剥离换月跳空）；② 远季相对基差动量 `SMA5(IM_far − IH_far) vs SMA20`（远季合约降低交割周噪声 5.6 倍，局部差分自动抵消分红季节误差与量化/雪球存量漂移）；③ 长债趋势 `TL > SMA20 & > SMA60` 投防守、`TL < SMA20` 投进攻（通胀债熊不误判为红利避险牛）；\n"
+                "• **Layer 2 全市场远季基差压力门控**：`MktBasis = 0.5×(IM_far + IH_far)` 的 5 日均值落入近 1 年滚动底部 20% 分位（或 ≤25% 且弱于 20D 均线）时触发一票否决，严禁在大小盘同步深贴水的“比烂行情”中误判科技进攻。"
             ),
             en=(
-                "IM (CSI 1000) vs IH (SSE 50) futures directly price small-cap growth appetite against mega-cap value, while 30Y Treasury Futures (TL) "
-                "price bond-proxy duration demand: IM/IH uptrend votes Tech Offense; TL uptrend with weak IM/IH votes Dividend Defense."
+                "Dual-layer architecture decouples relative style direction from absolute hedge stress:\n"
+                "• Layer 1 (3 Orthogonal Votes): (1) IM/IH spot ratio vs SMA20 (roll-gap free); (2) Far-quarter relative basis momentum SMA5(IM_far - IH_far) vs SMA20 (5.6x less expiry noise and cancels dividend/hedge-stock drift via differencing); (3) Long-bond trend (TL > SMA20 & > SMA60 votes Defense; TL < SMA20 votes Growth).\n"
+                "• Layer 2 (Market Far-Basis Stress Gate): When 5D mean of MktBasis = 0.5*(IM_far + IH_far) sits in its causal 1Y bottom 20% pct (or <=25% and < SMA20), Growth signals are vetoed to prevent race-to-the-bottom false entries."
             ),
         ),
         formula=BiText(
             zh=(
-                "IM_IH_Ratio_t = Price(IM_Front)_t / Price(IH_Front)_t,  Basis_Spread_t (pp) = AnnBasis(IH)_t - AnnBasis(IM)_t\n"
-                "Growth_Votes = I(IM_IH > SMA_20) + I(TL_t ≤ TL_t-10) + I(Basis_Spread < 2.5pp),  Def_Votes = I(IM_IH ≤ SMA_20) + I(TL_t > TL_t-10) + I(Basis_Spread ≥ 5.0pp)"
+                "IM_IH_Spot_t = Spot(IM)_t / Spot(IH)_t;  RelBasis_t = AnnBasis(IM_far)_t - AnnBasis(IH_far)_t;  MktBasis_t = 0.5 × [AnnBasis(IM_far)_t + AnnBasis(IH_far)_t]\n"
+                "StressGate = (Pct_250D(SMA5(MktBasis)) ≤ 20%) OR (Pct_250D ≤ 25% AND SMA5 < SMA20);  F2_Growth = (SMA5(RelBasis) > SMA20(RelBasis)) AND NOT StressGate"
             ),
             en=(
-                "IM_IH_Ratio_t = Price(IM_Front)_t / Price(IH_Front)_t,  Basis_Spread_t (pp) = AnnBasis(IH)_t - AnnBasis(IM)_t\n"
-                "Growth_Votes = I(IM_IH > SMA_20) + I(TL_t ≤ TL_t-10) + I(Basis_Spread < 2.5pp),  Def_Votes = I(IM_IH ≤ SMA_20) + I(TL_t > TL_t-10) + I(Basis_Spread ≥ 5.0pp)"
+                "IM_IH_Spot_t = Spot(IM)_t / Spot(IH)_t;  RelBasis_t = AnnBasis(IM_far)_t - AnnBasis(IH_far)_t;  MktBasis_t = 0.5 × [AnnBasis(IM_far)_t + AnnBasis(IH_far)_t]\n"
+                "StressGate = (Pct_250D(SMA5(MktBasis)) ≤ 20%) OR (Pct_250D ≤ 25% AND SMA5 < SMA20);  F2_Growth = (SMA5(RelBasis) > SMA20(RelBasis)) AND NOT StressGate"
             ),
         ),
         signals=SignalPlaybook(
             bullish=BiText(
-                zh="IM/IH 比价持续上行且 IH-IM 基差差收窄（< 2.5pp）：弹性成长风口顺畅，支持硬科技进攻端占优。",
-                en="IM/IH ratio trending above MA20 with compressed IH-IM basis spread (< 2.5pp): Strong growth tailwind.",
+                zh="IM/IH 现货比价 > SMA20、IM−IH 远季基差 5D 动量强于 20D，且未触发全市场远季基差压力门控：成长/小盘科技占优（BULLISH_ENTRY）。",
+                en="IM/IH spot > SMA20 with rising IM-IH far-basis momentum and healthy market far basis (no stress gate): Growth / Small-Cap Tech.",
             ),
             neutral=BiText(
-                zh="IM/IH 与 30Y 国债期货同涨（流动性充裕双牛）或窄幅震荡：标准哑铃双端均衡收益最佳。",
-                en="Both IM/IH and 30Y TL rising (abundant liquidity) or range-bound: Ideal balanced Barbell regime.",
+                zh="风格三因子拉锯、债熊遇大盘占优、或压力门控下小盘逆势反弹降级观察：保持均衡配置或常态红利防守（NEUTRAL_HOLD）。",
+                en="Mixed style votes, reflation bond-bear with large-cap lead, or Defensive / Large-Cap Dividend without systemic stress: NEUTRAL_HOLD.",
             ),
             bearish=BiText(
-                zh="IM/IH 破位下行而 30Y 国债期货独强：风险偏好收缩，资金从高弹性题材撤往低波红利与长债。",
-                en="IM/IH breaking below MA20 while 30Y TL rallies: Risk appetite contracting into bonds & Dividend Low-Vol.",
+                zh="全市场远季基差落入近 1 年底部 20% 分位触发系统性对冲承压门控（且 IM/IH 走弱或防守 ≥ 2 票）：一票否决科技进攻，输出 WARNING 警示！",
+                en="Market far-quarter basis drops into its causal 1Y bottom 20% pct (Systemic Hedge Stress Gate): Vetoes Growth and emits WARNING.",
             ),
             pitfall=BiText(
-                zh="由于 IM 合约点数与 IH 不同，绝对数值（如 2.25）仅代表点数比，核心看相对自身 20 日均线的方向斜率。",
-                en="Raw IM/IH index point ratios (~2.2) reflect contract index levels; focus strictly on slope vs its 20D moving average.",
+                zh="切忌拿临期当月合约基差硬套固定阈值：交割周 365/DTE 会将微小滑点放大百倍，且中期分红与对冲存量变化会令绝对基差中枢漂移。",
+                en="Never apply fixed thresholds to front-month expiry basis: 365/DTE explodes delivery-week noise and structural dividend/hedge drift shifts absolute levels.",
             ),
         ),
     ),

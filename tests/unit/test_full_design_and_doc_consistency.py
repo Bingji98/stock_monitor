@@ -148,8 +148,8 @@ def test_all_audited_catalog_formulas_thresholds_and_axis_specs_match_code() -> 
     assert "60%" in by_id["M4.31"]["signals"]["bullish"]
     assert "60%" in by_id["DIV_ENTRY_GOLDEN_PIT_DIP"]["formula"]
 
-    # M5.33: 3-factor vote (TL 10D trend & IH-IM basis < 2.5pp vs >= 5.0pp)
-    assert "2.5pp" in by_id["M5.33"]["formula"] and "5.0pp" in by_id["M5.33"]["formula"]
+    # M5.33: Dual-layer compass (far-quarter IM_far - IH_far momentum + MktBasis 1Y stress gate)
+    assert "IM_far" in by_id["M5.33"]["formula"] and "MktBasis" in by_id["M5.33"]["formula"]
 
     # Demo snapshot M2.10 must never render literal 'None' when contract columns are SQL NULL
     store_demo = SQLiteStore(Path(REPO_ROOT / "data" / "_tmp_none_chk.db"))

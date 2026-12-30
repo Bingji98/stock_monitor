@@ -249,8 +249,23 @@ def _fmt_zh_reading(r: dict[str, Any]) -> str:
         return f"⚠️ 破位品种：{', '.join(brk)}" if brk else "煤油趋势体检：0 品种破位（派息现金流稳健）"
     if iid == "M5.33":
         vote_en = str(ex.get("compass_vote", "Balanced"))
-        vote_zh = "成长/小盘科技占优" if vote_en.startswith("Growth") else ("防守/大盘红利占优" if vote_en.startswith("Defensive") else "风格均衡")
-        return f"期指三因子风格投票：{vote_zh}"
+        if "Hedge Stress" in vote_en:
+            vote_zh = "防守/期指全线对冲承压（门控拦截进攻）"
+        elif vote_en.startswith("Growth"):
+            vote_zh = "成长/小盘科技占优"
+        elif vote_en.startswith("Defensive"):
+            vote_zh = "防守/大盘红利占优"
+        else:
+            vote_zh = "风格均衡"
+        rel5 = ex.get("rel_basis_5d_pp")
+        mpct = ex.get("mkt_basis_pct_1y")
+        extra_bits = []
+        if isinstance(rel5, (int, float)):
+            extra_bits.append(f"IM-IH远季基差差(5D) {rel5:+.2f}pp")
+        if isinstance(mpct, (int, float)):
+            extra_bits.append(f"全市场远季基差1年分位 {mpct:.0f}%")
+        tail = f"（{'；'.join(extra_bits)}）" if extra_bits else ""
+        return f"期指双层风格投票：{vote_zh}{tail}"
     if iid == "M5.34":
         reg_k = str(ex.get("regime", "balanced_barbell"))
         reg_txt = REGIME_SUMMARY_ZH.get(reg_k, hint)
@@ -387,8 +402,17 @@ def _fmt_zh_context_note(r: dict[str, Any]) -> str:
         return f"⚠️ 破位品种：{', '.join(brk)}" if brk else "煤油趋势体检：0 品种破位（派息现金流稳健）"
     if iid == "M5.33":
         vote_en = str(ex.get("compass_vote", "Balanced"))
-        vote_zh = "成长/小盘科技占优" if vote_en.startswith("Growth") else ("防守/大盘红利占优" if vote_en.startswith("Defensive") else "风格均衡")
-        return f"期指三因子风格投票：{vote_zh}"
+        if "Hedge Stress" in vote_en:
+            vote_zh = "防守/期指全线对冲承压"
+        elif vote_en.startswith("Growth"):
+            vote_zh = "成长/小盘科技占优"
+        elif vote_en.startswith("Defensive"):
+            vote_zh = "防守/大盘红利占优"
+        else:
+            vote_zh = "风格均衡"
+        mpct = ex.get("mkt_basis_pct_1y")
+        suffix = f" · 远季基差1Y分位 {mpct:.0f}%" if isinstance(mpct, (int, float)) else ""
+        return f"期指双层风格投票：{vote_zh}{suffix}"
     if iid == "M5.34":
         reg_k = str(ex.get("regime", "balanced_barbell"))
         return REGIME_SUMMARY_ZH.get(reg_k, "")
@@ -519,7 +543,10 @@ def _fmt_en_context_note(r: dict[str, Any]) -> str:
         brk = ex.get("broken_commodities") or []
         return f"⚠️ Broken commodities: {', '.join(brk)}" if brk else "Commodity trend guard: 0 broken"
     if iid == "M5.33":
-        return f"Futures 3-factor style vote: {ex.get('compass_vote', 'Balanced')}"
+        vote_en = str(ex.get("compass_vote", "Balanced"))
+        mpct = ex.get("mkt_basis_pct_1y")
+        suffix = f" · Mkt Far-Basis 1Y Pct {mpct:.0f}%" if isinstance(mpct, (int, float)) else ""
+        return f"Dual-layer futures vote: {vote_en}{suffix}"
     if iid == "M5.34":
         return str(r.get("interpretation") or "")
     if iid == "M5.35":

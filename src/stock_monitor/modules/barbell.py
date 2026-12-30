@@ -16,9 +16,146 @@ from stock_monitor.factors.scoring import (
     compute_series_stats,
     reconstruct_module_score_series,
 )
-from stock_monitor.operators.derivatives import compute_roll_adjusted_futures_close
+from stock_monitor.operators.derivatives import (
+    compute_annualized_basis_pct,
+    compute_roll_adjusted_futures_close,
+)
 from stock_monitor.operators.microstructure import compute_realized_vol_ann
-from stock_monitor.operators.normalization import safe_denom
+from stock_monitor.operators.normalization import latest_percentile_causal, safe_denom
+
+
+def _compute_far_basis(df: pd.DataFrame) -> pd.Series:
+    if df.empty or "far_price" not in df.columns or "far_dte" not in df.columns:
+        return pd.Series(dtype=float)
+    far_div = (
+        df["far_expected_div_pts"]
+        if "far_expected_div_pts" in df.columns and df["far_expected_div_pts"].notna().any()
+        else df.get("expected_div_pts", pd.Series(0.0, index=df.index))
+    )
+    return compute_annualized_basis_pct(df["far_price"], df["spot_price"], df["far_dte"], far_div)
+
+
+def evaluate_futures_style_compass(
+    *,
+    im_df: pd.DataFrame,
+    ih_df: pd.DataFrame,
+    tl_df: pd.DataFrame,
+    t10_df: pd.DataFrame | None = None,
+    im_ih_far_basis: pd.Series | None = None,
+    mkt_far_basis: pd.Series | None = None,
+) -> dict[str, Any]:
+    """Dual-layer first-principles M5.33 compass: 3 orthogonal style votes + 1Y far-basis stress gate."""
+    # F1: IM/IH spot price ratio (eliminates monthly front-contract roll gaps; falls back to front_price)
+    if not im_df.empty and not ih_df.empty:
+        use_spot = (
+            "spot_price" in im_df.columns
+            and "spot_price" in ih_df.columns
+            and (im_df["spot_price"] > 0.0).any()
+            and (ih_df["spot_price"] > 0.0).any()
+        )
+        col = "spot_price" if use_spot else "front_price"
+        im_ih_ratio = (
+            im_df[col].where(im_df[col] > 0.0)
+            / safe_denom(ih_df[col].where(ih_df[col] > 0.0).reindex(im_df.index).ffill())
+        ).dropna()
+    else:
+        im_ih_ratio = pd.Series(dtype=float)
+
+    f1_valid = len(im_ih_ratio) >= 20
+    im_ih_above_ma20 = f1_valid and float(im_ih_ratio.iloc[-1]) > float(im_ih_ratio.iloc[-20:].mean())
+
+    # F2 & Layer 2: Far-quarter relative basis momentum (IM_far - IH_far) & market-wide far basis health
+    if im_ih_far_basis is not None and not im_ih_far_basis.dropna().empty and mkt_far_basis is not None and not mkt_far_basis.dropna().empty:
+        rel_far_s = im_ih_far_basis.dropna().sort_index()
+        mkt_far_s = mkt_far_basis.dropna().sort_index()
+    else:
+        im_fb = _compute_far_basis(im_df)
+        ih_fb = _compute_far_basis(ih_df)
+        if not im_fb.dropna().empty and not ih_fb.dropna().empty:
+            ih_al = ih_fb.reindex(im_fb.index).ffill()
+            rel_far_s = (im_fb - ih_al).dropna()
+            mkt_far_s = (0.5 * (im_fb + ih_al)).dropna()
+        else:
+            rel_far_s = pd.Series(dtype=float)
+            mkt_far_s = pd.Series(dtype=float)
+
+    rel_5d_s = rel_far_s.rolling(5, min_periods=1).mean() if not rel_far_s.empty else pd.Series(dtype=float)
+    rel_20d_s = rel_far_s.rolling(20, min_periods=5).mean() if not rel_far_s.empty else pd.Series(dtype=float)
+    mkt_5d_s = mkt_far_s.rolling(5, min_periods=1).mean() if not mkt_far_s.empty else pd.Series(dtype=float)
+    mkt_20d_s = mkt_far_s.rolling(20, min_periods=5).mean() if not mkt_far_s.empty else pd.Series(dtype=float)
+
+    cur_rel_5d = float(rel_5d_s.iloc[-1]) if not rel_5d_s.dropna().empty else None
+    cur_rel_20d = float(rel_20d_s.dropna().iloc[-1]) if not rel_20d_s.dropna().empty else None
+    cur_mkt_5d = float(mkt_5d_s.iloc[-1]) if not mkt_5d_s.dropna().empty else None
+    cur_mkt_20d = float(mkt_20d_s.dropna().iloc[-1]) if not mkt_20d_s.dropna().empty else None
+    mkt_pct_1y = latest_percentile_causal(mkt_5d_s, window=250, min_periods=60) if not mkt_5d_s.empty else None
+
+    hedge_stress_gate = bool(
+        mkt_pct_1y is not None
+        and (
+            mkt_pct_1y <= 20.0
+            or (mkt_pct_1y <= 25.0 and cur_mkt_5d is not None and cur_mkt_20d is not None and cur_mkt_5d < cur_mkt_20d)
+        )
+    )
+    f2_valid = cur_rel_5d is not None and cur_rel_20d is not None
+    f2_growth = bool(f2_valid and cur_rel_5d > cur_rel_20d and not hedge_stress_gate)
+    f2_def = bool(f2_valid and not f2_growth)
+
+    # F3: Long-bond duration trend (30Y TL with seamless fallback to 10Y T before TL listing)
+    tl_adj_s = compute_roll_adjusted_futures_close(tl_df, max_abs_roll_jump=0.022) if not tl_df.empty else pd.Series(dtype=float)
+    bond_s = tl_adj_s.dropna()
+    if len(bond_s) < 60 and t10_df is not None and not t10_df.empty:
+        t10_adj = compute_roll_adjusted_futures_close(t10_df, max_abs_roll_jump=0.022).dropna()
+        if len(t10_adj) > len(bond_s):
+            bond_s = t10_adj
+    tl_bond_bull = False
+    tl_bond_weak = False
+    if len(bond_s) >= 20:
+        b_cur = float(bond_s.iloc[-1])
+        b_ma20 = float(bond_s.iloc[-20:].mean())
+        b_ma60 = float(bond_s.iloc[-60:].mean()) if len(bond_s) >= 60 else b_ma20
+        tl_bond_bull = b_cur > b_ma20 and b_cur > b_ma60
+        tl_bond_weak = b_cur < b_ma20
+
+    growth_votes = int(im_ih_above_ma20) + int(f2_growth) + int(tl_bond_weak)
+    def_votes = int(f1_valid and not im_ih_above_ma20) + int(f2_def) + int(tl_bond_bull)
+
+    if hedge_stress_gate:
+        if (not im_ih_above_ma20) or def_votes >= 2:
+            compass_vote = "Defensive / Systemic Hedge Stress"
+            sig = SignalState.WARNING
+        else:
+            compass_vote = "Balanced"
+            sig = SignalState.NEUTRAL_HOLD
+    elif growth_votes >= 2 and def_votes <= 1 and im_ih_above_ma20:
+        compass_vote = "Growth / Small-Cap Tech"
+        sig = SignalState.BULLISH_ENTRY
+    elif def_votes >= 2:
+        compass_vote = "Defensive / Large-Cap Dividend"
+        sig = SignalState.NEUTRAL_HOLD
+    else:
+        compass_vote = "Balanced"
+        sig = SignalState.NEUTRAL_HOLD
+
+    return {
+        "compass_vote": compass_vote,
+        "signal": sig,
+        "im_ih_ratio": im_ih_ratio,
+        "rel_basis_5d_s": rel_5d_s,
+        "mkt_basis_5d_s": mkt_5d_s,
+        "tl_adj_s": tl_adj_s,
+        "hedge_stress_gate": hedge_stress_gate,
+        "mkt_basis_pct_1y": round(float(mkt_pct_1y), 1) if mkt_pct_1y is not None else None,
+        "mkt_basis_5d_pct": round(cur_mkt_5d, 2) if cur_mkt_5d is not None else None,
+        "rel_basis_5d_pp": round(cur_rel_5d, 2) if cur_rel_5d is not None else None,
+        "rel_basis_20d_pp": round(cur_rel_20d, 2) if cur_rel_20d is not None else None,
+        "growth_votes": growth_votes,
+        "def_votes": def_votes,
+        "im_ih_above_ma20": im_ih_above_ma20,
+        "f2_growth": f2_growth,
+        "tl_bond_bull": tl_bond_bull,
+        "tl_bond_weak": tl_bond_weak,
+    }
 
 
 def evaluate_barbell_module(
@@ -130,44 +267,69 @@ def evaluate_barbell_module(
         cfg=cfg,
     )
 
-    # M5.33: Derivatives Style & Duration Compass (IM/IH Price Ratio + IH-IM Basis + 30Y TL)
+    # M5.33: Dual-Layer Derivatives Style & Duration Compass (IM/IH Spot + Far Basis Momentum + Stress Gate + 30Y TL)
     im_df = provider.get_futures("IM")
     ih_df = provider.get_futures("IH")
-    if not im_df.empty and not ih_df.empty:
-        im_ih_ratio = im_df["front_price"] / safe_denom(ih_df["front_price"].reindex(im_df.index).ffill())
-    else:
-        im_ih_ratio = pd.Series(dtype=float)
-    ih_im_b_diff = float(smart_meta.get("ih_im_basis_spread", 0.0))
-    tl_up = bool(smart_meta.get("tl_10d_up", False))
-    im_ih_up = len(im_ih_ratio.dropna()) >= 20 and float(im_ih_ratio.iloc[-1]) > float(im_ih_ratio.iloc[-20:].mean())
-    # 3-factor derivatives vote incorporating IM/IH relative trend, IH-IM annualized basis spread, and 30Y TL bond trend (Audit D5)
-    growth_votes = int(im_ih_up) + int(not tl_up) + int(ih_im_b_diff < 2.5)
-    def_votes = int(not im_ih_up) + int(tl_up) + int(ih_im_b_diff >= 5.0)
-    compass_vote = (
-        "Growth / Small-Cap Tech"
-        if growth_votes >= 2 and def_votes <= 1 and im_ih_up
-        else "Defensive / Large-Cap Dividend"
-        if def_votes >= 2
-        else "Balanced"
-    )
     tl_fut_df = provider.get_futures("TL")
-    tl_adj_s = compute_roll_adjusted_futures_close(tl_fut_df, max_abs_roll_jump=0.022) if not tl_fut_df.empty else pd.Series(dtype=float)
-    ih_im_basis_s: pd.Series = smart_meta.get("ih_im_basis_series", pd.Series(dtype=float))
+    t10_fut_df = provider.get_futures("T")
+    c_res = evaluate_futures_style_compass(
+        im_df=im_df,
+        ih_df=ih_df,
+        tl_df=tl_fut_df,
+        t10_df=t10_fut_df,
+        im_ih_far_basis=smart_meta.get("im_ih_far_basis_series"),
+        mkt_far_basis=smart_meta.get("mkt_far_basis_series"),
+    )
+    compass_vote = str(c_res["compass_vote"])
+    rel5_v = c_res["rel_basis_5d_pp"]
+    rel20_v = c_res["rel_basis_20d_pp"]
+    mkt5_v = c_res["mkt_basis_5d_pct"]
+    mkt_pct1y = c_res["mkt_basis_pct_1y"]
+    rel_tr_sig = (
+        SignalState.BULLISH_ENTRY
+        if c_res["f2_growth"]
+        else (SignalState.WARNING if c_res["hedge_stress_gate"] else SignalState.NEUTRAL_HOLD)
+    )
+    mkt_tr_sig = (
+        SignalState.WARNING
+        if c_res["hedge_stress_gate"]
+        else (SignalState.BULLISH_ENTRY if (mkt_pct1y is not None and mkt_pct1y >= 70.0) else SignalState.NEUTRAL_HOLD)
+    )
+    rel_txt = f"{rel5_v:+.2f}pp vs 20D {rel20_v:+.2f}pp" if (rel5_v is not None and rel20_v is not None) else "warmup"
+    mkt_txt = f"{mkt5_v:+.2f}% ({mkt_pct1y:.0f}th 1Y pct)" if (mkt5_v is not None and mkt_pct1y is not None) else "warmup"
     r_compass = build_indicator_reading(
         indicator_id="M5.33",
-        name="Futures Style Compass (IM/IH Ratio + Basis + 30Y TL)",
+        name="Futures Style Compass (IM/IH Spot + Far Basis + Stress Gate + 30Y TL)",
         module="barbell",
-        series=im_ih_ratio,
+        series=c_res["im_ih_ratio"],
         unit="x",
         pct_window=win_pct,
         min_periods=min_p,
-        signal=SignalState.BULLISH_ENTRY if compass_vote.startswith("Growth") else SignalState.NEUTRAL_HOLD,
-        interpretation=f"Derivatives vote: {compass_vote} (IH-IM basis spread {ih_im_b_diff:+.2f}pp, 30Y TL rising={tl_up}).",
-        extra={"compass_vote": compass_vote, "ih_im_basis_spread": ih_im_b_diff},
+        signal=c_res["signal"],
+        interpretation=(
+            f"Derivatives vote: {compass_vote} "
+            f"(IM-IH far basis 5D {rel_txt}; Mkt far basis {mkt_txt}; "
+            f"StressGate={c_res['hedge_stress_gate']}; BondBull={c_res['tl_bond_bull']})."
+        ),
+        extra={
+            "compass_vote": compass_vote,
+            "hedge_stress_gate": c_res["hedge_stress_gate"],
+            "mkt_basis_pct_1y": mkt_pct1y,
+            "mkt_basis_5d_pct": mkt5_v,
+            "rel_basis_5d_pp": rel5_v,
+            "rel_basis_20d_pp": rel20_v,
+            "growth_votes": c_res["growth_votes"],
+            "def_votes": c_res["def_votes"],
+            "im_ih_above_ma20": c_res["im_ih_above_ma20"],
+            "tl_bond_bull": c_res["tl_bond_bull"],
+            "tl_bond_weak": c_res["tl_bond_weak"],
+            "ih_im_basis_spread": float(smart_meta.get("ih_im_basis_spread", 0.0)),
+        },
         sub_series=[
-            {"key": "im_ih", "label_zh": "IM/IH比价", "label_en": "IM/IH Ratio", "unit": "x", "color": "#38bdf8", "series": im_ih_ratio},
-            {"key": "ih_im_basis", "label_zh": "IH-IM基差差", "label_en": "IH-IM Basis", "unit": "pp", "color": "#f59e0b", "series": ih_im_basis_s, "axis_mode": "zero_centered", "min_span": 5.0},
-            {"key": "tl30", "label_zh": "30Y国债TL", "label_en": "30Y TL", "unit": "RMB", "color": "#10b981", "series": tl_adj_s, "min_span": 2.5},
+            {"key": "im_ih", "label_zh": "IM/IH比价", "label_en": "IM/IH Ratio", "unit": "x", "color": "#38bdf8", "series": c_res["im_ih_ratio"]},
+            {"key": "im_ih_far_basis", "label_zh": "IM-IH远季基差差(5D)", "label_en": "IM-IH Far Basis (5D)", "unit": "pp", "color": "#f59e0b", "series": c_res["rel_basis_5d_s"], "axis_mode": "zero_centered", "min_span": 4.0, "signal": rel_tr_sig},
+            {"key": "mkt_far_basis", "label_zh": "全市场远季基差(5D)", "label_en": "Market Far Basis (5D)", "unit": "%", "color": "#a78bfa", "series": c_res["mkt_basis_5d_s"], "axis_mode": "zero_centered", "min_span": 5.0, "signal": mkt_tr_sig},
+            {"key": "tl30", "label_zh": "30Y国债TL", "label_en": "30Y TL", "unit": "RMB", "color": "#10b981", "series": c_res["tl_adj_s"], "min_span": 2.5},
         ],
         cfg=cfg,
     )
