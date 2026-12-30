@@ -137,13 +137,13 @@ def build_m219_macro_commodity_clock(
         txt = "Macro Copper/Gold & NHCI clock in warmup."
     elif cur_ratio > ratio_ma20 and cur_nhci20 > 0.0:
         sig = SignalState.BULLISH_ENTRY
-        txt = f"Reflation/growth impulse active: Copper/Gold {cur_ratio:.1f}x (>MA20 {ratio_ma20:.1f}x), NHCI 20D {cur_nhci20:+.1f}%."
+        txt = f"Reflation/growth impulse active: Copper/Gold {cur_ratio:.2f}x (>MA20 {ratio_ma20:.2f}x), NHCI 20D {cur_nhci20:+.1f}%."
     elif cur_ratio < ratio_ma20 and cur_nhci20 < -2.0:
         sig = SignalState.WARNING
-        txt = f"Deflationary/risk-off tilt: Copper/Gold {cur_ratio:.1f}x (<MA20 {ratio_ma20:.1f}x), NHCI 20D {cur_nhci20:+.1f}%."
+        txt = f"Deflationary/risk-off tilt: Copper/Gold {cur_ratio:.2f}x (<MA20 {ratio_ma20:.2f}x), NHCI 20D {cur_nhci20:+.1f}%."
     else:
         sig = SignalState.NEUTRAL_HOLD
-        txt = f"Mixed macro cycle: Copper/Gold {cur_ratio:.1f}x (vs MA20 {ratio_ma20:.1f}x), NHCI 20D {cur_nhci20:+.1f}%."
+        txt = f"Mixed macro cycle: Copper/Gold {cur_ratio:.2f}x (vs MA20 {ratio_ma20:.2f}x), NHCI 20D {cur_nhci20:+.1f}%."
 
     m1m2_raw, _ = provider.get_macro_raw("CN_M1_M2_SPREAD")
     m1m2_s = align_level_to_sse_causal(m1m2_raw, cu_au_s.index) if (not m1m2_raw.empty and not cu_au_s.empty) else pd.Series(dtype=float)

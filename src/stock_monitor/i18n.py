@@ -169,7 +169,7 @@ def _fmt_zh_reading(r: dict[str, Any]) -> str:
         ma20 = ex.get("cu_au_ma20")
         nh = ex.get("nhci_ret20_pct")
         m12 = ex.get("m1_m2_spread_pp")
-        ma_s = f"（vs 20D均线 {float(ma20):.1f}倍）" if _is_finite_number(ma20) else ""
+        ma_s = f"（vs 20D均线 {float(ma20):.2f}倍）" if _is_finite_number(ma20) else ""
         nh_s = f"，南华工业品20日涨跌 {nh:+.1f}%" if _is_finite_number(nh) else ""
         m12_s = f"，M1-M2剪刀差 {m12:+.1f}%" if _is_finite_number(m12) else ""
         return f"铜金比（CU/AU）={val_str}{ma_s}{nh_s}{m12_s}（{pct_str}，{hint}）。"
@@ -387,7 +387,8 @@ def _fmt_zh_context_note(r: dict[str, Any]) -> str:
         cur_r, ma20 = ex.get("cu_au_ratio"), ex.get("cu_au_ma20")
         if _is_finite_number(cur_r) and _is_finite_number(ma20) and float(ma20) > 0.0:
             diff_pct = (float(cur_r) / float(ma20) - 1.0) * 100.0
-            return f"铜金比 {float(cur_r):.1f}倍 vs 20D均线 {float(ma20):.1f}倍（{diff_pct:+.1f}%）"
+            diff_pct = 0.0 if abs(diff_pct) < 0.005 else diff_pct
+            return f"铜金比 {float(cur_r):.2f}倍 vs 20D均线 {float(ma20):.2f}倍（{diff_pct:+.2f}%）"
         return ""
     if iid == "M3.17":
         subs = ex.get("sub_sector_shares_pct") or {}
@@ -548,7 +549,8 @@ def _fmt_en_context_note(r: dict[str, Any]) -> str:
         cur_r, ma20 = ex.get("cu_au_ratio"), ex.get("cu_au_ma20")
         if _is_finite_number(cur_r) and _is_finite_number(ma20) and float(ma20) > 0.0:
             diff_pct = (float(cur_r) / float(ma20) - 1.0) * 100.0
-            return f"CU/AU {float(cur_r):.1f}x vs MA20 {float(ma20):.1f}x ({diff_pct:+.1f}%)"
+            diff_pct = 0.0 if abs(diff_pct) < 0.005 else diff_pct
+            return f"CU/AU {float(cur_r):.2f}x vs MA20 {float(ma20):.2f}x ({diff_pct:+.2f}%)"
         return ""
     if iid == "M3.17":
         subs = ex.get("sub_sector_shares_pct") or {}

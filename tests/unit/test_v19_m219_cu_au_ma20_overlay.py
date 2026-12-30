@@ -71,7 +71,7 @@ def test_m219_plots_cu_au_ma20_same_axis_and_displays_ma20_in_en_and_zh(tmp_path
     assert r.signal == SignalState.NEUTRAL_HOLD
     assert r.extra["cu_au_ratio"] == pytest.approx(expected_ratio, abs=0.02)
     assert r.extra["cu_au_ma20"] == pytest.approx(expected_ma20, abs=0.02)
-    assert f"MA20 {expected_ma20:.1f}x" in r.interpretation
+    assert f"MA20 {expected_ma20:.2f}x" in r.interpretation
 
     # Sub-series includes cu_au_ma20 right after cu_au with identical unit 'x' (same left Y-axis)
     sl = r.extra["series_list"]
@@ -95,12 +95,15 @@ def test_m219_plots_cu_au_ma20_same_axis_and_displays_ma20_in_en_and_zh(tmp_path
     }
     zh_r = localize_snapshot(snap, "zh")["modules"]["smart_money"]["readings"][0]
     en_r = localize_snapshot(snap, "en")["modules"]["smart_money"]["readings"][0]
-    assert "20D均线" in zh_r["interpretation"] and f"{expected_ma20:.1f}" in zh_r["interpretation"]
+    assert "20D均线" in zh_r["interpretation"] and f"{expected_ma20:.2f}" in zh_r["interpretation"]
     assert "20D均线" in zh_r["extra"]["context_note"]
     assert "MA20" in en_r["extra"]["context_note"]
     zh_cs = {c["key"]: c for c in zh_r["extra"]["curve_summaries"]}
+    assert zh_cs["cu_au"]["unit"] == "倍" and zh_cs["cu_au_ma20"]["unit"] == "倍"
     assert "均线" in zh_cs["cu_au"]["signal_text"]
     assert "均线" in zh_cs["cu_au_ma20"]["signal_text"]
+    en_cs = {c["key"]: c for c in en_r["extra"]["curve_summaries"]}
+    assert "20D MA" in en_cs["cu_au"]["signal_text"] and "20D MA" in en_cs["cu_au_ma20"]["signal_text"]
 
     # Catalog formula documents MA20 and schema version bumped
     params = build_template_params(cfg)
@@ -125,3 +128,21 @@ def test_m219_cu_au_ma20_warmup_guard_on_short_history(tmp_path: Path):
     assert r.signal == SignalState.WARMUP
     assert r.extra["cu_au_ma20"] is None
     assert all(c["signal"] == SignalState.WARMUP.value for c in r.extra["curve_summaries"])
+
+    # Below-MA20 warning branch + zero/NaN i18n context_note guard
+    store_w = SQLiteStore(tmp_path / "m219_below.db")
+    store_w.init_schema()
+    dts80 = pd.bdate_range("2025-02-03", periods=80)
+    store_w.upsert_futures_daily(_mk_fut(dts80, np.linspace(82000.0, 74000.0, 80), "CU"))
+    store_w.upsert_futures_daily(_mk_fut(dts80, np.linspace(680.0, 720.0, 80), "AU"))
+    store_w.upsert_futures_daily(_mk_fut(dts80, np.linspace(4000.0, 3600.0, 80), "NHCI"))
+    rw = build_m219_macro_commodity_clock(MarketDataProvider(store=store_w, universe=UniverseStore(cfg, store_w)), cfg, win_pct=750, min_p=60)
+    assert rw.signal == SignalState.WARNING and "<MA20" in rw.interpretation
+    assert {c["key"]: c["signal"] for c in rw.extra["curve_summaries"]}["cu_au"] == SignalState.WARNING.value
+
+    from stock_monitor.i18n import _fmt_en_context_note, _fmt_zh_context_note
+
+    for bad_ma20 in (None, 0.0, float("nan"), float("inf")):
+        fake_r = {"indicator_id": "M2.19", "extra": {"cu_au_ratio": 115.0, "cu_au_ma20": bad_ma20}}
+        assert _fmt_zh_context_note(fake_r) == ""
+        assert _fmt_en_context_note(fake_r) == ""
