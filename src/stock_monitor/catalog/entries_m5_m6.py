@@ -266,12 +266,13 @@ ENTRIES_M5_M6: tuple[IndicatorDocSpec, ...] = (
             zh=(
                 "客观展示进攻端与防守端的波动率量级差异（不绑定任何主观建议仓位）：\n"
                 "1. **等波动倒数比（Vol_Div / (Vol_Tech + Vol_Div)）**：刻画两类资产波动率的反比关系（例如科技年化波动 30%、红利 10% 时，等波动倒数比为 25 : 75）；\n"
-                "2. **1:1 等资金基准下的科技欧拉方差占比**：计入两者 20 日相关系数 ρ 后，衡量同等本金下硬科技贡献了多少比例的组合方差波动，超过 **82%** 时提示科技端波动率相对红利急剧放大。"
+                "2. **1:1 等资金基准下的科技欧拉方差占比**：计入两者 20 日相关系数 ρ 后，衡量同等本金下硬科技贡献了多少比例的组合方差波动，超过 **82%** 时提示科技端波动率相对红利急剧放大；当读数 **> 100%** 时，并非红利没有波动，而是两者处于强负相关（ρ < −σ_D/σ_T）下红利产生负风险贡献、起反向减震作用（欧拉加总恒满足 科技 + 红利 = 100%）。"
             ),
             en=(
                 "Provides a pure volatility and covariance benchmark independent of subjective portfolio weights: "
                 "(1) Inverse-Volatility Ratio (Vol_D / (Vol_T + Vol_D)), and "
-                "(2) Exact 1:1 Equal-Capital Tech Euler Variance Share incorporating 20D correlation ρ—flashing Warning when Tech variance dominance reaches ≥82%."
+                "(2) Exact 1:1 Equal-Capital Tech Euler Variance Share incorporating 20D correlation ρ—flashing Warning when Tech variance dominance reaches ≥82%. "
+                "Readings >100% do not mean Dividend has zero volatility; under strong negative correlation (ρ < -σ_D/σ_T), Dividend contributes negative marginal variance (active hedging offset, with Tech + Dividend ≡ 100%)."
             ),
         ),
         formula=BiText(
@@ -298,8 +299,8 @@ ENTRIES_M5_M6: tuple[IndicatorDocSpec, ...] = (
                 en="1:1 Tech variance share ≥ 82%: Tech realized volatility is ≥2.2x Dividend volatility (Warning).",
             ),
             pitfall=BiText(
-                zh="当红利自身波动率极低（如 <10%）时，即使科技波动率正常（~25%），方差占比也会偏高，请结合两者的绝对年化波动率读数一并查看。",
-                en="When Dividend vol is unusually compressed (<10%), relative variance share rises naturally; inspect absolute 20D vol readings alongside the ratio.",
+                zh="当红利自身波动率极低（如 <10%）或两者强负相关（ρ < −σ_D/σ_T）导致读数突破 100% 时，并非红利无波动，而是红利贡献了负方差（反向减震）；请结合两者绝对年化波动率与相关系数 ρ 一并研判。",
+                en="Readings >100% arise under strong negative correlation (ρ < -σ_D/σ_T) where Dividend provides negative risk contribution (hedging offset), not zero Dividend vol; inspect absolute 20D vols alongside ρ.",
             ),
         ),
     ),

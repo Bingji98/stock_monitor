@@ -273,13 +273,25 @@ def _fmt_zh_reading(r: dict[str, Any]) -> str:
         reg_txt = REGIME_SUMMARY_ZH.get(reg_k, hint)
         return f"总控综合评分={val_str}（{reg_txt}；状态判定：{hint}）。"
     if iid == "M5.35":
+        vc = ex.get("active_tech_risk_contrib_pct")
+        hedge_note = _m535_hedge_note(ex, "zh")
         return (
             f"硬科技20日年化波动率 {ex.get('tech_vol_20d_pct', '--')}% vs 红利 {ex.get('dividend_vol_20d_pct', '--')}%"
             f"（20日相关性 ρ={ex.get('equity_corr_20d', '--')}；"
-            f"等资金 1:1 基准下科技方差贡献占比={ex.get('active_tech_risk_contrib_pct', '--')}%，"
+            f"等资金 1:1 基准下科技方差贡献占比={vc if vc is not None else '--'}%{hedge_note}，"
             f"等波动倒数比 {ex.get('risk_parity_tech_pct', '--')} : {ex.get('risk_parity_dividend_pct', '--')}）。"
         )
     return f"当前读数 {val_str}（{pct_str}，状态判定：{hint}）。"
+
+
+def _m535_hedge_note(ex: dict[str, Any], lang: str) -> str:
+    vc = ex.get("active_tech_risk_contrib_pct")
+    if not isinstance(vc, (int, float)) or float(vc) <= 100.0:
+        return ""
+    dc = ex.get("active_dividend_risk_contrib_pct")
+    dc_val = float(dc) if isinstance(dc, (int, float)) else round(100.0 - float(vc), 2)
+    label = "红利反向减震" if lang == "zh" else "Dividend hedge offset"
+    return f" · {label} {dc_val:+.1f}%"
 
 
 def _fmt_zh_context_note(r: dict[str, Any]) -> str:
@@ -424,7 +436,7 @@ def _fmt_zh_context_note(r: dict[str, Any]) -> str:
         corr = ex.get("equity_corr_20d")
         vc = ex.get("active_tech_risk_contrib_pct")
         if corr is not None and vc is not None:
-            return f"科技-红利20日相关性 ρ={corr} · 等资金1:1科技方差占比 {vc}%"
+            return f"科技-红利20日相关性 ρ={corr} · 等资金1:1科技方差占比 {vc}%{_m535_hedge_note(ex, 'zh')}"
     return ""
 
 
@@ -559,7 +571,7 @@ def _fmt_en_context_note(r: dict[str, Any]) -> str:
         corr = ex.get("equity_corr_20d")
         vc = ex.get("active_tech_risk_contrib_pct")
         if corr is not None and vc is not None:
-            return f"20D Tech-Div corr ρ={corr} · 1:1 equal-capital Tech variance share {vc}%"
+            return f"20D Tech-Div corr ρ={corr} · 1:1 equal-capital Tech variance share {vc}%{_m535_hedge_note(ex, 'en')}"
     return ""
 
 

@@ -490,7 +490,7 @@ def evaluate_barbell_module(
         cov_td_s = corr_20_s * vol_t_s * vol_d_s
         mrc_t_s = (vol_t_s ** 2) + cov_td_s
         mrc_d_s = (vol_d_s ** 2) + cov_td_s
-        tech_var_share_s = (100.0 * mrc_t_s / safe_denom(mrc_t_s + mrc_d_s)).clip(0.0, 100.0)
+        tech_var_share_s = (100.0 * mrc_t_s / safe_denom(mrc_t_s + mrc_d_s)).clip(-50.0, 150.0)
         cur_vt = float(vol_t_s.dropna().iloc[-1]) if not vol_t_s.dropna().empty else 30.0
         cur_vd = float(vol_d_s.dropna().iloc[-1]) if not vol_d_s.dropna().empty else 13.0
         aligned_rets = pd.DataFrame({"t": t_rets, "d": d_rets}).dropna().iloc[-rvol_w:]
@@ -512,7 +512,10 @@ def evaluate_barbell_module(
     mrc_t = (cur_vt ** 2) + cov_td
     mrc_d = (cur_vd ** 2) + cov_td
     port_var = max(1e-9, mrc_t + mrc_d)
-    tech_risk_contrib = float(min(100.0, max(0.0, 100.0 * mrc_t / port_var)))
+    tech_risk_contrib = float(min(150.0, max(-50.0, 100.0 * mrc_t / port_var)))
+    tech_rc_rounded = round(tech_risk_contrib, 2)
+    div_rc_rounded = round(100.0 - tech_rc_rounded, 2)
+    offset_note = f"; Dividend hedge offset {div_rc_rounded:+.1f}%" if tech_rc_rounded > 100.0 else ""
     r_rp = build_indicator_reading(
         indicator_id="M5.35",
         name="Tech vs Dividend Volatility & 1:1 Variance Share",
@@ -524,7 +527,8 @@ def evaluate_barbell_module(
         signal=SignalState.WARNING if tech_risk_contrib >= 82.0 else SignalState.NEUTRAL_HOLD,
         interpretation=(
             f"Tech 20D vol {cur_vt:.1f}% vs Dividend {cur_vd:.1f}% (corr {rho_20:+.2f}); "
-            f"1:1 equal-capital Tech variance share={tech_risk_contrib:.1f}% (inverse-vol ratio {rp_tech_pct:.1f}:{rp_div_pct:.1f})."
+            f"1:1 equal-capital Tech variance share={tech_risk_contrib:.1f}%{offset_note} "
+            f"(inverse-vol ratio {rp_tech_pct:.1f}:{rp_div_pct:.1f})."
         ),
         extra={
             "tech_vol_20d_pct": round(cur_vt, 2),
@@ -532,7 +536,8 @@ def evaluate_barbell_module(
             "equity_corr_20d": round(rho_20, 3),
             "risk_parity_tech_pct": round(rp_tech_pct, 2),
             "risk_parity_dividend_pct": round(rp_div_pct, 2),
-            "active_tech_risk_contrib_pct": round(tech_risk_contrib, 2),
+            "active_tech_risk_contrib_pct": tech_rc_rounded,
+            "active_dividend_risk_contrib_pct": div_rc_rounded,
         },
         allow_static_signal=True,
         sub_series=[

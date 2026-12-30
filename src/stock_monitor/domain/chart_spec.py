@@ -164,7 +164,7 @@ INDICATOR_AXIS_SPECS: dict[str, AxisSpec] = {
     "M5.32": AxisSpec("level_band", "x", 3.5, hard_min=0.0, ref_lines=(RefLineSpec(2.8, "2.8x科技冷清", "2.8x Cold", "bull"), RefLineSpec(10.5, "10.5x科技拥挤", "10.5x Crowded", "bear"))),
     "M5.33": AxisSpec("level_band", "x", 0.25, hard_min=0.0),
     "M5.34": AxisSpec("pivot_anchored", "score", 26.0, pivot=50.0, hard_min=0.0, hard_max=100.0, ref_lines=(RefLineSpec(38.0, "38风控线", "38 Risk", "bear"), RefLineSpec(50.0, "50均衡", "50 Neutral", "neutral"), RefLineSpec(62.0, "62进攻线", "62 Bull", "bull"))),
-    "M5.35": AxisSpec("bounded_pct", "%", 25.0, pivot=75.0, hard_min=0.0, hard_max=100.0, ref_lines=(RefLineSpec(75.0, "75%常态中枢", "75% Norm", "neutral"), RefLineSpec(82.0, "82%方差主导警戒", "82% Risk Warn", "warn"))),
+    "M5.35": AxisSpec("pivot_anchored", "%", 25.0, pivot=75.0, ref_lines=(RefLineSpec(75.0, "75%常态中枢", "75% Norm", "neutral"), RefLineSpec(82.0, "82%方差主导警戒", "82% Risk Warn", "warn"), RefLineSpec(100.0, "100%红利反向减震线", "100% Hedge Offset", "bull"))),
 }
 
 
