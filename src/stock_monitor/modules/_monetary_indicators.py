@@ -211,9 +211,31 @@ def build_m220_cnh_hibor(
         sig = SignalState.NEUTRAL_HOLD
         txt = f"CNH HIBOR normal: 1W {cur_1w:.2f}%, O/N {cur_on or 0.0:.2f}%, 3M {cur_3m or 0.0:.2f}%."
 
+    w1_tr_sig = (
+        SignalState.WARMUP
+        if cur_1w is None
+        else (
+            SignalState.WARNING
+            if cur_1w >= 4.5
+            else SignalState.BULLISH_ENTRY
+            if cur_1w <= 2.0
+            else SignalState.NEUTRAL_HOLD
+        )
+    )
+    on_tr_sig = (
+        SignalState.WARMUP
+        if cur_on is None
+        else (
+            SignalState.WARNING
+            if cur_on >= 5.0
+            else SignalState.BULLISH_ENTRY
+            if cur_on <= 1.8
+            else SignalState.NEUTRAL_HOLD
+        )
+    )
     sub_series: list[dict[str, Any]] = [
-        {"key": "hibor_1w", "label_zh": "CNH HIBOR 1周", "label_en": "CNH HIBOR 1W", "unit": "%", "color": "#38bdf8", "series": w1_s},
-        {"key": "hibor_on", "label_zh": "CNH HIBOR 隔夜", "label_en": "CNH HIBOR O/N", "unit": "%", "color": "#f43f5e", "series": on_s},
+        {"key": "hibor_1w", "label_zh": "CNH HIBOR 1周", "label_en": "CNH HIBOR 1W", "unit": "%", "color": "#38bdf8", "series": w1_s, "signal": w1_tr_sig},
+        {"key": "hibor_on", "label_zh": "CNH HIBOR 隔夜", "label_en": "CNH HIBOR O/N", "unit": "%", "color": "#f43f5e", "series": on_s, "signal": on_tr_sig},
         {"key": "hibor_3m", "label_zh": "CNH HIBOR 3个月", "label_en": "CNH HIBOR 3M", "unit": "%", "color": "#f59e0b", "series": m3_s},
     ]
 

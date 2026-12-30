@@ -320,3 +320,120 @@ def test_frontend_js_uses_per_indicator_signal_short_and_no_global_overheat_fall
     assert "signal_short" in guide_js
     assert "局部过热或背离预警" not in i18n_js
     assert "Overheat / Divergence" not in i18n_js
+
+
+def test_v17_review_hardening_warmup_nan_multi_trigger_and_trace_overrides(tmp_path: Path):
+    """Covers review HIGH-1..4 and MEDIUM-1..4: warmup gating, M4.28 NaN/0 guard, M2.20/M1.06/M1.07/M2.19/M4.26 attribution & trace overrides."""
+    from stock_monitor.domain.signal_labels import TRACE_SIGNAL_LABELS, resolve_signal_label
+    from stock_monitor.modules._learning_indicators import build_m219_macro_commodity_clock
+    from stock_monitor.modules._monetary_indicators import build_m220_cnh_hibor
+
+    cfg = load_app_config(CONFIG_DIR)
+
+    # 1. Trace overrides eliminate cross-metric contradictions (HIGH-4)
+    assert "分红" in resolve_signal_label("M4.30", "bullish_entry", trace_key="realized_div_60d", lang="zh")[1]
+    assert "11-4月" not in resolve_signal_label("M4.30", "bullish_entry", trace_key="realized_div_60d", lang="zh")[1]
+    assert "Beta" in resolve_signal_label("M4.31", "bullish_entry", trace_key="bond_beta", lang="zh")[1]
+    assert "黄金坑" not in resolve_signal_label("M4.31", "bullish_entry", trace_key="bond_beta", lang="zh")[1]
+    assert "偏度" in resolve_signal_label("M2.15", "warning", trace_key="skew_diff", lang="zh")[1]
+    assert "PCR" in resolve_signal_label("M2.15", "warning", trace_key="oipcr_ratio", lang="zh")[1]
+    assert "当月" in resolve_signal_label("M2.10", "warning", trace_key="front_basis", lang="zh")[1]
+    assert "MA60" in resolve_signal_label("M3.18", "bullish_entry", trace_key="ma60", lang="zh")[1]
+    assert "炸板" not in resolve_signal_label("M1.08", "warning", trace_key="margin_buy", lang="zh")[1]
+    assert "夏普" in resolve_signal_label("M3.21", "bullish_entry", trace_key="leader_sharpe", lang="zh")[1]
+    assert "上证" in resolve_signal_label("M1.01", "neutral_hold", trace_key="sse_pe", lang="zh")[1]
+    for (iid, tk), smap in TRACE_SIGNAL_LABELS.items():
+        for st, pair in smap.items():
+            assert pair.short_zh and pair.text_zh and pair.short_en and pair.text_en, f"Empty trace label {iid}/{tk}/{st}"
+
+    # 2. M4.28 warmup gating (30 rows < min_p=60) + NaN/0.0 bar at -21 must NOT mask -16.7% drop as STABLE (HIGH-1 & HIGH-2)
+    store_w = SQLiteStore(tmp_path / "m428_warm.db")
+    store_w.init_schema()
+    dts30 = pd.bdate_range("2025-06-02", periods=30)
+    for sym in ("JM", "J", "SC"):
+        store_w.upsert_futures_daily(_make_futures_df(dts30, np.linspace(1000.0, 1100.0, 30), sym))
+    div_w, _ = evaluate_dividend_defense_module(MarketDataProvider(store=store_w, universe=UniverseStore(cfg, store_w)), cfg)
+    r28_w = next(r for r in div_w.readings if r.indicator_id == "M4.28")
+    assert r28_w.signal == SignalState.WARMUP
+    assert all(c["signal"] == SignalState.WARMUP.value for c in r28_w.extra["curve_summaries"])
+
+    store_nan = SQLiteStore(tmp_path / "m428_nan.db")
+    store_nan.init_schema()
+    dts80 = pd.bdate_range("2025-02-03", periods=80)
+    sc_drop = np.concatenate([np.full(60, 600.0), np.linspace(600.0, 500.0, 20)])
+    sc_drop[-21] = 0.0  # Converted to NaN by compute_roll_adjusted_futures_close
+    store_nan.upsert_futures_daily(_make_futures_df(dts80, np.full(80, 1200.0), "JM"))
+    store_nan.upsert_futures_daily(_make_futures_df(dts80, np.full(80, 1800.0), "J"))
+    store_nan.upsert_futures_daily(_make_futures_df(dts80, sc_drop, "SC"))
+    div_nan, _ = evaluate_dividend_defense_module(MarketDataProvider(store=store_nan, universe=UniverseStore(cfg, store_nan)), cfg)
+    r28_nan = next(r for r in div_nan.readings if r.indicator_id == "M4.28")
+    assert r28_nan.signal == SignalState.WARNING and any(x.startswith("SC") for x in r28_nan.extra["broken_commodities"])
+    cs_nan = {c["key"]: c for c in r28_nan.extra["curve_summaries"]}
+    assert cs_nan["sc"]["signal"] in {SignalState.WARNING.value, SignalState.BEARISH_EXIT.value}
+
+    # 3. M2.20 O/N spike (>=5.0%) while 1W is calm (3.0%) must blame hibor_on, NOT hibor_1w (HIGH-3)
+    store_h = SQLiteStore(tmp_path / "m220_test.db")
+    store_h.init_schema()
+    idx80 = pd.DataFrame(
+        {"trade_date": dts80.strftime("%Y-%m-%d"), "symbol": "000985.CSI", "open": 4000.0, "high": 4020.0, "low": 3980.0, "close": 4000.0, "amount": 1e12, "free_float_mv": 6e13}
+    )
+    store_h.upsert_index_bars(idx80)
+    store_h.upsert_macro_series(pd.DataFrame({"trade_date": dts80.strftime("%Y-%m-%d"), "series_id": "CNH_HIBOR_1W", "calendar": "HKEX", "value": 3.0}))
+    store_h.upsert_macro_series(pd.DataFrame({"trade_date": dts80.strftime("%Y-%m-%d"), "series_id": "CNH_HIBOR_ON", "calendar": "HKEX", "value": [2.5] * 79 + [5.5]}))
+    r20 = build_m220_cnh_hibor(MarketDataProvider(store=store_h, universe=UniverseStore(cfg, store_h)), cfg, win_pct=750, min_p=60)
+    assert r20.signal == SignalState.WARNING
+    cs20 = {c["key"]: c for c in r20.extra["curve_summaries"]}
+    assert cs20["hibor_on"]["signal"] == SignalState.WARNING.value
+    assert cs20["hibor_1w"]["signal"] == SignalState.NEUTRAL_HOLD.value
+
+    # 4. M1.06 illiq shock & M1.07 corr spike must NOT blame calm turnover / top5 (HIGH-3)
+    store_b = SQLiteStore(tmp_path / "m106_m107_test.db")
+    store_b.init_schema()
+    mb = pd.DataFrame(
+        {
+            "trade_date": dts80.strftime("%Y-%m-%d"),
+            "adv_count": 2500,
+            "dec_count": 2400,
+            "total_count": 5000,
+            "ma20_pct": 50.0,
+            "ma60_pct": 50.0,
+            "ma200_pct": 50.0,
+            "nh60_nl60_pct": 0.0,
+            "nh250_nl250_pct": 0.0,
+            "trin": 1.0,
+            "log_trin": 0.0,
+            "trin_ma10": 1.0,
+            "free_float_turnover_pct": 1.5,  # Calm
+            "amihud_illiq": np.linspace(0.05, 0.10, 79).tolist() + [0.95],  # 100th pct spike
+            "top5_conc_pct": 30.0,  # Calm
+            "top10_conc_pct": 45.0,
+            "mid10_50_conc_pct": 35.0,
+            "bottom50_conc_pct": 20.0,
+            "pairwise_corr": [0.25] * 79 + [0.65],  # >= 0.60 spike
+            "margin_buy_ratio_pct": [8.5] * 79 + [float("nan")],  # Latest NaN -> warmup
+            "margin_net_buy_yi": 10.0,
+            "broad_etf_net_flow_yi": 5.0,
+            "broken_limit_rate_pct": 25.0,
+            "prev_limit_up_prem_pct": 1.0,
+        }
+    )
+    store_b.upsert_market_breadth(mb)
+    bm = evaluate_broad_market_module(MarketDataProvider(store=store_b, universe=UniverseStore(cfg, store_b)), cfg)
+    r06 = next(r for r in bm.readings if r.indicator_id == "M1.06")
+    r07 = next(r for r in bm.readings if r.indicator_id == "M1.07")
+    r08 = next(r for r in bm.readings if r.indicator_id == "M1.08")
+    assert r06.signal == SignalState.BEARISH_EXIT
+    assert {c["key"]: c["signal"] for c in r06.extra["curve_summaries"]}["turnover"] == SignalState.NEUTRAL_HOLD.value
+    assert r07.signal == SignalState.WARNING
+    assert {c["key"]: c["signal"] for c in r07.extra["curve_summaries"]}["top5"] == SignalState.NEUTRAL_HOLD.value
+    assert {c["key"]: c["signal"] for c in r08.extra["curve_summaries"]}["margin_buy"] == SignalState.WARMUP.value
+
+    # 5. M2.19 growth clock nhci_ret20 explicit attribution & warmup consistency (MEDIUM-4)
+    store_g = SQLiteStore(tmp_path / "m219_test.db")
+    store_g.init_schema()
+    store_g.upsert_futures_daily(_make_futures_df(dts80, np.linspace(75000.0, 68000.0, 80), "CU"))
+    store_g.upsert_futures_daily(_make_futures_df(dts80, np.linspace(550.0, 620.0, 80), "AU"))
+    store_g.upsert_futures_daily(_make_futures_df(dts80, np.linspace(4000.0, 3600.0, 80), "NHCI"))
+    r19 = build_m219_macro_commodity_clock(MarketDataProvider(store=store_g, universe=UniverseStore(cfg, store_g)), cfg, win_pct=750, min_p=60)
+    assert r19.signal == SignalState.WARNING
+    assert {c["key"]: c["signal"] for c in r19.extra["curve_summaries"]}["nhci_ret20"] == SignalState.WARNING.value

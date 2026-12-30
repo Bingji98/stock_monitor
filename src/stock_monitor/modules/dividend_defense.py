@@ -156,6 +156,22 @@ def evaluate_dividend_defense_module(
         if vol_spike
         else f"Low-volatility profile intact (20D vol {rvol_pct:.0f}th pct, RSI {cur_rsi:.1f})."
     )
+    rvol_tr_sig = (
+        SignalState.WARMUP
+        if rvol_s.empty or pd.isna(rvol_s.iloc[-1])
+        else (SignalState.WARNING if rvol_pct >= th["realized_vol_spike_percentile"] else SignalState.NEUTRAL_HOLD)
+    )
+    rsi_tr_sig = (
+        SignalState.WARMUP
+        if rsi_s.empty or pd.isna(rsi_s.iloc[-1])
+        else (
+            SignalState.WARNING
+            if (cur_rsi >= th["rsi_overbought"] or rsi_top_div)
+            else SignalState.BULLISH_ENTRY
+            if cur_rsi <= 32.0
+            else SignalState.NEUTRAL_HOLD
+        )
+    )
     r_vol = build_indicator_reading(
         indicator_id="M4.26",
         name="Dividend 20D Realized Volatility & RSI(14)",
@@ -168,8 +184,8 @@ def evaluate_dividend_defense_module(
         interpretation=v_txt,
         extra={"rsi_14": round(cur_rsi, 1), "rsi_bearish_divergence": rsi_top_div},
         sub_series=[
-            {"key": "rvol", "label_zh": "20日波动率", "label_en": "20D Vol", "unit": "%", "color": "#38bdf8", "series": rvol_s},
-            {"key": "rsi", "label_zh": "RSI(14)", "label_en": "RSI(14)", "unit": "pts", "color": "#f59e0b", "series": rsi_s, "axis_mode": "bounded_pct", "min_span": 25.0, "hard_min": 0.0, "hard_max": 100.0},
+            {"key": "rvol", "label_zh": "20日波动率", "label_en": "20D Vol", "unit": "%", "color": "#38bdf8", "series": rvol_s, "signal": rvol_tr_sig},
+            {"key": "rsi", "label_zh": "RSI(14)", "label_en": "RSI(14)", "unit": "pts", "color": "#f59e0b", "series": rsi_s, "axis_mode": "bounded_pct", "min_span": 25.0, "hard_min": 0.0, "hard_max": 100.0, "signal": rsi_tr_sig},
         ],
         cfg=cfg,
     )
@@ -216,22 +232,31 @@ def evaluate_dividend_defense_module(
     comm_series: dict[str, pd.Series] = {}
     comm_sigs: dict[str, SignalState] = {}
     ma_short_w = int(cfg.windows.get("ma_short", 20))
+    min_comm_len = max(21, ma_short_w)
     for c_sym in ("JM", "J", "SC"):
         cdf = provider.get_futures(c_sym)
-        if not cdf.empty and len(cdf) >= 25:
+        if not cdf.empty:
             px_adj = compute_roll_adjusted_futures_close(cdf)
             comm_series[c_sym] = px_adj
-            ma20_c = compute_sma(px_adj, ma_short_w)
-            last_px = float(px_adj.iloc[-1])
-            last_ma20 = float(ma20_c.iloc[-1])
-            ret20_c = float(last_px / float(px_adj.iloc[-21]) - 1.0)
-            if last_px < last_ma20 and ret20_c < -0.06:
-                broken_comms.append(f"{c_sym} ({ret20_c * 100:+.1f}%)")
-                comm_sigs[c_sym] = SignalState.BEARISH_EXIT if ret20_c <= -0.12 else SignalState.WARNING
-            elif last_px >= last_ma20 and ret20_c >= 0.0:
-                comm_sigs[c_sym] = SignalState.BULLISH_ENTRY
+            clean_px = px_adj.dropna()
+            if len(clean_px) >= min_comm_len:
+                ma20_c = compute_sma(clean_px, ma_short_w)
+                last_px = float(clean_px.iloc[-1])
+                last_ma20 = float(ma20_c.iloc[-1])
+                prev20_px = float(clean_px.iloc[-21])
+                if np.isfinite(last_px) and np.isfinite(last_ma20) and np.isfinite(prev20_px) and prev20_px > 0.0:
+                    ret20_c = float(last_px / prev20_px - 1.0)
+                    if last_px < last_ma20 and ret20_c < -0.06:
+                        broken_comms.append(f"{c_sym} ({ret20_c * 100:+.1f}%)")
+                        comm_sigs[c_sym] = SignalState.BEARISH_EXIT if ret20_c <= -0.12 else SignalState.WARNING
+                    elif last_px >= last_ma20 and ret20_c >= 0.0:
+                        comm_sigs[c_sym] = SignalState.BULLISH_ENTRY
+                    else:
+                        comm_sigs[c_sym] = SignalState.NEUTRAL_HOLD
+                else:
+                    comm_sigs[c_sym] = SignalState.WARMUP
             else:
-                comm_sigs[c_sym] = SignalState.NEUTRAL_HOLD
+                comm_sigs[c_sym] = SignalState.WARMUP
     jm_s = comm_series.get("JM", pd.Series(dtype=float))
     trap_triggered = len(broken_comms) >= 2
     cm_sig = SignalState.BEARISH_EXIT if trap_triggered else SignalState.WARNING if len(broken_comms) == 1 else SignalState.NEUTRAL_HOLD

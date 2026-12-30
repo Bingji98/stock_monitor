@@ -53,7 +53,7 @@ def evaluate_trace_signal(
 
     # --- Module 1: Broad Market ---
     if indicator_id == "M1.01":
-        if k == "pe":
+        if k in {"pe", "sse_pe"}:
             if p <= 20.0:
                 return SignalState.BULLISH_ENTRY
             if p >= 85.0:

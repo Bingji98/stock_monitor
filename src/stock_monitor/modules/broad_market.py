@@ -263,6 +263,17 @@ def evaluate_broad_market_module(
     else:
         liq_sig = SignalState.NEUTRAL_HOLD
         liq_txt = f"Total float turnover {cur_turn:.2f}% with normal order-book depth (ILLIQ {illiq_pct:.0f}th pct)."
+    turn_tr_sig = (
+        SignalState.WARMUP
+        if turn_s.empty or pd.isna(turn_s.iloc[-1])
+        else (
+            SignalState.BULLISH_ENTRY
+            if cur_turn <= th["turnover_ice"]
+            else SignalState.WARNING
+            if cur_turn >= th["turnover_overheat"]
+            else SignalState.NEUTRAL_HOLD
+        )
+    )
     r_liq = build_indicator_reading(
         indicator_id="M1.06",
         name="All-A Total Float Turnover & Amihud Illiquidity",
@@ -275,7 +286,7 @@ def evaluate_broad_market_module(
         interpretation=liq_txt,
         extra={"amihud_illiq_percentile": round(illiq_pct, 1)},
         sub_series=[
-            {"key": "turnover", "label_zh": "换手率", "label_en": "Turnover", "unit": "%", "color": "#38bdf8", "series": turn_s},
+            {"key": "turnover", "label_zh": "换手率", "label_en": "Turnover", "unit": "%", "color": "#38bdf8", "series": turn_s, "signal": turn_tr_sig},
             {"key": "illiq", "label_zh": "非流动性冲击", "label_en": "Amihud ILLIQ", "unit": "%/100M", "color": "#f43f5e", "series": illiq_s * 100.0 if not illiq_s.empty else pd.Series(dtype=float), "min_span": 1.5, "hard_min": 0.0},
         ],
         cfg=cfg,
@@ -310,6 +321,11 @@ def evaluate_broad_market_module(
     else:
         c_sig = SignalState.WARMUP
         c_txt = "Top 5% turnover concentration awaiting live cross-sectional observations."
+    top5_tr_sig = (
+        SignalState.WARMUP
+        if cur_conc is None
+        else (SignalState.WARNING if cur_conc >= th["top5_conc_crowded"] else SignalState.NEUTRAL_HOLD)
+    )
     r_conc = build_indicator_reading(
         indicator_id="M1.07",
         name="All-A Pareto Turnover Structure (Top 5%/10%/10%-50%/Bottom 50%) & Pairwise Corr",
@@ -328,7 +344,7 @@ def evaluate_broad_market_module(
         },
         allow_static_signal=True,
         sub_series=[
-            {"key": "top5", "label_zh": "前5%核心占比", "label_en": "Top 5% Core", "unit": "%", "color": "#38bdf8", "series": conc_s},
+            {"key": "top5", "label_zh": "前5%核心占比", "label_en": "Top 5% Core", "unit": "%", "color": "#38bdf8", "series": conc_s, "signal": top5_tr_sig},
             {"key": "top10", "label_zh": "前10%头部占比", "label_en": "Top 10% Head", "unit": "%", "color": "#a78bfa", "series": top10_s},
             {"key": "mid10_50", "label_zh": "10%-50%中坚占比", "label_en": "10%-50% Mid-Tier", "unit": "%", "color": "#fb7185", "series": mid10_50_s},
             {"key": "bottom50", "label_zh": "后50%长尾占比", "label_en": "Bottom 50% Tail", "unit": "%", "color": "#10b981", "series": bot50_s},
@@ -367,11 +383,15 @@ def evaluate_broad_market_module(
         m_sig = SignalState.NEUTRAL_HOLD
         m_txt = f"Margin buy {cur_mrg:.2f}%{mrg_net_note}{etf_note}{brk_note}."
     mrg_tr_sig = (
-        SignalState.BULLISH_ENTRY
-        if cur_mrg <= th["margin_buy_cold"]
-        else SignalState.WARNING
-        if mrg_hot
-        else SignalState.NEUTRAL_HOLD
+        SignalState.WARMUP
+        if mrg_s.empty or pd.isna(mrg_s.iloc[-1])
+        else (
+            SignalState.BULLISH_ENTRY
+            if cur_mrg <= th["margin_buy_cold"]
+            else SignalState.WARNING
+            if mrg_hot
+            else SignalState.NEUTRAL_HOLD
+        )
     )
     brk_tr_sig = (
         SignalState.WARMUP

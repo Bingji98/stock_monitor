@@ -10,6 +10,7 @@ from stock_monitor.config import AppConfig
 from stock_monitor.data.provider import MarketDataProvider
 from stock_monitor.domain.chart_spec import get_indicator_axis_spec
 from stock_monitor.domain.enums import MarketRegime, SignalState
+from stock_monitor.domain.signal_labels import resolve_signal_label
 from stock_monitor.domain.signals import IndicatorReading, ScoreCard
 from stock_monitor.factors.scoring import (
     build_indicator_reading,
@@ -107,9 +108,10 @@ def evaluate_futures_style_compass(
         if len(t10_adj) > len(bond_s):
             bond_s = t10_adj
             bond_proxy = "T"
+    bond_valid = len(bond_s) >= 20
     tl_bond_bull = False
     tl_bond_weak = False
-    if len(bond_s) >= 20:
+    if bond_valid:
         b_cur = float(bond_s.iloc[-1])
         b_ma20 = float(bond_s.iloc[-20:].mean())
         b_ma60 = float(bond_s.iloc[-60:].mean()) if len(bond_s) >= 60 else b_ma20
@@ -119,7 +121,10 @@ def evaluate_futures_style_compass(
     growth_votes = int(im_ih_above_ma20) + int(f2_growth) + int(tl_bond_weak)
     def_votes = int(f1_valid and not im_ih_above_ma20) + int(f2_def) + int(tl_bond_bull)
 
-    if hedge_stress_gate:
+    if not f1_valid and not f2_valid:
+        compass_vote = "Balanced"
+        sig = SignalState.WARMUP
+    elif hedge_stress_gate:
         if (f1_valid and not im_ih_above_ma20) or def_votes >= 2:
             compass_vote = "Defensive / Systemic Hedge Stress"
             sig = SignalState.WARNING
@@ -144,6 +149,9 @@ def evaluate_futures_style_compass(
         "mkt_basis_5d_s": mkt_5d_s,
         "tl_adj_s": tl_adj_s,
         "bond_proxy_symbol": bond_proxy,
+        "f1_valid": f1_valid,
+        "f2_valid": f2_valid,
+        "bond_valid": bond_valid,
         "hedge_stress_gate": hedge_stress_gate,
         "mkt_basis_pct_1y": round(float(mkt_pct_1y), 1) if mkt_pct_1y is not None else None,
         "mkt_basis_5d_pct": round(cur_mkt_5d, 2) if cur_mkt_5d is not None else None,
@@ -287,12 +295,12 @@ def evaluate_barbell_module(
     mkt_pct1y = c_res["mkt_basis_pct_1y"]
     im_ih_tr_sig = (
         SignalState.WARMUP
-        if c_res["signal"] == SignalState.WARMUP
+        if not c_res["f1_valid"]
         else (SignalState.BULLISH_ENTRY if c_res["im_ih_above_ma20"] else SignalState.NEUTRAL_HOLD)
     )
     tl_tr_sig = (
         SignalState.WARMUP
-        if c_res["tl_adj_s"].dropna().empty
+        if not c_res["bond_valid"]
         else (
             SignalState.WARNING
             if c_res["tl_bond_bull"]
@@ -300,15 +308,25 @@ def evaluate_barbell_module(
         )
     )
     rel_tr_sig = (
-        SignalState.BULLISH_ENTRY
-        if c_res["f2_growth"]
-        else (SignalState.WARNING if c_res["hedge_stress_gate"] else SignalState.NEUTRAL_HOLD)
+        SignalState.WARMUP
+        if not c_res["f2_valid"]
+        else (
+            SignalState.BULLISH_ENTRY
+            if c_res["f2_growth"]
+            else (SignalState.WARNING if c_res["hedge_stress_gate"] else SignalState.NEUTRAL_HOLD)
+        )
     )
     mkt_tr_sig = (
-        SignalState.WARNING
-        if c_res["hedge_stress_gate"]
-        else (SignalState.BULLISH_ENTRY if (mkt_pct1y is not None and mkt_pct1y >= 70.0) else SignalState.NEUTRAL_HOLD)
+        SignalState.WARMUP
+        if mkt_pct1y is None
+        else (
+            SignalState.WARNING
+            if c_res["hedge_stress_gate"]
+            else (SignalState.BULLISH_ENTRY if mkt_pct1y >= 70.0 else SignalState.NEUTRAL_HOLD)
+        )
     )
+    bond_lbl_zh = "10Y国债T" if c_res["bond_proxy_symbol"] == "T" else "30Y国债TL"
+    bond_lbl_en = "10Y T" if c_res["bond_proxy_symbol"] == "T" else "30Y TL"
     rel_txt = f"{rel5_v:+.2f}pp vs 20D {rel20_v:+.2f}pp" if (rel5_v is not None and rel20_v is not None) else "warmup"
     mkt_txt = f"{mkt5_v:+.2f}% ({mkt_pct1y:.0f}th 1Y pct)" if (mkt5_v is not None and mkt_pct1y is not None) else "warmup"
     r_compass = build_indicator_reading(
@@ -344,7 +362,7 @@ def evaluate_barbell_module(
             {"key": "im_ih", "label_zh": "IM/IH比价", "label_en": "IM/IH Ratio", "unit": "x", "color": "#38bdf8", "series": c_res["im_ih_ratio"], "signal": im_ih_tr_sig},
             {"key": "im_ih_far_basis", "label_zh": "IM-IH远季基差差(5D)", "label_en": "IM-IH Far Basis (5D)", "unit": "pp", "color": "#f59e0b", "series": c_res["rel_basis_5d_s"], "axis_mode": "zero_centered", "min_span": 4.0, "signal": rel_tr_sig},
             {"key": "mkt_far_basis", "label_zh": "全市场远季基差(5D)", "label_en": "Market Far Basis (5D)", "unit": "%", "color": "#a78bfa", "series": c_res["mkt_basis_5d_s"], "axis_mode": "zero_centered", "min_span": 5.0, "signal": mkt_tr_sig},
-            {"key": "tl30", "label_zh": "30Y国债TL", "label_en": "30Y TL", "unit": "RMB", "color": "#10b981", "series": c_res["tl_adj_s"], "min_span": 2.5, "signal": tl_tr_sig},
+            {"key": "tl30", "label_zh": bond_lbl_zh, "label_en": bond_lbl_en, "unit": "RMB", "color": "#10b981", "series": c_res["tl_adj_s"], "min_span": 2.5, "signal": tl_tr_sig},
         ],
         cfg=cfg,
     )
@@ -596,6 +614,7 @@ def _make_master_reading(
     # Point-in-time synthesis score: never fabricate fake 3Y percentiles, Z-scores, or 0.0 deltas (Audit D5)
     ex_out = dict(extra)
     ex_out["axis_spec"] = get_indicator_axis_spec(indicator_id, unit, cfg=cfg).to_dict(lang="en")
+    ex_out["signal_short"], ex_out["signal_text"] = resolve_signal_label(indicator_id, signal.value, lang="en")
     return IndicatorReading(
         indicator_id=indicator_id,
         name=name,

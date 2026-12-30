@@ -59,14 +59,6 @@ SIGNAL_HINT_ZH: dict[str, str] = {
     "warmup": "历史样本预热中",
 }
 
-SIGNAL_SHORT_ZH: dict[str, str] = {
-    "bullish_entry": "积极入场",
-    "neutral_hold": "中性持有",
-    "warning": "风险预警",
-    "bearish_exit": "风控出场",
-    "warmup": "预热期",
-}
-
 SUB_SECTOR_ZH: dict[str, str] = {
     "Electronics": "电子",
     "Computers": "计算机",
@@ -247,8 +239,14 @@ def _fmt_zh_reading(r: dict[str, Any]) -> str:
         sp_d = ex.get("stable_minus_cyclical_20d_pct")
         return f"稳定红利减周期红利20日超额：{sp_d:+.1f}pp" if isinstance(sp_d, (int, float)) else ""
     if iid == "M4.28":
+        if sig == "warmup":
+            return "煤油趋势体检：历史样本预热中"
         brk = ex.get("broken_commodities") or []
-        return f"⚠️ 破位品种：{', '.join(brk)}" if brk else "煤油趋势体检：0 品种破位（派息现金流稳健）"
+        if len(brk) >= 2:
+            return f"⚠️ 多品种破位排雷：{', '.join(brk)}（周期红利价值陷阱预警）"
+        if len(brk) == 1:
+            return f"⚠️ 单品种破位警戒：{', '.join(brk)}（资源股分红承压）"
+        return "煤油趋势体检：0 品种破位（派息现金流稳健）"
     if iid == "M5.33":
         if sig == "warmup":
             return "历史样本预热中（等待至少60个交易日以完成远季基差与1年分位门控计算）。"
@@ -418,8 +416,14 @@ def _fmt_zh_context_note(r: dict[str, Any]) -> str:
         sp_d = ex.get("stable_minus_cyclical_20d_pct")
         return f"稳定红利减周期红利20日超额：{sp_d:+.1f}pp" if isinstance(sp_d, (int, float)) else ""
     if iid == "M4.28":
+        if str(r.get("signal", "")) == "warmup":
+            return "煤油趋势体检：历史样本预热中"
         brk = ex.get("broken_commodities") or []
-        return f"⚠️ 破位品种：{', '.join(brk)}" if brk else "煤油趋势体检：0 品种破位（派息现金流稳健）"
+        if len(brk) >= 2:
+            return f"⚠️ 多品种破位排雷：{', '.join(brk)}"
+        if len(brk) == 1:
+            return f"⚠️ 单品种破位警戒：{', '.join(brk)}"
+        return "煤油趋势体检：0 品种破位（派息现金流稳健）"
     if iid == "M5.33":
         if str(r.get("signal", "")) == "warmup":
             return "历史样本预热中（等待远季基差与1年分位门控就绪）"
@@ -561,8 +565,14 @@ def _fmt_en_context_note(r: dict[str, Any]) -> str:
         sp_d = ex.get("stable_minus_cyclical_20d_pct")
         return f"Stable minus Cyclical 20D spread: {sp_d:+.1f}pp" if isinstance(sp_d, (int, float)) else ""
     if iid == "M4.28":
+        if str(r.get("signal", "")) == "warmup":
+            return "Commodity trend guard: warmup"
         brk = ex.get("broken_commodities") or []
-        return f"⚠️ Broken commodities: {', '.join(brk)}" if brk else "Commodity trend guard: 0 broken"
+        if len(brk) >= 2:
+            return f"⚠️ Value-trap breakdown ({len(brk)}): {', '.join(brk)}"
+        if len(brk) == 1:
+            return f"⚠️ Single breakdown warning: {', '.join(brk)}"
+        return "Commodity trend guard: 0 broken"
     if iid == "M5.33":
         if str(r.get("signal", "")) == "warmup":
             return "Warmup: waiting for sufficient far-quarter basis history (1Y gate)"

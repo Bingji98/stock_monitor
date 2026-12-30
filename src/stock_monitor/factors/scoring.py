@@ -24,22 +24,6 @@ from stock_monitor.operators.normalization import (
     rolling_percentile_causal,
 )
 
-SIGNAL_TEXT_EN: dict[str, str] = {
-    "bullish_entry": "Bullish / Opportunity",
-    "neutral_hold": "Neutral / Hold",
-    "warning": "Risk / Structural Warning",
-    "bearish_exit": "Risk-Off / Defensive",
-    "warmup": "Warmup",
-}
-
-SIGNAL_SHORT_EN: dict[str, str] = {
-    "bullish_entry": "BULLISH",
-    "neutral_hold": "NEUTRAL",
-    "warning": "WARNING",
-    "bearish_exit": "RISK-OFF",
-    "warmup": "WARMUP",
-}
-
 
 def _clean_float(val: Any) -> float | None:
     if val is None:
@@ -152,6 +136,7 @@ def build_indicator_reading(
         if indicator_id in PROMOTED_HERO_PANELS:
             ex_empty["promoted_to_panel"] = PROMOTED_HERO_PANELS[indicator_id]
         ex_empty["axis_spec"] = primary_axis_dict
+        w_short_en, w_text_en = resolve_signal_label(indicator_id, SignalState.WARMUP.value, lang="en")
         ex_empty["curve_summaries"] = [
             {
                 "key": "primary",
@@ -171,13 +156,11 @@ def build_indicator_reading(
                 "delta_750d": None,
                 "delta_1250d": None,
                 "signal": SignalState.WARMUP.value,
-                "signal_text": SIGNAL_TEXT_EN["warmup"],
-                "signal_short": SIGNAL_SHORT_EN["warmup"],
+                "signal_text": w_text_en,
+                "signal_short": w_short_en,
             }
         ]
-        ex_empty["signal_short"], ex_empty["signal_text"] = resolve_signal_label(
-            indicator_id, SignalState.WARMUP.value, lang="en"
-        )
+        ex_empty["signal_short"], ex_empty["signal_text"] = w_short_en, w_text_en
         return IndicatorReading(
             indicator_id=indicator_id,
             name=name,
@@ -292,8 +275,14 @@ def build_indicator_reading(
                 )
 
             explicit_sig = tr.get("signal")
-            if isinstance(explicit_sig, SignalState):
-                tr_sig = explicit_sig
+            tr_len = int(tr_s.dropna().shape[0]) if isinstance(tr_s, pd.Series) else 0
+            if telem["raw_value"] is None or (is_prim and effective_signal == SignalState.WARMUP):
+                tr_sig = SignalState.WARMUP
+            elif isinstance(explicit_sig, SignalState):
+                if effective_signal == SignalState.WARMUP and not allow_static_signal and tr_len < min_periods:
+                    tr_sig = SignalState.WARMUP
+                else:
+                    tr_sig = explicit_sig
             else:
                 tr_sig = evaluate_trace_signal(
                     indicator_id=indicator_id,
