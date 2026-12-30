@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import math
 from typing import Any
 
 from stock_monitor.catalog import get_indicator_names_zh
@@ -284,14 +285,18 @@ def _fmt_zh_reading(r: dict[str, Any]) -> str:
     return f"当前读数 {val_str}（{pct_str}，状态判定：{hint}）。"
 
 
+def _is_finite_number(val: Any) -> bool:
+    return isinstance(val, (int, float)) and not isinstance(val, bool) and math.isfinite(float(val))
+
+
 def _m535_hedge_note(ex: dict[str, Any], lang: str) -> str:
     vc = ex.get("active_tech_risk_contrib_pct")
-    if not isinstance(vc, (int, float)) or float(vc) <= 100.0:
+    if not _is_finite_number(vc) or float(vc) <= 100.0:
         return ""
     dc = ex.get("active_dividend_risk_contrib_pct")
-    dc_val = float(dc) if isinstance(dc, (int, float)) else round(100.0 - float(vc), 2)
+    dc_val = float(dc) if _is_finite_number(dc) else round(100.0 - float(vc), 2)
     label = "红利反向减震" if lang == "zh" else "Dividend hedge offset"
-    return f" · {label} {dc_val:+.1f}%"
+    return f" · {label} {dc_val:+.2f}%"
 
 
 def _fmt_zh_context_note(r: dict[str, Any]) -> str:

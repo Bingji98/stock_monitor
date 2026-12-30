@@ -262,5 +262,18 @@ def test_m535_uncapped_euler_risk_share_negative_correlation_and_axis_spec(tmp_p
     zh_r35 = localize_snapshot(snap_dict, "zh")["modules"]["barbell"]["readings"][0]
     en_r35 = localize_snapshot(snap_dict, "en")["modules"]["barbell"]["readings"][0]
     assert "红利反向减震" in zh_r35["interpretation"] and "红利反向减震" in zh_r35["extra"]["context_note"]
+    assert "hedge offset" in en_r35["interpretation"].lower()
     assert "hedge offset" in en_r35["extra"]["context_note"].lower()
+
+    # 4. Edge-case hardening for _m535_hedge_note (no -0.0%, rejects NaN/Inf/bool, cached fallback)
+    from stock_monitor.i18n import _m535_hedge_note
+
+    assert _m535_hedge_note({"active_tech_risk_contrib_pct": 100.01, "active_dividend_risk_contrib_pct": -0.01}, "zh") == " · 红利反向减震 -0.01%"
+    assert _m535_hedge_note({"active_tech_risk_contrib_pct": 100.01}, "en") == " · Dividend hedge offset -0.01%"
+    assert _m535_hedge_note({"active_tech_risk_contrib_pct": 100.0, "active_dividend_risk_contrib_pct": 0.0}, "zh") == ""
+    assert _m535_hedge_note({"active_tech_risk_contrib_pct": float("nan")}, "zh") == ""
+    assert _m535_hedge_note({"active_tech_risk_contrib_pct": float("inf")}, "en") == ""
+    assert _m535_hedge_note({"active_tech_risk_contrib_pct": True}, "zh") == ""
+    assert _m535_hedge_note({"active_tech_risk_contrib_pct": 107.69, "active_dividend_risk_contrib_pct": True}, "en") == " · Dividend hedge offset -7.69%"
+    assert _m535_hedge_note({"active_tech_risk_contrib_pct": 107.69, "active_dividend_risk_contrib_pct": float("nan")}, "zh") == " · 红利反向减震 -7.69%"
 

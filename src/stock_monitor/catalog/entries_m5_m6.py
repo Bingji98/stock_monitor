@@ -299,8 +299,8 @@ ENTRIES_M5_M6: tuple[IndicatorDocSpec, ...] = (
                 en="1:1 Tech variance share ≥ 82%: Tech realized volatility is ≥2.2x Dividend volatility (Warning).",
             ),
             pitfall=BiText(
-                zh="当红利自身波动率极低（如 <10%）或两者强负相关（ρ < −σ_D/σ_T）导致读数突破 100% 时，并非红利无波动，而是红利贡献了负方差（反向减震）；请结合两者绝对年化波动率与相关系数 ρ 一并研判。",
-                en="Readings >100% arise under strong negative correlation (ρ < -σ_D/σ_T) where Dividend provides negative risk contribution (hedging offset), not zero Dividend vol; inspect absolute 20D vols alongside ρ.",
+                zh="当红利自身波动率极低（如 <10%）时，即便科技未大幅波动，1:1 科技方差占比也会明显抬升并降低触发负相关突破的门槛；当两者强负相关（ρ < −σ_D/σ_T）使读数突破 100% 时，并非红利无波动，而是红利贡献了负方差（反向减震），请结合绝对年化波动率与相关系数 ρ 一并研判。",
+                en="Compressed Dividend vol (<10%) elevates the 1:1 Tech share toward 100% and lowers the negative-correlation threshold; readings >100% arise specifically under strong negative correlation (ρ < -σ_D/σ_T) where Dividend provides negative risk contribution (hedging offset), not zero Dividend vol — inspect absolute 20D vols alongside ρ.",
             ),
         ),
     ),
